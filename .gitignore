@@ -1,0 +1,58 @@
+# macOS and editors
+.DS_Store
+.AppleDouble/
+.idea/
+.vscode/
+*.xcuserstate
+xcuserdata/
+
+# Python and Vue
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+node_modules/
+.vite/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# Local credentials and signing
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+
+# Scan history, session logs and local exports
+*.log
+*.sqlite
+*.sqlite[0-9]*
+*.sqlite-*
+*.db
+*.db-*
+*.jsonl
+*.jsonl.zst
+/.codex/
+/.claude/
+/local-data/
+/scan-results/
+/exports/
+
+# Generated files and installers
+.build/
+build/
+dist/
+*.app/
+*.dmg
+*.pkg
