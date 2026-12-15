@@ -6,8 +6,10 @@ import AppKit as NS
 import objc
 
 if __package__:
+    from .artwork import app_icon, symbol
     from .materials import STRETCH, action_group, material_mode, surface
 else:
+    from artwork import app_icon, symbol
     from materials import STRETCH, action_group, material_mode, surface
 
 
@@ -26,12 +28,9 @@ APPEARANCES = {"light": NS.NSAppearanceNameAqua, "dark": NS.NSAppearanceNameDark
 CHANNEL = "agentDiskChrome"
 RECT = NS.NSMakeRect
 TOP = NS.NSViewMinYMargin
-
-
-def symbol(name, size=16):
-    image = NS.NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, None)
-    config = NS.NSImageSymbolConfiguration.configurationWithPointSize_weight_(size, NS.NSFontWeightRegular)
-    return image.imageWithSymbolConfiguration_(config)
+RAIL_INSET = 22
+SYMBOL_SLOT = 24
+TITLE_GAP = 7
 
 
 def label(text, size, frame, secondary=False):
@@ -79,7 +78,7 @@ class WindowChrome(NS.NSObject):
 
     @objc.python_method
     def button(self, key, text, image, frame, *, icon=False, center=False):
-        button = NS.NSButton.buttonWithTitle_target_action_("" if icon else " " + text, self, "clicked:")
+        button = NS.NSButton.buttonWithTitle_target_action_("" if icon else text, self, "clicked:")
         button.setFrame_(frame)
         button.setIdentifier_(key)
         button.setToolTip_(text)
@@ -87,7 +86,7 @@ class WindowChrome(NS.NSObject):
         button.setBordered_(False)
         button.setFont_(NS.NSFont.systemFontOfSize_weight_(14, NS.NSFontWeightMedium))
         button.setButtonType_(NS.NSButtonTypeMomentaryChange)
-        button.setImage_(symbol(image))
+        button.setImage_(symbol(image, slot=SYMBOL_SLOT, gap=0 if icon else TITLE_GAP))
         button.setImagePosition_(NS.NSImageOnly if icon else NS.NSImageLeading)
         button.setImageHugsTitle_(True)
         button.setAlignment_(NS.NSTextAlignmentCenter if center or icon else NS.NSTextAlignmentLeft)
@@ -104,12 +103,13 @@ class WindowChrome(NS.NSObject):
                              icon=True)
         rail.addSubview_(toggle)
         if not compact:
-            mark = NS.NSImageView.alloc().initWithFrame_(RECT(19, height - 92, 35, 35))
-            mark.setImage_(symbol("square.3.layers.3d", 28))
-            mark.setContentTintColor_(NS.NSColor.controlAccentColor())
+            mark = NS.NSImageView.alloc().initWithFrame_(RECT(13, height - 96, 42, 42))
+            mark.setImage_(app_icon())
+            mark.setImageScaling_(NS.NSImageScaleProportionallyUpOrDown)
+            mark.setAccessibilityElement_(False)
             mark.setAutoresizingMask_(TOP)
             rail.addSubview_(mark)
-            rail.addSubview_(label("AgentDisk", 19, RECT(59, height - 89, 139, 28)))
+            rail.addSubview_(label("AgentDisk", 19, RECT(59, height - 90, 139, 26)))
 
         self.selection = NS.NSBox.alloc().initWithFrame_(RECT(12, 0, width - 24, 38))
         self.selection.setBoxType_(NS.NSBoxCustom)
@@ -119,23 +119,25 @@ class WindowChrome(NS.NSObject):
         self.selection.setAutoresizingMask_(TOP)
         rail.addSubview_(self.selection)
 
+        def row(y):
+            return RECT(RAIL_INSET, y, width - 2 * RAIL_INSET, 38)
+
         y = height - (132 if compact else 149)
         for key, (text, image) in PAGES.items():
-            frame = RECT(23, y, width - 46, 38)
-            rail.addSubview_(self.button(key, text, image, frame, icon=compact))
+            rail.addSubview_(self.button(key, text, image, row(y), icon=compact))
             y -= 43
-        self.badge = label("", 12, RECT(width - 53, self.buttons["plan"].frame().origin.y + 10, 28, 18), True)
+        self.badge = label("", 12, RECT(width - 65, self.buttons["plan"].frame().origin.y + 9, 42, 18), True)
         self.badge.setAlignment_(NS.NSTextAlignmentRight)
         rail.addSubview_(self.badge)
         if not compact:
-            rail.addSubview_(label("数据来源", 12, RECT(23, y - 4, 150, 18), True))
+            rail.addSubview_(label("数据来源", 12, RECT(RAIL_INSET + 1, y - 4, 150, 18), True))
             y -= 47
         else:
             y -= 22
         for key, (text, image) in SOURCES.items():
-            rail.addSubview_(self.button(key, text, image, RECT(23, y, width - 46, 38), icon=compact))
+            rail.addSubview_(self.button(key, text, image, row(y), icon=compact))
             y -= 43
-        settings = self.button("settings", "外观设置", "gearshape", RECT(23, 14, width - 46, 38), icon=compact)
+        settings = self.button("settings", "外观设置", "gearshape", row(14), icon=compact)
         settings.setAutoresizingMask_(0)
         settings.setKeyEquivalent_(",")
         rail.addSubview_(settings)
@@ -187,10 +189,10 @@ class WindowChrome(NS.NSObject):
         self.badge.setStringValue_(str(state["count"]) if state["count"] < 1000 else "999+")
         scan = self.buttons["scan"]
         text = "取消扫描" if state["scanning"] else "快速扫描"
-        scan.setTitle_(" " + text)
+        scan.setTitle_(text)
         scan.setAccessibilityLabel_(text)
         scan.setToolTip_("取消扫描，保留上次结果" if state["scanning"] else "只读扫描 Agent 数据和所选目录")
-        scan.setImage_(symbol("xmark" if state["scanning"] else "viewfinder"))
+        scan.setImage_(symbol("xmark" if state["scanning"] else "viewfinder", slot=SYMBOL_SLOT, gap=TITLE_GAP))
         if self.selected != state["page"]:
             y = self.buttons[state["page"]].frame().origin.y
             animate = self.selected is not None and not self.workspace.accessibilityDisplayShouldReduceMotion()

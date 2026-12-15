@@ -7,11 +7,11 @@ import AppKit as NS
 import objc
 
 if __package__:
-    from .chrome import symbol
+    from .artwork import symbol
     from .gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
     from .metrics import SystemMonitor
 else:
-    from chrome import symbol
+    from artwork import symbol
     from gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
     from metrics import SystemMonitor
 
@@ -114,7 +114,7 @@ class AgentDiskStatusBar(NS.NSObject):
         for key, (title, image) in METRICS.items():
             item = action(metrics, title, self, "selectMetric:")
             item.setRepresentedObject_(key)
-            item.setImage_(symbol(image, 14))
+            item.setImage_(symbol(image, 14, slot=20))
             item.setState_(key == self.metric)
             self.choices[key] = item
         self.display.setSubmenu_(metrics)
@@ -131,19 +131,17 @@ class AgentDiskStatusBar(NS.NSObject):
         action(menu, "退出 AgentDisk", NS.NSApplication.sharedApplication(), "terminate:", "q")
         self.item.setMenu_(menu)
 
-        paragraph = NS.NSMutableParagraphStyle.alloc().init()
-        tab = NS.NSTextTab.alloc().initWithTextAlignment_location_options_(NS.NSTextAlignmentRight, 276, {})
-        paragraph.setTabStops_([tab])
-        self.row_style = {NS.NSParagraphStyleAttributeName: paragraph,
-                          NS.NSFontAttributeName: NS.NSFont.menuFontOfSize_(0)}
         self.update_labels()
 
     @objc.python_method
     def update_labels(self):
         label = "内存和 CPU" if self.metric == "both" else METRICS[self.metric][0]
         for item, name, value in ((self.display, "显示内容", label), (self.speed, "刷新间隔", f"{self.interval} 秒")):
-            item.setAttributedTitle_(NS.NSAttributedString.alloc().initWithString_attributes_(
-                f"{name}\t{value}", self.row_style))
+            # Let AppKit align the values against the submenu indicators.
+            if hasattr(item, "setBadge_"):
+                item.setBadge_(NS.NSMenuItemBadge.alloc().initWithString_(value))
+            else:
+                item.setTitle_(f"{name}（{value}）")
             item.setAccessibilityLabel_(f"{name}，{value}")
 
     @objc.python_method
@@ -179,7 +177,7 @@ class AgentDiskStatusBar(NS.NSObject):
         if button.toolTip() != tooltip:
             button.setToolTip_(tooltip)
         if self.tracking:
-            self.summary.update(self.reading, self.history, self.timestamp, tooltip)
+            self.summary.update(self.reading, self.history, self.timestamp, tooltip, checked=self.compact)
 
     def menuWillOpen_(self, menu):
         self.tracking = True

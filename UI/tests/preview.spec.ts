@@ -12,6 +12,9 @@ browser('no injected bridge means no invented data or operations', async ({ page
 
 test('offline, system appearance and volume totals', async ({ page }) => {
   expect(await page.evaluate(() => performance.getEntriesByType('resource').length)).toBe(0)
+  const mark = page.locator('.brand img.mark')
+  await expect(mark).toHaveAttribute('src', /^data:image\/png/)
+  await expect(mark).toHaveJSProperty('naturalWidth', 64)
   const arc = page.locator('.ring stop').first()
   await expect(arc).not.toHaveCSS('stop-color', 'rgb(0, 0, 0)')
   const lightColor = await arc.evaluate(el => getComputedStyle(el).stopColor)
@@ -179,16 +182,25 @@ test('a sheet refracts the document only while open and follows size changes', a
   await expect(field).toHaveAttribute('href', /^data:image\/png/)
   const fits = async () => expect.poll(() => page.evaluate(() => {
     const element = document.querySelector<HTMLElement>('.sheet')!
-    const map = document.querySelector('feImage')
+    const map = document.querySelector('.sheet-lens.ready feImage')
     return !!map && ['x', 'y', 'width', 'height'].every((key, i) =>
       Number(map.getAttribute(key)) === [element.offsetLeft, element.offsetTop, element.offsetWidth, element.offsetHeight][i])
   })).toBe(true)
   await fits()
+  const initialFilter = await layout.evaluate(el => getComputedStyle(el).filter)
   const initialHeight = Number(await field.getAttribute('height'))
+  const box = page.locator('.search-box')
+  await expect(box).toHaveCSS('background-color', 'rgb(241, 243, 246)')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(box).toHaveCSS('background-color', 'rgb(50, 50, 55)')
   await page.getByRole('searchbox').fill('99999999')
   await expect(page.locator('.search-results button')).toHaveCount(1)
   await fits()
   expect(Number(await field.getAttribute('height'))).toBeLessThan(initialHeight)
+  await expect(layout).not.toHaveCSS('filter', initialFilter)
+  await page.getByRole('searchbox').fill('')
+  await expect(field).toHaveAttribute('height', String(initialHeight))
+  await fits()
   await page.setViewportSize({ width: 375, height: 740 })
   await fits()
   await page.emulateMedia({ contrast: 'more' })
@@ -198,4 +210,5 @@ test('a sheet refracts the document only while open and follows size changes', a
   await page.keyboard.press('Escape')
   await expect(field).toHaveCount(0)
   await expect(layout).toHaveCSS('filter', 'none')
+  await expect(page.locator('.ad-window')).not.toHaveAttribute('style', /--sheet-filter/)
 })

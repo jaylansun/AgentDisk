@@ -15,6 +15,7 @@ from PyObjCTools import AppHelper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
+from App.chrome import PAGES, SOURCES
 from sample_data import ROTATION, populate
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
@@ -48,6 +49,26 @@ def evaluate(window, script):
     return result.result(timeout=5)
 
 
+def bitmap_patch(window, x, y, width, height):
+    """Read only the synthetic WKWebView, never the screen or other apps."""
+    result = Future()
+
+    def finish(image, error):
+        if error:
+            result.set_exception(RuntimeError(str(error)))
+            return
+        result.set_result(NS.NSBitmapImageRep.imageRepWithData_(image.TIFFRepresentation()))
+
+    def read():
+        cfg = WebKit.WKSnapshotConfiguration.new()
+        cfg.setRect_(NS.NSMakeRect(x, y, width, height))
+        cfg.setAfterScreenUpdates_(True)
+        window.chrome.web.takeSnapshotWithConfiguration_completionHandler_(cfg, finish)
+
+    on_main(read)
+    return result.result(timeout=6)
+
+
 def check_optics(window):
     """Probe a small patch of this test's web document. No desktop access."""
     js = lambda script: evaluate(window, script)
@@ -68,28 +89,13 @@ def check_optics(window):
     })()""")
 
     def sample():
-        result = Future()
-
-        def finish(image, error):
-            if error:
-                result.set_exception(RuntimeError(str(error)))
-                return
-            bitmap = NS.NSBitmapImageRep.imageRepWithData_(image.TIFFRepresentation())
-            scale = bitmap.pixelsWide() / 40
-            values = []
-            for offset in (-9, 2, 18):
-                pixel = bitmap.colorAtX_y_(int((offset + 12) * scale), bitmap.pixelsHigh() // 2)
-                values.append(round(255 * pixel.colorUsingColorSpace_(NS.NSColorSpace.sRGBColorSpace()).redComponent()))
-            result.set_result(values)
-
-        def read():
-            cfg = WebKit.WKSnapshotConfiguration.new()
-            cfg.setRect_(NS.NSMakeRect(x - 12, y - 4, 40, 8))
-            cfg.setAfterScreenUpdates_(True)
-            window.chrome.web.takeSnapshotWithConfiguration_completionHandler_(cfg, finish)
-
-        on_main(read)
-        return result.result(timeout=6)
+        bitmap = bitmap_patch(window, x - 12, y - 4, 40, 8)
+        scale = bitmap.pixelsWide() / 40
+        values = []
+        for offset in (-9, 2, 18):
+            pixel = bitmap.colorAtX_y_(int((offset + 12) * scale), bitmap.pixelsHigh() // 2)
+            values.append(round(255 * pixel.colorUsingColorSpace_(NS.NSColorSpace.sRGBColorSpace()).redComponent()))
+        return values
 
     # Keep blur, controls, color scheme and content unchanged between samples.
     # Only vary the refraction strength. At +2 px the bent ray reaches the black
@@ -111,6 +117,74 @@ def check_optics(window):
         assert abs(bent[2] - flat[2]) < 6, "Flat center changed"
     finally:
         js("document.querySelector('#optics-test')?.remove()")
+
+
+def check_search_surface(window):
+    """Fine stripes simulate text strokes behind the rim and the search field."""
+    js = lambda script: evaluate(window, script)
+    x, y, w, h = js("""(() => {
+      const s = document.querySelector('.sheet')
+      const stripes = document.createElement('div')
+      stripes.id = 'text-probe'
+      stripes.style.cssText = 'position:absolute;inset:0;z-index:20;' +
+        'background:repeating-linear-gradient(0deg,black 0 3px,white 3px 6px)'
+      document.querySelector('.layout').append(stripes)
+      return [s.offsetLeft, s.offsetTop, s.offsetWidth, s.offsetHeight]
+    })()""")
+
+    def surface(expanded):
+        # Use one render for the sheet and a positive control. WebKit can
+        # omit the composited background in very narrow snapshots.
+        image = bitmap_patch(window, x - 36, y, w + 36, h)
+        scale = image.pixelsWide() / (w + 36)
+
+        def contrast(dx, dy):
+            col = int((36 + dx) * scale)
+            pixels = [image.colorAtX_y_(col, row)
+                      .colorUsingColorSpace_(NS.NSColorSpace.sRGBColorSpace()).redComponent()
+                      for row in range(int(dy * scale), int((dy + 12) * scale))]
+            return max(pixels) - min(pixels)
+
+        assert contrast(-30, 78) > .55, "Missing control stripes outside search"
+        assert contrast(3, 78) < .20, "Sharp text exposed at the refracted edge"
+        assert contrast(w - 95, 76) < .06, "Search field is transparent"
+        if expanded:
+            assert contrast(9, h - 55) < .20, "Results exposed background text"
+        else:
+            assert contrast(9, h - 55) > .55, "Old filter left a blurred rectangle"
+
+    def verify(expanded):
+        deadline = time.monotonic() + 3
+        while True:
+            height = js("document.querySelector('.sheet').offsetHeight")
+            if (expanded and height == h) or (not expanded and height < h - 60):
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError("Search results did not change height")
+            time.sleep(.04)
+        # Test both the first visible frame and the decoded, transparent lens.
+        surface(expanded)
+        while not js("!!document.querySelector('.sheet-lens.ready')"):
+            if time.monotonic() >= deadline:
+                raise AssertionError("Search filter did not become ready")
+            time.sleep(.04)
+        surface(expanded)
+
+    def search(value):
+        js("""(() => {
+          const input = document.querySelector('.search-box input')
+          input.value = '%s'
+          input.dispatchEvent(new Event('input'))
+        })()""" % value)
+
+    try:
+        verify(expanded=True)
+        search("no-matching-session")
+        verify(expanded=False)
+        search("")
+        verify(expanded=True)
+    finally:
+        js("document.querySelector('#text-probe')?.remove()")
 
 
 def main():
@@ -218,6 +292,14 @@ def main():
                c.web.frame().origin.x == c.sidebar.frame().size.width
                and c.buttons["overview"].isDescendantOf_(c.sidebar)
                and c.buttons["scan"].isDescendantOf_(c.actions))
+
+        def aligned(c):
+            rows = [c.buttons[key] for key in (*PAGES, *SOURCES, "settings")]
+            positions = {b.frame().origin.x + b.image().size().width for b in rows}
+            return (len(positions) == 1 and all(b.title() == b.accessibilityLabel() for b in rows)
+                    and all(b.image().isTemplate() for b in rows))
+
+        native("common sidebar text column", aligned)
         baseline = on_main(lambda: material_mode(False, window.chrome.workspace))
         native("system material", lambda c: c.mode == baseline)
         if baseline == "liquid":
@@ -258,9 +340,21 @@ def main():
         native("modal blocking", lambda c: c.state["modal"] and c.actions.isHidden()
                and not c.buttons["overview"].isEnabled())
         if baseline != "solid":
-            expect("refraction active", lambda: js("!!document.querySelector('.sheet-lens feImage')"))
+            expect("refraction active", lambda: js("!!document.querySelector('.sheet-lens.ready feImage')"))
             check_optics(window)
             checks.append("pixel displacement")
+            js("document.querySelectorAll('.theme-options button')[1].click()")
+            native("light appearance", lambda c: c.window.appearance().name() == NS.NSAppearanceNameAqua)
+            js("document.querySelector('.close').click()")
+            native("close settings", lambda c: not c.state["modal"])
+            click("search")
+            expect("light results loaded", lambda: js("!!document.querySelector('.search-results button')"))
+            check_search_surface(window)
+            checks.append("light search rim, field and resized sheet")
+            js("document.querySelector('.close').click()")
+            native("clear search filter", lambda c: not c.state["modal"])
+            click("settings")
+            expect("reopen settings", lambda: js("!!document.querySelector('.theme-options')"))
         js("document.querySelectorAll('.theme-options button')[2].click()")
         native("appearance sync", lambda c: c.window.appearance() and c.window.appearance().name() == NS.NSAppearanceNameDarkAqua)
         js("document.querySelector('[role=switch]').click()")
@@ -285,7 +379,11 @@ def main():
         native("unblocked", lambda c: c.buttons["overview"].isEnabled() and not c.actions.isHidden())
         click("toggle")
         native("compact sidebar", lambda c: c.compact and c.web.frame().origin.x == c.sidebar.frame().size.width < 100)
+        native("centered compact icons", lambda c: all(
+            b.frame().origin.x + b.frame().size.width / 2 == c.sidebar.frame().size.width / 2
+            and not b.title() for key, b in c.buttons.items() if key in (*PAGES, *SOURCES, "settings")))
         click("toggle")
+        native("alignment after restoring sidebar", aligned)
         click("codex")
         expect("filter from native control", lambda: js("document.querySelector('.inspector h2')?.textContent") == "Codex · 12345678")
         js("document.querySelector('.inspector button.pill').click()")
@@ -293,6 +391,10 @@ def main():
         expect("real session file", lambda: js("document.querySelector('.member-list').textContent.includes('rollout-')"))
         click("search")
         expect("native search", lambda: js("document.activeElement?.type") == "search")
+        if baseline != "solid":
+            expect("search results loaded", lambda: js("!!document.querySelector('.search-results button')"))
+            check_search_surface(window)
+            checks.append("dark search rim, field and resized sheet")
         js("""(() => {
           const input = document.querySelector('.search-box input')
           input.value = '87654321'

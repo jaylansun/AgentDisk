@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
 
 const props = defineProps<{ sheet: HTMLElement }>()
-const lens = ref<{ image: string, box: { x: number, y: number, width: number, height: number } }>()
+const lens = shallowRef<{ id: string, image: string, box: { x: number, y: number, width: number, height: number } }>()
+const prefix = 'ad-sheet-lens-' + useId()
+const ready = ref<string>()
+let revision = 0
+const host = props.sheet.closest<HTMLElement>('.ad-window')
 const reduce = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)')
 const scale = 36
 
@@ -45,38 +49,68 @@ function normals(width: number, height: number, radius: number) {
   return canvas.toDataURL()
 }
 
+function clearLens() {
+  host?.style.removeProperty('--sheet-filter')
+  lens.value = undefined
+}
+
 function measure() {
   const sheet = props.sheet
   const width = sheet.offsetWidth, height = sheet.offsetHeight
   if (reduce.matches || !width || !height) {
-    lens.value = undefined
+    clearLens()
     return
   }
   const box = { x: sheet.offsetLeft, y: sheet.offsetTop, width, height }
   const old = lens.value
+  if (old && old.box.x === box.x && old.box.y === box.y && old.box.width === width &&
+      old.box.height === height) return
   const image = old && old.box.width === width && old.box.height === height
     ? old.image : normals(width, height, parseFloat(getComputedStyle(sheet).borderRadius))
-  if (image) lens.value = { box, image }
+  if (!image) return clearLens()
+  // WebKit can retain the previous feImage surface when only its bounds change.
+  // Replace the filter and its URL together when a search changes the sheet size.
+  const id = prefix + '-' + ++revision
+  lens.value = { id, box, image }
+  host?.style.setProperty('--sheet-filter', 'url(#' + id + ')')
+  // WebKit doesn't dispatch load on feImage. Keep the regular panel surface
+  // until the map is decoded and the new filter has had a rendering pass.
+  const map = new Image()
+  map.src = image
+  map.decode().then(() => requestAnimationFrame(() => {
+    if (lens.value?.id === id) ready.value = id
+  })).catch(() => {
+    if (lens.value?.id === id) clearLens()
+  })
 }
+// A search response can replace the entire list between two WebKit frames.
+// Update the mask in that DOM update, before the resize notification arrives.
+const content = new MutationObserver(measure)
 const observer = new ResizeObserver(measure)
 onMounted(() => {
+  content.observe(props.sheet, { childList: true, subtree: true, characterData: true })
   observer.observe(props.sheet)
   if (props.sheet.parentElement) observer.observe(props.sheet.parentElement)
   reduce.addEventListener('change', measure)
   measure()
 })
 onBeforeUnmount(() => {
+  clearLens()
+  content.disconnect()
   observer.disconnect()
   reduce.removeEventListener('change', measure)
 })
 </script>
 
 <template>
-  <svg v-if="lens" class="sheet-lens" width="0" height="0" aria-hidden="true">
+  <svg v-if="lens" class="sheet-lens" :class="{ ready: ready === lens.id }" width="0" height="0" aria-hidden="true">
     <defs>
-      <filter id="ad-sheet-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <filter :id="lens.id" :key="lens.id" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
         <feImage v-bind="lens.box" :href="lens.image" preserveAspectRatio="none" result="field"/>
-        <feDisplacementMap v-bind="lens.box" in="SourceGraphic" in2="field" :scale="scale"
+        <!-- Defocus the sample before bending it. A sharp glyph should never be
+             magnified around the rim, even when a text row crosses the edge. -->
+        <feGaussianBlur v-bind="lens.box" in="SourceGraphic" stdDeviation="4" edgeMode="duplicate" result="soft"/>
+        <feDisplacementMap v-bind="lens.box" in="soft" in2="field" :scale="scale"
           xChannelSelector="R" yChannelSelector="G" result="rays"/>
         <feComposite v-bind="lens.box" in="rays" in2="field" operator="in" result="edge"/>
         <feColorMatrix v-bind="lens.box" in="field" type="matrix" result="inside"

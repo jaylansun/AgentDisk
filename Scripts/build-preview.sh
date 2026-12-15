@@ -3,8 +3,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 npm --prefix UI run build
-node UI/scripts/icon.mjs
-iconutil -c icns .build/AgentDisk.iconset -o .build/AgentDisk.icns
+mkdir -p .build
+iconutil -c icns UI/.vite/AgentDisk.iconset -o .build/AgentDisk.icns
 .venv/bin/pyinstaller --noconfirm --workpath .build/packaging --distpath dist App/AgentDisk.spec
 test "$(plutil -extract UIDesignRequiresCompatibility raw dist/AgentDisk.app/Contents/Info.plist)" = false
 codesign --verify --deep --strict dist/AgentDisk.app

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/icon.mjs",
     "dev": "vite --host 127.0.0.1",
+    "prebuild": "node scripts/icon.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "test": "npm run build && playwright test"
   },

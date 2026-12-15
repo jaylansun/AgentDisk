@@ -58,6 +58,33 @@ class GaugeTests(unittest.TestCase):
                 self.assertLess(compact.size().width, normal.size().width)
             self.assertEqual(len(sizes), 1)
 
+    def test_percentage_digits_stay_centered_at_the_same_type_size(self):
+        for scale in (1, 2):
+            heights = []
+            for n in (9, 99, 100):
+                parts = bar_parts("memory", Reading(n, 100, n, None), [], False)
+                image = render(bar_image(parts), scale)
+                # The 18 pt ring is followed by a 3 pt gap and the number.
+                start = 21 * scale
+                cols, rows = zip(*((x, y) for x in range(start, image.pixelsWide())
+                                   for y in range(image.pixelsHigh())
+                                   if image.colorAtX_y_(x, y).alphaComponent() > .4))
+                center = (min(cols) + max(cols) + 1) / 2
+                self.assertAlmostEqual(center, (start + image.pixelsWide()) / 2, delta=scale)
+                heights.append((min(rows), max(rows)))
+            self.assertEqual(len(set(heights)), 1)
+
+    def test_agent_eyes_are_transparent_in_both_disk_templates(self):
+        for scale in (1, 2):
+            for compact in (True, False):
+                parts = bar_parts("disk", Reading(0, 1, None, 2, 10), [], compact)
+                image = render(bar_image(parts), scale)
+                center = 18 if compact else 12
+                for offset in (-4, 3):
+                    eye = image.colorAtX_y_((center + offset) * scale, 3 * scale)
+                    self.assertLess(eye.alphaComponent(), .1)
+                self.assertGreater(image.colorAtX_y_(center * scale, 3 * scale).alphaComponent(), .9)
+
     @patch("App.gauges._text")
     def test_disk_icon_has_ten_left_to_right_cells_and_no_text(self, draw_text):
         for scale in (1, 2):

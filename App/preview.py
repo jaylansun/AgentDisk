@@ -10,10 +10,12 @@ from objc import super
 from webview.platforms.cocoa import BrowserView
 
 if __package__:
+    from .artwork import app_icon
     from .bridge import DataBridge
     from .chrome import WindowChrome
     from .statusbar import AgentDiskStatusBar
 else:
+    from artwork import app_icon
     from bridge import DataBridge
     from chrome import WindowChrome
     from statusbar import AgentDiskStatusBar
@@ -38,6 +40,7 @@ class AgentDiskWindowDelegate(BrowserView.WindowDelegate):
 
 
 def configure_window(window):
+    AppKit.NSApplication.sharedApplication().setApplicationIconImage_(app_icon())
     native = window.native
     native.setStyleMask_(native.styleMask() & ~AppKit.NSWindowStyleMaskTexturedBackground)
     native.setOpaque_(False)
