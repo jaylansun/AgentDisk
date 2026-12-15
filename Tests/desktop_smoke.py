@@ -1,7 +1,8 @@
-"""Run the real AppKit + WKWebView preview against synthetic data only."""
+"""Run the native menu and WKWebView against real counters and synthetic files."""
 
 import sys
 import time
+import uuid
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from PyObjCTools import AppHelper
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
+from App.statusbar import METRICS
 
 
 def on_main(fn):
@@ -94,7 +96,9 @@ def check_optics(window):
 
 
 def main():
-    window = create_preview(focus=False)
+    suite = "app.agentdisk.test." + uuid.uuid4().hex
+    preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
+    window = create_preview(focus=False, preferences=preferences)
     js = window.evaluate_js
     checks = []
     finished = Future()
@@ -113,10 +117,60 @@ def main():
     def click(key):
         on_main(lambda: window.chrome.buttons[key].performClick_(None))
 
+    def status(name, test):
+        expect(name, lambda: on_main(lambda: test(window.status)))
+
+    def test_background():
+        bar = window.status
+
+        def choose(item):
+            item.menu().performActionForItemAtIndex_(item.menu().indexOfItem_(item))
+
+        def exercise_menu():
+            menu = bar.item.menu()
+            bar.menuWillOpen_(menu)
+            try:
+                for key in METRICS:
+                    choose(bar.choices[key])
+                    assert bar.metric == preferences.stringForKey_("metric") == key
+                    assert bar.choices[key].state() and sum(row.state() for row in bar.choices.values()) == 1
+                for key, unit in (("used", "GiB"), ("disk", "GiB"), ("cpu", "%"), ("memory", "%")):
+                    assert unit in bar.choices[key].attributedTitle().string()
+                assert "内存" in bar.item.button().title() and "CPU" in bar.item.button().title()
+                for interval in (5, 1):
+                    timer = bar.timer
+                    choose(bar.speed.submenu().itemWithTag_(interval))
+                    assert not timer.isValid() and bar.timer.timeInterval() == interval
+                    assert preferences.integerForKey_("interval") == interval
+            finally:
+                bar.menuDidClose_(menu)
+
+        status("CPU warmed up", lambda b: b.reading.cpu is not None and 0 <= b.reading.cpu <= 100)
+        on_main(exercise_menu)
+        checks.append("metrics, live menu, timer and preferences")
+        on_main(lambda: window.native.standardWindowButton_(NS.NSWindowCloseButton).performClick_(None))
+        status("close keeps menu", lambda b: NS.NSApp.isHidden() and not b.window.isVisible()
+               and b.stays_open() and b.timer.isValid())
+        before = on_main(lambda: bar.reading)
+        status("new sample while hidden", lambda b: b.reading is not before and b.reading.cpu is not None)
+        on_main(lambda: choose(bar.item.menu().itemWithTitle_("打开 AgentDisk")))
+        status("reopen", lambda b: not NS.NSApp.isHidden() and b.window.isVisible())
+        native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 2)
+        on_main(lambda: bar.wake_(None))
+        status("new CPU baseline on wake", lambda b: b.reading.cpu is None)
+        status("load after wake", lambda b: b.reading.cpu is not None)
+
     def verify():
         if not window.events.loaded.wait(20):
             raise RuntimeError("Preview did not load")
         native("bridge ready", lambda c: c.ready and c.state["count"] == 3)
+        status("default menu bar", lambda b: b.stays_open() and b.timer.timeInterval() == 2
+               and b.item.button().title().startswith("内存 ") and b.item.button().title().endswith("%"))
+        js("""(() => {
+          const bridge = window.webkit.messageHandlers.agentDiskChrome
+          bridge.postMessage({ showMenuBar: false, keepRunning: 1 })
+          bridge.postMessage({ showMenuBar: false, keepRunning: false, extra: true })
+        })()""")
         native("traffic lights", lambda c: all(
             not c.window.standardWindowButton_(button).isHidden() for button in WINDOW_BUTTONS))
         native("transparent window", lambda c: c.window.hasShadow() and not c.window.isOpaque()
@@ -172,6 +226,18 @@ def main():
         expect("optics disabled", lambda: js("!document.querySelector('.sheet-lens')"))
         js("document.querySelector('[role=switch]').click()")
         native("restore material", lambda c: c.mode == baseline)
+        expect("menu preferences", lambda: js("document.querySelectorAll('.menu-options input:checked').length") == 2)
+        status("invalid options ignored", lambda b: b.stays_open() and b.timer.isValid())
+        js("document.querySelectorAll('.menu-options input')[1].click()")
+        status("foreground only", lambda b: not b.stays_open() and b.timer.isValid())
+        js("document.querySelectorAll('.menu-options input')[1].click()")
+        status("restore background", lambda b: b.stays_open())
+        old_timer = on_main(lambda: window.status.timer)
+        js("document.querySelector('.menu-options input').click()")
+        status("monitor stopped", lambda b: not b.stays_open() and not old_timer.isValid()
+               and b.item is None and b.monitor is None and not preferences.boolForKey_("showMenuBar"))
+        js("document.querySelector('.menu-options input').click()")
+        status("monitor restored", lambda b: b.stays_open() and b.timer.isValid())
         js("document.querySelector('.close').click()")
         native("unblocked", lambda c: c.buttons["overview"].isEnabled() and not c.actions.isHidden())
         click("toggle")
@@ -211,6 +277,7 @@ def main():
                   })
               })()
             """))
+        test_background()
         print(baseline, len(checks), "checks passed")
 
     def tests():
@@ -222,8 +289,12 @@ def main():
         finally:
             window.destroy()
 
-    webview.start(tests, gui="cocoa")
-    finished.result(timeout=3)
+    try:
+        webview.start(tests, gui="cocoa")
+        finished.result(timeout=3)
+        assert window.status.item is window.status.timer is window.status.monitor is None
+    finally:
+        preferences.removePersistentDomainForName_(suite)
 
 
 if __name__ == "__main__":

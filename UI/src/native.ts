@@ -11,21 +11,28 @@ type WindowState = {
   opaque: boolean
 }
 export type Material = 'liquid' | 'vibrancy' | 'solid'
+export type MenuOptions = { showMenuBar: boolean, keepRunning: boolean }
 type Host = Window & {
-  webkit?: { messageHandlers?: { agentDiskChrome?: { postMessage: (state: WindowState) => void } } }
+  webkit?: { messageHandlers?: { agentDiskChrome?: { postMessage: (state: WindowState | MenuOptions) => void } } }
 }
 const channel = (window as Host).webkit?.messageHandlers?.agentDiskChrome
 export const desktop = !!channel && document.getElementById('agentdisk-app')?.hasAttribute('data-desktop') === true
 
-export function reportState(state: WindowState) {
+export function reportState(state: WindowState | MenuOptions) {
   channel?.postMessage(state)
 }
 
-export function listenToMac(command: (key: string) => void, material: (name: Material) => void) {
+export function listenToMac(command: (key: string) => void, material: (name: Material) => void,
+  menu: (options: MenuOptions) => void) {
   function receive(event: Event) {
     const { detail } = event as CustomEvent<unknown>
     if (detail === 'liquid' || detail === 'vibrancy' || detail === 'solid') material(detail)
     else if (typeof detail === 'string') command(detail)
+    else if (detail && typeof detail === 'object' &&
+      'showMenuBar' in detail && typeof detail.showMenuBar === 'boolean' &&
+      'keepRunning' in detail && typeof detail.keepRunning === 'boolean') {
+      menu({ showMenuBar: detail.showMenuBar, keepRunning: detail.keepRunning })
+    }
   }
   window.addEventListener('agentdisk:chrome', receive)
   return () => window.removeEventListener('agentdisk:chrome', receive)

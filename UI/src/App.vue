@@ -11,10 +11,11 @@ import Overview from './Overview.vue'
 import Review from './Review.vue'
 import Sessions from './Sessions.vue'
 import SheetLens from './SheetLens.vue'
-import { listenToMac, reportState, type Material } from './native'
+import { listenToMac, reportState, type Material, type MenuOptions } from './native'
 
 const props = defineProps<{ desktop: boolean }>()
 const material = ref<Material>()
+const menu = ref<MenuOptions>()
 
 const pages = [
   { key: 'overview', label: '空间概览', icon: LayoutGrid },
@@ -132,7 +133,7 @@ if (props.desktop) {
     if (command === 'codex' || command === 'claude') return go('sessions', command)
     const target = pages.find(p => p.key === command)
     if (target) go(target.key)
-  }, value => { material.value = value })
+  }, value => { material.value = value }, options => { menu.value = options })
   onBeforeUnmount(stop)
   const scanning = computed(() => progress.value > 0)
   watchEffect(() => reportState({
@@ -236,6 +237,18 @@ onBeforeUnmount(() => {
               <template v-else-if="material === 'vibrancy'">侧栏使用系统毛玻璃，弹层使用局部折射。原生 Liquid Glass 需要 macOS 26 或更高版本。</template>
               <template v-else-if="material === 'solid'">{{ opaque ? '已关闭窗口透光。' : '系统辅助功能已关闭窗口透光。' }}</template>
             </p>
+            <div v-if="menu" class="menu-options">
+              <label class="toggle-row">在菜单栏显示实时用量
+                <input v-model="menu.showMenuBar" role="switch" type="checkbox" @change="reportState({ ...menu })">
+              </label>
+              <label v-if="menu.showMenuBar" class="toggle-row">关闭窗口后继续运行
+                <input v-model="menu.keepRunning" role="switch" type="checkbox" @change="reportState({ ...menu })">
+              </label>
+              <p class="secondary" role="status">
+                <template v-if="menu.showMenuBar">点按屏幕顶部的数字可切换内存、CPU 或磁盘用量。{{ menu.keepRunning ? '按 ⌘Q 退出应用。' : '关闭窗口时退出应用。' }}</template>
+                <template v-else>已停止监测。关闭窗口时退出应用。</template>
+              </p>
+            </div>
           </template>
           <template v-else>
             <label class="search-box">

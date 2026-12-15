@@ -440,6 +440,8 @@
 .ad-stage .theme-options button { display: flex; flex-direction: column; gap: 6px; min-height: 66px; font-size: 13px; border-radius: 14px }
 .ad-stage .theme-options button[aria-pressed=true] { background: var(--control); box-shadow: var(--control-shadow); color: var(--accent); font-weight: 590 }
 .ad-stage .toggle-row { margin-bottom: 5px; font-weight: 520 }
+.ad-stage .menu-options { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 15px }
+.ad-stage .menu-options .toggle-row { margin-bottom: 10px }
 .ad-stage .toggle-row input {
   cursor: pointer;
   appearance: none;

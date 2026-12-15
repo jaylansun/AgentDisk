@@ -48,6 +48,7 @@ class WindowChrome(NS.NSObject):
     @objc.python_method
     def install(self, window):
         self.window = window.native
+        self.status = window.status
         self.root = self.window.contentView()
         # Attach the WKWebView before pywebview's navigation callback can
         # replace the whole NSWindow contentView with it.
@@ -219,7 +220,12 @@ class WindowChrome(NS.NSObject):
         if message.name() != CHANNEL or not message.frameInfo().isMainFrame():
             return
         data = message.body()
-        if not isinstance(data, NS.NSDictionary) or set(data) != self.state.keys():
+        if not isinstance(data, NS.NSDictionary):
+            return
+        if "showMenuBar" in data:
+            self.status.configure(dict(data))
+            return
+        if set(data) != self.state.keys():
             return
         state = dict(data)
         if not all(isinstance(state[key], str) for key in ("page", "scope", "theme")):
@@ -246,3 +252,4 @@ class WindowChrome(NS.NSObject):
         self.refresh(rebuild=theme_changed)
         if first:
             self.send(self.mode)
+            self.send(self.status.options)

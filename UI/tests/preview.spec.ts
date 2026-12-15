@@ -67,6 +67,7 @@ test('search, keyboard selection, sidebar and reduce transparency', async ({ pag
   await button(page, '收起侧栏').click()
   await expect(button(page, '展开侧栏')).toHaveAttribute('aria-expanded', 'false')
   await button(page, '外观设置').click()
+  await expect(page.getByRole('switch', { name: '在菜单栏显示实时用量' })).toHaveCount(0)
   await button(page, '深色').click()
   await expect(page.locator('.ad-stage')).toHaveClass(/dark/)
   await page.getByRole('switch').check()
