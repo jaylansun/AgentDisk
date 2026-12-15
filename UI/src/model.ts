@@ -6,9 +6,10 @@ export const sources = {
 export type Source = keyof typeof sources
 export const sourceKeys = Object.keys(sources) as Source[]
 export type Scope = Source | 'all' | 'saved'
-export type Page = 'overview' | 'disk' | 'sessions' | 'plan' | 'history'
+export type Page = 'overview' | 'disk' | 'sessions' | 'plan' | 'apps' | 'history'
+export type CleanupTab = 'files' | 'tasks' | 'agent'
 export type Volume = { free: number, total: number } | null
-export type Eligible = { count: number, amount: number }
+export type Eligible = { count: number, amount: number, tasks?: number }
 export type Sample = { when: number, sizes: Record<Source, number> }
 export type Summary = Sample & {
   counts: Record<Source, number>
@@ -33,14 +34,25 @@ export type Session = {
 }
 export type Candidate = {
   id: string, name: string, amount: number, modified: number,
-  path: string, source: Source, impact: string,
+  path: string, source?: Source, impact: string, kind?: 'work' | 'app' | 'data',
+  files?: number, examples?: string[],
+}
+export type Inspection = {
+  token: string, kind: 'uninstall' | 'task', name: string, rows: Candidate[],
+  protected: { path: string, reason: string }[],
+}
+export type Application = {
+  id: string, name: string, identifier: string, release: string, path: string, duplicate: boolean, icon?: string,
+}
+export type OldTask = {
+  id: string, name: string, date: string, files: number, amount: number, modified: number, kept: number,
 }
 export type Receipt = {
   original: string, destination: string, amount: number, reason: string,
   status: 'moved' | 'skipped' | 'failed' | 'pending',
 }
 export type Activity = ({ type: 'scan' } & Summary) | {
-  type: 'move', when: number, before: number | null, after: number | null, items: Receipt[],
+  type: 'move', kind: 'files' | 'task' | 'uninstall', when: number, before: number | null, after: number | null, items: Receipt[],
 }
 
 export function size(bytes?: number | null): string {

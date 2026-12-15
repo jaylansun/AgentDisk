@@ -334,8 +334,8 @@
   gap: 11px;
 }
 .ad-stage .file-row > span, .ad-stage .disk-row > span, .ad-stage .part-row > span,
-.ad-stage .plan-item > span { flex: 1; overflow-wrap: anywhere; font-weight: 500 }
-.ad-stage .file-row b, .ad-stage .part-row b, .ad-stage .disk-row b, .ad-stage .plan-item > b { font-size: 13px; text-align: right; font-weight: 560; white-space: nowrap }
+.ad-stage .plan-item label > span { flex: 1; overflow-wrap: anywhere; font-weight: 500 }
+.ad-stage .file-row b, .ad-stage .part-row b, .ad-stage .disk-row b, .ad-stage .plan-item label > b { font-size: 13px; text-align: right; font-weight: 560; white-space: nowrap }
 .ad-stage .disk-view, .ad-stage .review-view, .ad-stage .log { padding-block: 13px }
 .ad-stage .stack { display: flex; width: 100%; height: 10px; background: var(--neutral); gap: 2px; border-radius: 6px; overflow: hidden }
 .ad-stage .disk-view .stack { height: 14px; margin: 20px 0 9px }
@@ -567,7 +567,7 @@
   .ad-stage .side .brand, .ad-stage .side .sources-nav, .ad-stage .side .rail-top { display: none }
   .ad-stage .side nav { display: flex; flex: 1; gap: 2px }
   .ad-stage nav::before {
-    width: calc((100% - 8px) / 5);
+    width: calc((100% - 10px) / 6);
     height: 100%;
     border-radius: 12px;
     transform: translateX(calc(var(--tab) * (100% + 2px)));
@@ -712,4 +712,95 @@
   .ad-stage .session-controls span { display: none }
   .ad-stage .session-controls select { font-size: 12px; padding-inline: 3px }
   .ad-stage .entry .file-row { padding-inline: 1px }
+}
+
+/* Cleanup, app removal and local Agent advice. */
+.ad-stage .cleanup-entry, .ad-stage .inline-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+}
+.ad-stage .cleanup-entry { margin-top: 15px }
+.ad-stage .session-controls .link-button { flex: none; margin-left: auto }
+.ad-stage .disk-head, .ad-stage .review-heading { flex-wrap: wrap }
+.ad-stage .review-view { overflow-wrap: anywhere }
+.ad-stage .cleanup-tabs { margin-bottom: 20px }
+.ad-stage .cleanup-tabs button { flex: 1; padding: 7px 3px; min-height: 32px; white-space: nowrap; color: var(--sub) }
+.ad-stage .cleanup-tabs button[aria-pressed=true] { color: var(--ink); font-weight: 560 }
+.ad-stage .cleanup-tabs button[aria-pressed=true] svg { color: var(--accent) }
+.ad-stage .cleanup-tabs small { font-size: 11.5px; color: var(--accent) }
+.ad-stage .review-heading { margin-bottom: 5px }
+.ad-stage .review-heading select {
+  padding: 5px 8px; border-radius: 8px; background: var(--hover); font-size: 13px;
+}
+.ad-stage .review-view .secondary { margin: 5px 0 10px }
+.ad-stage .review-view .empty { padding-block: 36px }
+.ad-stage .review-view .empty svg { width: 29px; height: 29px }
+.ad-stage .checklist .review-list { margin: 10px 0 }
+.ad-stage .plan-item { padding-block: 12px; scroll-margin-bottom: 72px }
+.ad-stage .plan-item label { display: flex; align-items: center; flex: 1; min-width: 0; gap: inherit }
+.ad-stage .plan-item .finder, .ad-stage .protected-item .finder, .ad-stage .plan-item input { flex: none }
+.ad-stage .plan-item label > span, .ad-stage .review-view .file-row > span { min-width: 0 }
+.ad-stage .plan-item label > svg, .ad-stage .protected-item svg { color: var(--sub) }
+.ad-stage .plan-item label:has(input:checked) > svg { color: var(--accent) }
+.ad-stage .plan-item .file-examples { color: var(--ink) }
+.ad-stage .protected-item {
+  display: flex; align-items: flex-start; gap: 9px; padding: 9px 0; font-size: 13px;
+}
+.ad-stage .protected-item > svg { margin-top: 2px }
+.ad-stage .protected-item span { flex: 1; min-width: 0 }
+.ad-stage .protected-item small { display: block; margin-top: 3px; color: var(--sub) }
+.ad-stage .checklist .review-buttons { padding: 12px 0; background: var(--bg) }
+.desktop .checklist .review-buttons { position: sticky; bottom: 49px; border-top: 1px solid var(--line) }
+@media (max-height: 757px) {
+  .desktop .checklist .review-buttons { bottom: 42px }
+}
+.ad-stage .task-row .disclosure, .ad-stage .app-row svg:last-child { color: var(--hint) }
+.ad-stage .task-row [aria-expanded=true] .disclosure { transform: rotate(90deg) }
+.ad-stage .task-row [aria-expanded=true] > span { color: var(--accent) }
+.ad-stage .expanded-task { margin: 12px 0 14px 12px; padding-left: 14px; border-left: 2px solid var(--selected) }
+.ad-stage .apps-view .app-filter { margin-bottom: 12px }
+.ad-stage .apps-view > h2 span { display: inline-block; color: var(--sub); font-size: 13px; font-weight: 470; margin-left: 9px }
+.ad-stage .app-row .version { max-width: 32%; text-align: right; overflow-wrap: anywhere }
+.ad-stage .provider-list, .ad-stage .agent-stats {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0;
+}
+.ad-stage .provider {
+  padding: 12px; gap: 10px; border-radius: 14px; border: 1px solid var(--line); text-align: left; font-weight: 550;
+}
+.ad-stage .provider > span { flex: 1 }
+.ad-stage .provider small { display: block; color: var(--sub); margin-top: 2px }
+.ad-stage .provider:hover { background: var(--hover) }
+.ad-stage .provider[aria-pressed=true] { background: var(--selected); border-color: var(--blue) }
+.ad-stage .provider > svg:last-child { color: var(--accent) }
+.ad-stage .agent-setup, .ad-stage .adapter-path { border-bottom: 1px solid var(--line); margin-bottom: 16px; padding: 3px 0 14px }
+.ad-stage .agent-setup details { margin: 6px 0 0; padding: 0 }
+.ad-stage .advice-numbers { padding-block: 4px }
+.ad-stage .advice summary { color: var(--sub); font-size: 13px; padding-block: 4px }
+.ad-stage .advice code { display: block; font-size: 12px; margin-top: 4px; color: var(--sub) }
+.ad-stage .adapter-path code { flex: 1; min-width: 150px }
+.ad-stage .agent-stats > div { padding: 12px 14px; border-radius: 12px; background: var(--hover); font-size: 13px }
+.ad-stage .stat-pair { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--sub); margin-top: 5px }
+.ad-stage .stat-pair b { color: var(--ink); font-weight: 520 }
+.ad-stage .advice .quiet-note { align-items: flex-start; margin: 10px 0 12px }
+.ad-stage .advice .quiet-note svg { margin-top: 1px }
+.ad-stage .agent-answer { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line) }
+.ad-stage .agent-answer p { margin: 9px 0; white-space: pre-wrap; line-height: 1.65 }
+@media (max-height: 632px) {
+  #agentdisk-app .desktop .ring { width: min(100%, 174px) }
+  #agentdisk-app .desktop .volume { padding-block: 0 8px }
+  #agentdisk-app .desktop .capacity { margin: 4px 0 8px }
+  #agentdisk-app .desktop .source-summary { padding-top: 12px }
+  #agentdisk-app .desktop .col-labels { padding: 6px 0 3px }
+  #agentdisk-app .desktop .source-row { min-height: 49px; padding-block: 5px }
+}
+@container agentdisk (max-width: 695px) {
+  .ad-stage .cleanup-tabs small { display: none }
+  .ad-stage .cleanup-entry { margin-top: 10px }
+  .ad-stage .provider { padding: 10px; gap: 7px }
+}
+@container agentdisk (max-width: 455px) {
+  .ad-stage .cleanup-tabs button { font-size: 12px }
+  .ad-stage .cleanup-tabs svg, .ad-stage .task-row .disclosure + svg, .ad-stage .plan-item label > svg { display: none }
+  .ad-stage .expanded-task { margin-left: 4px; padding-left: 8px }
+  .ad-stage .provider-list, .ad-stage .agent-stats { grid-template-columns: minmax(0, 1fr); gap: 7px }
+  .ad-stage .plan-item { gap: 6px }
 }

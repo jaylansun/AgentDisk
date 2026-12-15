@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, File, Folder, FolderPlus, FolderSearch, ShieldCheck } from '@lucide/vue'
-import { distribution, size, total, when, type Entry } from './model'
+import { distribution, size, total, when, type Entry, type Scope } from './model'
 import { report, reveal, scan, scanning, usePage, volume } from './library'
 import Mark from './Mark.vue'
 import Pager from './Pager.vue'
 
 const props = defineProps<{ source: string }>()
+defineEmits<{ cleanup: [source: Scope] }>()
 const filter = ref(props.source)
 const parent = ref('')
 const largest = ref(false)
@@ -32,9 +33,14 @@ function show(id = '', big = false) {
   <section v-if="report" class="disk-view">
     <div class="section-heading disk-head">
       <h2 class="with-mark"><Mark kind="drive"/>启动磁盘</h2>
-      <button class="pill neutral" :disabled="scanning" @click="scan('choose')">
-        <FolderPlus :size="16"/>{{ custom ? '更换目录' : '选择目录' }}
-      </button>
+      <div class="inline-actions">
+        <button class="link-button" @click="$emit('cleanup', filter === 'codex' || filter === 'claude' ? filter : 'all')">
+          清理空间
+        </button>
+        <button class="pill neutral" :disabled="scanning" @click="scan('choose')">
+          <FolderPlus :size="16"/>{{ custom ? '更换目录' : '选择目录' }}
+        </button>
+      </div>
     </div>
     <div v-if="volume" class="stack" aria-hidden="true">
       <span v-for="part in parts.slice(0,-1)" :key="part.id"

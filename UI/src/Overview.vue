@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, ChevronRight, ScanLine } from '@lucide/vue'
-import { change, distribution, size, sourceKeys, sources, total, when, type Scope } from './model'
-import { last, progress, report, scan, volume } from './library'
+import { BrushCleaning, ChevronDown, ChevronRight, ScanLine } from '@lucide/vue'
+import { change, distribution, size, sourceKeys, sources, total, when, type CleanupTab, type Scope } from './model'
+import { eligible, last, progress, report, scan, volume } from './library'
 import Mark from './Mark.vue'
 import StorageRing from './StorageRing.vue'
 import Sparkline from './Sparkline.vue'
 
-const emit = defineEmits<{ disk: [scope: Scope], sessions: [scope: Scope] }>()
+const emit = defineEmits<{ disk: [scope: Scope], sessions: [scope: Scope], cleanup: [tab: CleanupTab] }>()
 const period = ref(7)
 const highlighted = ref<string>()
 const data = computed(() => report.value ?? last.value)
@@ -45,6 +45,13 @@ function inspect(key: string) {
             <i class="dot" :style="{ background: 'var(--'+part.color+')' }"></i>
             <span>{{ part.label }}</span><strong>{{ size(part.amount) }}</strong>
           </button>
+        </div>
+        <div v-if="report" class="cleanup-entry">
+          <button class="pill primary" @click="emit('cleanup', 'files')"><BrushCleaning :size="15"/>清理空间</button>
+          <button v-if="eligible.tasks" class="link-button" @click="emit('cleanup', 'tasks')">
+            旧任务待核对 {{ size(eligible.tasks) }}<ChevronRight :size="13"/>
+          </button>
+          <button v-else class="link-button" @click="emit('cleanup', 'agent')">Agent 建议<ChevronRight :size="13"/></button>
         </div>
       </div>
     </section>

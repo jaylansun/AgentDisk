@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
-  BrushCleaning, ChartPie, ChevronRight, CircleCheck, History, LayoutGrid,
+  AppWindow, BrushCleaning, ChartPie, ChevronRight, CircleCheck, History, LayoutGrid,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
-import { size, sourceKeys, sources, when, total, type Page, type Scope, type Session } from './model'
+import { size, sourceKeys, sources, when, total, type CleanupTab, type Page, type Scope, type Session } from './model'
 import { connected, eligible, moving, notice, progress, refreshVolume, report, scan,
          scanning, start, usePage } from './library'
 import ActivityLog from './ActivityLog.vue'
+import Applications from './Applications.vue'
 import Pager from './Pager.vue'
 import Disk from './Disk.vue'
 import Mark from './Mark.vue'
 import Overview from './Overview.vue'
 import Review from './Review.vue'
+import SearchField from './SearchField.vue'
 import Sessions from './Sessions.vue'
 import SheetLens from './SheetLens.vue'
 import { listenToMac, reportState, type Material, type MenuOptions } from './native'
@@ -26,6 +28,7 @@ const pages = [
   { key: 'disk', label: '磁盘分析', icon: ChartPie },
   { key: 'sessions', label: '会话中心', icon: MessagesSquare },
   { key: 'plan', label: '清理计划', icon: BrushCleaning },
+  { key: 'apps', label: '应用卸载', icon: AppWindow },
   { key: 'history', label: '操作记录', icon: History },
 ] as const
 const themes = [
@@ -42,6 +45,8 @@ const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
 const focus = ref<Session>()
 const diskSource = ref('all')
+const cleanupTab = ref<CleanupTab>('files')
+const cleanupSource = ref<Scope>('all')
 const panel = ref<HTMLElement>()
 const modal = ref<'search' | 'settings'>()
 const sheet = ref<HTMLElement>()
@@ -75,13 +80,17 @@ function handleKeys(event: KeyboardEvent) {
     if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
   }
 }
-function go(target: Page, source: Scope = 'all') {
+function go(target: Page, source: Scope = 'all', tab?: CleanupTab) {
   page.value = target
   if (target === 'sessions') {
     scope.value = source
     focus.value = undefined
   }
   if (target === 'disk') diskSource.value = source
+  if (target === 'plan') {
+    cleanupSource.value = source
+    cleanupTab.value = tab ?? (source === 'all' && !eligible.value.count && eligible.value.tasks ? 'tasks' : 'files')
+  }
   panel.value?.closest('.workspace')?.scrollTo(0, 0)
   panel.value?.scrollTo(0, 0)
 }
@@ -172,16 +181,19 @@ onBeforeUnmount(() => {
               <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
             </div>
             <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
-            <Overview v-else-if="page === 'overview'" @disk="go('disk', $event)" @sessions="go('sessions', $event)"/>
+            <Overview v-else-if="page === 'overview'" @disk="go('disk', $event)" @sessions="go('sessions', $event)"
+              @cleanup="go('plan', 'all', $event)"/>
             <ActivityLog v-else-if="page === 'history'"/>
             <div v-else-if="!report" class="empty">
               <ScanLine/>{{ progress ? '正在建立本地索引' : '暂无扫描结果' }}
               <button class="link-button" @click="scan()">{{ progress ? '取消扫描' : '快速扫描' }}</button>
             </div>
-            <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource"/>
+            <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource" @cleanup="go('plan', $event)"/>
             <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '')"
-              v-model:scope="scope" :focus="focus" @disk="go('disk', $event)"/>
-            <Review v-else-if="page === 'plan'" :key="report.snapshot" @reviewed="go('history')"/>
+              v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"/>
+            <Review v-else-if="page === 'plan'" :key="report.snapshot" :source="cleanupSource"
+              v-model:tab="cleanupTab" @reviewed="go('history')"/>
+            <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
           <footer class="status">
             <span v-if="progress" role="status" class="scan-state">
@@ -192,7 +204,7 @@ onBeforeUnmount(() => {
               <button class="link-button" @click="go('disk')">跳过 {{ total(report.skips) }} 项</button>
             </span>
             <span v-else>{{ connected ? '等待扫描' : '未连接本地数据' }}</span>
-            <span><ShieldCheck :size="14"/>仅本机</span>
+            <span><ShieldCheck :size="14"/>本机扫描</span>
           </footer>
         </main>
       </div>
@@ -231,11 +243,8 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template v-else>
-            <label class="search-box">
-              <Search :size="17"/>
-              <input v-model="query" maxlength="128" aria-label="查找名称或来源" type="search" placeholder="查找别名、会话 ID、项目或来源"
-                @keydown.enter.prevent="showResult(results.rows[0])">
-            </label>
+            <SearchField v-model="query" label="查找名称或来源" placeholder="查找别名、会话 ID、项目或来源"
+              @submit="showResult(results.rows[0])"/>
             <div class="search-results">
               <button v-for="s in results.rows" :key="s.id" class="file-row" @click="showResult(s)">
                 <Mark :kind="s.source"/><span>{{ s.name }}<small>{{ sources[s.source].label }}</small></span>

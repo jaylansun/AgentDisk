@@ -23,6 +23,7 @@ ROTATED = re.compile(r"codex-tui\.log\.(?:\d{1,3}|\d{4}-\d\d-\d\d)(?:\.gz)?")
 CACHE = re.compile(r"[0-9a-f]{16}_[01s]")
 DEBUG = re.compile(UUID + r"\.txt")
 MONTH = 30 * 86400
+RETENTION_DAYS = (1, 7, 30, 90)
 LABELS = {"codex": "Codex", "claude": "Claude Code", "shared": "共享与未归属"}
 POLICY = "blocks-v1"
 ROOTS = (
@@ -134,12 +135,14 @@ def valid_date(parts):
         return False
 
 
-def allowed_kind(root, parts, info, now):
+def allowed_kind(root, parts, info, now, days=30):
     """Exact locations and names only. No recursive or generic extension rules."""
-    if root not in ("codex", "logs", "claude", "desktop") or len(parts) not in (2, 3, 4):
+    if days not in RETENTION_DAYS or root not in ("codex", "logs", "claude", "desktop", "cache"):
+        return
+    if len(parts) not in (2, 3, 4):
         return
     if (info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode)
-            or info.st_nlink != 1 or offline(info) or info.st_mtime > now - MONTH):
+            or info.st_nlink != 1 or offline(info) or info.st_mtime > now - days * 86400):
         return
     if root == "codex" and len(parts) == 2 and parts[0] == "log" and ROTATED.fullmatch(parts[1]):
         return "Codex 轮转日志"
@@ -147,6 +150,8 @@ def allowed_kind(root, parts, info, now):
         return "Codex 历史运行日志"
     if root == "claude" and len(parts) == 2 and parts[0] == "debug" and DEBUG.fullmatch(parts[1]):
         return "Claude Code 调试日志"
+    if root == "cache" and len(parts) == 2 and parts[0] == "fsCachedData" and re.fullmatch(UUID, parts[1]):
+        return "Codex 网络缓存"
     if (root == "desktop" and parts[:-1] in (("Cache", "Cache_Data"), ("Code Cache", "js"),
                                                ("Code Cache", "wasm")) and CACHE.fullmatch(parts[-1])):
         return "Codex 可重建缓存"

@@ -44,7 +44,7 @@ class Journal:
             CREATE TABLE IF NOT EXISTS scans(
                 ts REAL, scope TEXT, complete INTEGER, custom INTEGER, summary TEXT);
             CREATE TABLE IF NOT EXISTS operations(
-                id INTEGER PRIMARY KEY, ts REAL, before INTEGER, after INTEGER);
+                id INTEGER PRIMARY KEY, ts REAL, before INTEGER, after INTEGER, kind TEXT DEFAULT 'files');
             CREATE TABLE IF NOT EXISTS receipts(
                 op INTEGER REFERENCES operations(id) ON DELETE CASCADE,
                 node INTEGER, original TEXT, destination TEXT DEFAULT '', amount INTEGER,
@@ -52,6 +52,8 @@ class Journal:
                 PRIMARY KEY(op,node));
         """)
         with self.db:
+            if "kind" not in {row["name"] for row in self.db.execute("PRAGMA table_info(operations)")}:
+                self.db.execute("ALTER TABLE operations ADD COLUMN kind TEXT DEFAULT 'files'")
             cutoff = time.time() - MONTH
             self.db.execute("DELETE FROM scans WHERE ts < ?", (cutoff,))
             self.db.execute("DELETE FROM operations WHERE ts < ?", (cutoff,))
@@ -95,13 +97,17 @@ class Journal:
                     attributed=attributed)
 
     def begin(self, catalog, selected, before):
+        return self.begin_paths(((c.node, catalog.roots[c.root].path.joinpath(*c.parts), c.amount)
+                                 for c in selected), before)
+
+    def begin_paths(self, entries, before, kind="files"):
         # Commit all intentions before calling the OS. On a crash nothing is
         # automatically re-run and every unfinished item stays 'pending'.
         with self.db:
-            op = self.db.execute("INSERT INTO operations(ts,before) VALUES(?,?)",
-                                 (time.time(), before)).lastrowid
+            op = self.db.execute("INSERT INTO operations(ts,before,kind) VALUES(?,?,?)",
+                                 (time.time(), before, kind)).lastrowid
             self.db.executemany("INSERT INTO receipts(op,node,original,amount) VALUES(?,?,?,?)", (
-                (op, c.node, str(catalog.roots[c.root].path.joinpath(*c.parts)), c.amount) for c in selected))
+                (op, number, str(path), amount) for number, path, amount in entries))
         return op
 
     def record(self, op, item, status, reason, destination):
@@ -115,8 +121,8 @@ class Journal:
 
     def history(self, offset):
         page = self.db.execute("""
-            SELECT ts, summary, NULL AS op, NULL AS free0, NULL AS free1 FROM scans
-            UNION ALL SELECT ts, NULL, id, before, after FROM operations
+            SELECT ts, summary, NULL AS op, NULL AS free0, NULL AS free1, NULL AS kind FROM scans
+            UNION ALL SELECT ts, NULL, id, before, after, kind FROM operations
             ORDER BY ts DESC LIMIT 31 OFFSET ?
         """, (offset,)).fetchall()
         rows = []
@@ -126,6 +132,6 @@ class Journal:
             else:
                 results = self.db.execute(
                     "SELECT original,destination,amount,status,reason FROM receipts WHERE op=?", (row["op"],))
-                rows.append(dict(type="move", when=row["ts"], before=row["free0"], after=row["free1"],
+                rows.append(dict(type="move", kind=row["kind"], when=row["ts"], before=row["free0"], after=row["free1"],
                                  items=[dict(item) for item in results]))
         return dict(rows=rows, more=len(page) > 30)

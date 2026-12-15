@@ -17,7 +17,7 @@ from PyObjCTools import AppHelper
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
 from App.chrome import PAGES, SOURCES
-from sample_data import ROTATION, populate
+from sample_data import ROTATION, app_bundle, app_data, old_task, populate
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -194,6 +194,13 @@ def main():
     temp = tempfile.TemporaryDirectory()
     home = Path(temp.name).resolve()
     populate(home)
+    task = old_task(home)
+    app = app_bundle(home)
+    app_data(home)
+    peer = home / ".local/bin/codex-acp"
+    peer.parent.mkdir(parents=True)
+    peer.write_text(f"#!{sys.executable}\n" + Path(__file__).with_name("fake_acp.py").read_text())
+    peer.chmod(0o700)
     window = create_preview(focus=False, preferences=preferences, data_home=home)
     js = lambda script: evaluate(window, script)
     checks = []
@@ -473,6 +480,64 @@ def main():
         on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
         expect("rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
         assert (home / ROTATION).is_file()
+        js("document.querySelector('.notice button').click()")
+        js("document.querySelector('.cleanup-tabs button:nth-child(2)').click()")
+        expect("task collapsed by default", lambda: js("!!document.querySelector('.task-row [aria-expanded=false]')"))
+        js("document.querySelector('.task-row .file-row').click()")
+        expect("only work and tmp can be checked", lambda: js("""
+          document.querySelectorAll('.expanded-task input').length === 2 &&
+          !document.querySelector('.expanded-task input:checked') &&
+          document.querySelector('.protected-item').innerText.includes('outputs')
+        """))
+        js("""document.querySelector('.plan-item input[aria-label="work"]').click()""")
+        js("document.querySelector('.review-buttons .primary').click()")
+        expect("work preview", lambda: js("document.querySelector('.checklist h2')?.textContent") == "核对所选项目")
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("old task second confirmation", lambda c: c.window.attachedSheet() is not None)
+        on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
+        expect("work rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
+        assert (task / "work/notes.md").exists() and (task / "outputs/booklet.pdf").exists()
+        js("document.querySelector('.notice button').click()")
+        js("document.querySelector('.cleanup-tabs button:nth-child(3)').click()")
+        expect("ACP opt-in summary", lambda: js("""
+          document.querySelectorAll('.provider').length === 2 &&
+          !!document.querySelector('.agent-stats strong') &&
+          !document.querySelector('.agent-answer') &&
+          !document.querySelector('.agent-stats').innerText.includes('/')
+        """))
+        expect("local test adapter detected", lambda: js("""
+          !!document.querySelector('.adapter-path code') &&
+          document.querySelector('.adapter-path code').innerText.includes('/.local/bin/codex-acp')
+        """))
+        js("document.querySelector('.adapter-path button').click()")
+        expect("ACP handshake", lambda: js("document.querySelector('.advice').innerText.includes('握手成功')"))
+        js("document.querySelector('.advice .primary').click()")
+        expect("native ACP reply as plain text", lambda: js("""
+          !!document.querySelector('.agent-answer') &&
+          document.querySelector('.agent-answer').innerText.includes('<b>仅建议</b>') &&
+          !document.querySelector('.agent-answer b') &&
+          !document.querySelector('.agent-answer').innerText.includes('PRIVATE')
+        """))
+        click("apps")
+        expect("only fixture application", lambda: js("document.querySelectorAll('.app-row').length") == 1)
+        expect("workspace app icon", lambda: js("document.querySelector('.app-row img')?.naturalWidth") == 64)
+        if baseline != "solid":
+            check_scrolling_search(".apps-view")
+        js("document.querySelector('.app-row').click()")
+        expect("user app files, none checked", lambda: js("""
+          document.querySelectorAll('.apps-view input').length === 4 &&
+          !document.querySelector('.apps-view input:checked') &&
+          document.querySelectorAll('.protected-item').length === 2
+        """))
+        js("document.querySelector('.plan-item input').click()")
+        js("document.querySelector('.review-buttons .primary').click()")
+        expect("uninstall preview", lambda: js("document.querySelector('.checklist h2')?.textContent") == "核对卸载清单")
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("uninstall second confirmation", lambda c: c.window.attachedSheet() is not None)
+        on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
+        expect("uninstall rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
+        assert (app / "Contents/Info.plist").exists()
+        js("document.querySelector('.notice button').click()")
         if baseline != "solid":
             click("history")
             expect("scan history", lambda: js("!!document.querySelector('.log .file-row')"))
@@ -505,7 +570,7 @@ def main():
         native("controls at minimum size", lambda c: c.actions.frame().origin.x == 760 - 181
                and c.sidebar.frame().size.height == c.web.frame().size.height == 580)
         expect("narrow document", lambda: js("innerWidth === 544 && innerHeight === 580"))
-        for key, name in (("disk", "磁盘分析"), ("plan", "清理计划"), ("history", "操作记录"),
+        for key, name in (("disk", "磁盘分析"), ("plan", "清理计划"), ("apps", "应用卸载"), ("history", "操作记录"),
                           ("overview", "空间概览"), ("sessions", "会话中心")):
             click(key)
             expect(name, lambda: js("document.querySelector('h1').textContent") == name and js("""
@@ -538,6 +603,7 @@ def main():
         if hasattr(window, "data_bridge"):
             window.data_bridge.closing_(None)
             window.data_bridge.worker.shutdown(wait=True)
+            window.data_bridge.agent_worker.shutdown(wait=True)
         preferences.removePersistentDomainForName_(suite)
         temp.cleanup()
 

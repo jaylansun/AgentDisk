@@ -1,0 +1,190 @@
+"""Bounded, metadata-only reviews of specific directories. No arbitrary path RPC."""
+
+from dataclasses import dataclass, field
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import stat
+import subprocess
+import time
+from typing import Callable
+
+if __package__:
+    from .cleanup import busy_files, mac_trash
+    from .storage import DIRECTORY, Unavailable, offline, open_directory, version
+else:
+    from cleanup import busy_files, mac_trash
+    from storage import DIRECTORY, Unavailable, offline, open_directory, version
+
+
+@dataclass(frozen=True)
+class Inventory:
+    stamp: bytes
+    amount: int
+    files: int
+    modified: float
+    examples: tuple
+
+
+def inspect_tree(path, *, work=False, limit=300_000, timeout=25):
+    """Fingerprint metadata below an anchored parent. Never open file contents."""
+    digest = hashlib.sha256()
+    deadline = time.monotonic() + timeout
+    amount = files = entries = 0
+    modified = 0
+    examples = []
+    linked = set()
+
+    def visit(fd, name, depth):
+        nonlocal amount, files, modified, entries
+        entries += 1
+        if entries > limit or depth > 96 or time.monotonic() >= deadline:
+            raise Unavailable("目录过大，无法完整核对，请在 Finder 查看")
+        item = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if offline(item) or item.st_dev != device:
+            raise Unavailable("包含云端占位或其他卷，已保护")
+        if depth == 0 and not (stat.S_ISREG(item.st_mode) or stat.S_ISDIR(item.st_mode)):
+            raise Unavailable("链接或特殊文件不参与清理")
+        if work and (item.st_uid != os.getuid() or name.casefold() in (".git", "output", "outputs")):
+            raise Unavailable("包含仓库、交付目录或其他用户的数据，已保护")
+        if depth == 1 and len(examples) < 6 and name.isprintable():
+            examples.append(name)
+        digest.update(repr((depth, name, version(item), item.st_mode, item.st_uid)).encode("utf-8", "backslashreplace"))
+        modified = max(modified, item.st_mtime)
+        if stat.S_ISDIR(item.st_mode):
+            child = os.open(name, DIRECTORY, dir_fd=fd)
+            try:
+                if not os.path.samestat(item, os.fstat(child)):
+                    raise Unavailable("目录位置已变化")
+                for filename in sorted(os.listdir(child)):
+                    visit(child, filename, depth + 1)
+                if version(os.fstat(child)) != version(item):
+                    raise Unavailable("目录正在变化，请稍后重试")
+            finally:
+                os.close(child)
+        elif stat.S_ISREG(item.st_mode):
+            if item.st_nlink > 1:
+                if item.st_ino in linked:
+                    return
+                linked.add(item.st_ino)
+            amount += item.st_blocks * 512
+            files += 1
+        elif not stat.S_ISLNK(item.st_mode):
+            raise Unavailable("包含特殊文件，已保护")
+        # A symlink inside the directory moves as a link, never as its target.
+
+    with open_directory(path.parent) as parent:
+        device = os.fstat(parent).st_dev
+        digest.update(repr((str(path), device, os.fstat(parent).st_ino)).encode())
+        visit(parent, path.name, 0)
+    return Inventory(digest.digest(), amount, files, modified, tuple(examples))
+
+
+@dataclass(frozen=True)
+class Target:
+    node: int
+    name: str
+    path: Path
+    inventory: Inventory
+    impact: str
+    kind: str
+    token: str = field(default_factory=lambda: secrets.token_hex(16))
+
+    def public(self):
+        info = self.inventory
+        return dict(id=self.token, name=self.name, path=str(self.path), amount=info.amount, kind=self.kind,
+                    modified=info.modified, impact=self.impact, files=info.files, examples=info.examples)
+
+
+@dataclass
+class Inspection:
+    name: str
+    kind: str
+    check: Callable
+    targets: list = field(default_factory=list)
+    protected: list = field(default_factory=list)
+    token: str = field(default_factory=lambda: secrets.token_hex(16))
+
+    def add(self, path, name, impact, kind, *, cutoff=None, single_file=False):
+        try:
+            if not str(path).isprintable():
+                raise Unavailable("路径包含控制字符，已保护")
+            with open_directory(path.parent) as parent:
+                meta = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            if kind != "app" and meta.st_uid != os.getuid():
+                raise Unavailable("其他用户的数据，已保护")
+            expected = stat.S_ISREG if single_file else stat.S_ISDIR
+            if not expected(meta.st_mode):
+                raise Unavailable("项目类型不匹配，已保护")
+            info = inspect_tree(path, work=kind == "work")
+            if cutoff is not None and info.modified > cutoff:
+                raise Unavailable("上次扫描后有新写入，请重新扫描")
+            self.targets.append(Target(len(self.targets) + 1, name, path, info, impact, kind))
+        except (OSError, Unavailable) as exc:
+            self.protect(path, str(exc) if isinstance(exc, Unavailable) else "没有权限或位置已变化")
+
+    def protect(self, path, reason):
+        self.protected.append(dict(path=str(path), reason=reason))
+
+    def public(self):
+        return dict(token=self.token, name=self.name, kind=self.kind,
+                    rows=[t.public() for t in self.targets], protected=self.protected)
+
+    def select(self, token, ids):
+        if (token != self.token or not 1 <= len(ids) <= 50 or not all(type(i) is str for i in ids)
+                or len(set(ids)) != len(ids)):
+            raise Unavailable("请展开项目并重新选择")
+        selected = [t for t in self.targets if t.token in ids]
+        if len(selected) != len(ids) or (self.kind == "uninstall" and selected[0].kind != "app"):
+            raise Unavailable("请重新选择要卸载的应用及关联数据")
+        return selected
+
+
+def idle(path):
+    if not stat.S_ISDIR(os.lstat(path).st_mode):
+        return busy_files([path]) == set()
+    # lsof +D is recursive, without traversing symlinks or other volumes.
+    try:
+        result = subprocess.run(["/usr/sbin/lsof", "-nP", "-t", "+D", str(path)],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        return result.returncode == 1 and not result.stdout and not result.stderr
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_trash):
+    """Fail before moving anything on a stale selection. Move the app first."""
+    def verify(item):
+        current = inspect_tree(item.path, work=item.kind == "work")
+        if current != item.inventory:
+            raise Unavailable("内容或位置已变化，请重新检查")
+
+    try:
+        inspection.check()
+        for item in selected:
+            verify(item)
+            if not check_idle(item.path):
+                raise Unavailable("项目正在使用或无法核实，请退出相关程序后重试")
+    except (OSError, Unavailable) as exc:
+        for item in selected:
+            record(item, "skipped", str(exc) if isinstance(exc, Unavailable) else "项目已变化或没有权限", "")
+        return
+    blocked = False
+    for item in selected:
+        status, reason, destination = "skipped", "前一项未完成，已停止后续操作", ""
+        if not blocked:
+            try:
+                inspection.check()
+                with open_directory(item.path.parent) as parent:
+                    info = os.stat(item.path.name, dir_fd=parent, follow_symlinks=False)
+                    verify(item)
+                    if version(os.lstat(item.path)) != version(info):
+                        raise Unavailable("项目位置已变化")
+                    status, reason, destination = move(item.path, info)
+            except (Unavailable, OSError) as exc:
+                reason = str(exc) if isinstance(exc, Unavailable) else "项目已变化或没有权限"
+            except Exception:
+                status, reason = "pending", "系统返回异常，请在废纸篓核对"
+            blocked = status != "moved"
+        record(item, status, reason, destination)

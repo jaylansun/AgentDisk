@@ -8,10 +8,12 @@ from threading import Event
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from App import advisor
 from App.cleanup import execute
 from App.library import Library
 from App.storage import Unavailable
-from sample_data import CLAUDE_RECORD, populate, put
+from App.targets import execute_targets
+from sample_data import CLAUDE_RECORD, app_bundle, app_data, old_task, populate, put
 
 
 def main(home):
@@ -26,10 +28,19 @@ def main(home):
     def mover(catalog, selected, record):
         execute(catalog, selected, record, checker=lambda _: set(), move=move)
 
+    def manage(review, selected, record):
+        execute_targets(review, selected, record, check_idle=lambda _: True, move=move)
+
     populate(home)
+    old_task(home)
+    old_task(home, "最近的任务", days=1)
+    app_bundle(home)
+    app_data(home)
+    put(home, ".codex/log/codex-tui.log.1", days=3)
     put(home, CLAUDE_RECORD.replace("87654321", "99999999"), days=2)
     put(home, "Documents/Codex/demo/test.txt")
-    library = Library(home, confirm=lambda rows, deadline: True, reveal=lambda _: None, mover=mover)
+    library = Library(home, confirm=lambda rows, deadline: True, reveal=lambda _: None, mover=mover, target_mover=manage)
+    library.applications.is_running = lambda _: False
     try:
         library.scan(Event(), lambda _: None, None)
         put(home, ".codex/files/more.bin", b"x" * (1024 * 1024))
@@ -43,6 +54,22 @@ def main(home):
                     if extra:
                         put(home, "chosen/extra.txt")
                     result = library.scan(Event(), lambda _: None, extra)
+                elif op == "agentStatus":
+                    result = [dict(id=key, command=adapter, package=package, cli=key, npm=None,
+                                   adapter=adapter if key == "codex" else None)
+                              for key, (adapter, package) in advisor.ADAPTERS.items()]
+                elif op in ("agentAsk", "agentCheck"):
+                    args = request["args"]
+                    assert args["provider"] == "codex"
+                    question = None
+                    if op == "agentAsk":
+                        summary = library.request("adviceSummary", dict(snapshot=args["snapshot"]))
+                        assert summary == args["summary"]
+                        question = advisor.prompt(summary, args["goal"])
+                    command = [sys.executable, "-u", str(Path(__file__).with_name("fake_acp.py").resolve())]
+                    result = advisor.invoke(command, {"HOME": str(home)}, question, Event(), timeout=3)
+                elif op == "agentCancel":
+                    result = True
                 else:
                     result = library.request(op, request["args"])
                 response["result"] = result

@@ -11,9 +11,13 @@ import objc
 from PyObjCTools import AppHelper
 
 if __package__:
+    from . import advisor
+    from .artwork import app_thumbnails
     from .library import Library, fields, require
     from .storage import Cancelled, Unavailable
 else:
+    import advisor
+    from artwork import app_thumbnails
     from library import Library, fields, require
     from storage import Cancelled, Unavailable
 
@@ -30,6 +34,8 @@ class DataBridge(NS.NSObject):
         self.home = window.data_home
         self.library = None
         self.worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk")
+        self.agent_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-ACP")
+        self.agent_job = None
         self.closed = False
         self.cancel = None
         self.pending = 0
@@ -43,6 +49,9 @@ class DataBridge(NS.NSObject):
         self.closed = True
         if self.cancel:
             self.cancel.set()
+        if self.agent_job:
+            self.agent_job.set()
+        self.agent_worker.shutdown(wait=False, cancel_futures=True)
         self.web.configuration().userContentController().removeScriptMessageHandlerForName_(CHANNEL)
         NS.NSNotificationCenter.defaultCenter().removeObserver_(self)
         self.worker.submit(self.cleanup)
@@ -66,6 +75,22 @@ class DataBridge(NS.NSObject):
 
     @objc.python_method
     def confirm(self, rows, deadline):
+        title = f"将已核对的 {len(rows)} 个文件移入废纸篓？"
+        warning = "不会清空废纸篓，磁盘可用空间可能不变。"
+        if rows[0].get("kind") == "work":
+            title = "将所选旧任务目录移入废纸篓？"
+            warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。"
+        if rows[0].get("kind") == "app":
+            title = f"卸载 {rows[0]['name']} 并移走所选数据？"
+            warning = "关联数据可能含偏好和个人内容。不会取消订阅或清空废纸篓。"
+        details = "\n".join(row["path"] for row in rows[:3])
+        if len(rows) > 3:
+            details += f"\n另有 {len(rows) - 3} 项，详见核对清单。"
+        total = sum(row["amount"] for row in rows)
+        return self.ask(title, f"合计 {total:,} 字节。{warning}\n\n" + details, "移入废纸篓", deadline, True)
+
+    @objc.python_method
+    def ask(self, title, details, action, deadline, destructive=False, cancel=None):
         reply = Future()
         dialogs = []
 
@@ -74,15 +99,11 @@ class DataBridge(NS.NSObject):
                 reply.set_result(False)
                 return
             alert = NS.NSAlert.alloc().init()
-            alert.setMessageText_(f"将已核对的 {len(rows)} 个文件移入废纸篓？")
-            details = "\n".join(row["path"] for row in rows[:3])
-            if len(rows) > 3:
-                details += f"\n另有 {len(rows) - 3} 项，详见核对清单。"
-            total = sum(row["amount"] for row in rows)
-            alert.setInformativeText_(f"合计 {total:,} 字节。不会清空废纸篓，磁盘可用空间可能不变。\n\n" + details)
+            alert.setMessageText_(title)
+            alert.setInformativeText_(details)
             alert.addButtonWithTitle_("取消").setKeyEquivalent_("\r")
-            accept = alert.addButtonWithTitle_("移入废纸篓")
-            if hasattr(accept, "setHasDestructiveAction_"):
+            accept = alert.addButtonWithTitle_(action)
+            if destructive and hasattr(accept, "setHasDestructiveAction_"):
                 accept.setHasDestructiveAction_(True)
             dialogs.append(alert.window())
 
@@ -97,7 +118,7 @@ class DataBridge(NS.NSObject):
                 self.window.endSheet_returnCode_(dialogs[0], NS.NSAlertFirstButtonReturn)
 
         AppHelper.callAfter(show)
-        while not self.closed and time.monotonic() < deadline:
+        while not self.closed and time.monotonic() < deadline and not (cancel and cancel.is_set()):
             try:
                 return reply.result(timeout=.5) and not self.closed
             except TimeoutError:
@@ -114,6 +135,32 @@ class DataBridge(NS.NSObject):
         AppHelper.callAfter(select)
 
     @objc.python_method
+    def run_agent(self, request, op, provider, question, event):
+        response = dict(request=request)
+        try:
+            home = self.home or Path.home()
+            if event.is_set() or self.closed:
+                raise Cancelled()
+            if op == "agentInstall":
+                package = advisor.ADAPTERS[provider][1]
+                if not self.ask("下载并安装 ACP 适配器？",
+                                f"将通过 npm 下载 {package} 和依赖，可能占用数百 MB。"
+                                "将检查本机 CLI 版本，兼容时复用。仅安装在 AgentDisk 的本机支持目录。",
+                                "安装", time.monotonic() + 120, cancel=event):
+                    raise Cancelled()
+                result = advisor.install(home, provider, event)
+            else:
+                result = advisor.run(home, provider, question, event)
+            response["result"] = result
+        except Cancelled:
+            response["cancelled"] = True
+        except Unavailable as exc:
+            response["error"] = str(exc)
+        except Exception:
+            response["error"] = "无法使用本地 Agent，请检查安装、权限和登录状态"
+        AppHelper.callAfter(self.finish, response, event)
+
+    @objc.python_method
     def work(self, request, op, args, event, folder):
         if self.closed:
             return
@@ -121,7 +168,23 @@ class DataBridge(NS.NSObject):
         try:
             if self.library is None:
                 self.library = Library(self.home, confirm=self.confirm, reveal=self.reveal)
-            if event:
+            if op == "agentStatus":
+                fields(args)
+                result = advisor.status(self.library.home)
+            elif op in ("agentCheck", "agentAsk", "agentInstall"):
+                question = None
+                if op == "agentAsk":
+                    fields(args, snapshot=str, provider=str, goal=str, summary=dict)
+                    require(args["goal"] in advisor.GOALS)
+                    summary = self.library.request("adviceSummary", dict(snapshot=args["snapshot"]))
+                    require(summary == args["summary"])
+                    question = advisor.prompt(summary, args["goal"])
+                else:
+                    fields(args, provider=str)
+                require(args["provider"] in advisor.ADAPTERS)
+                self.agent_worker.submit(self.run_agent, request, op, args["provider"], question, event)
+                return
+            elif event:
                 if op == "scan":
                     folder = self.library.extra
 
@@ -130,6 +193,8 @@ class DataBridge(NS.NSObject):
                 result = self.library.scan(event, progress, folder)
             else:
                 result = self.library.request(op, args)
+                if op == "applications":
+                    app_thumbnails(result)
             response["result"] = result
         except Cancelled:
             response["cancelled"] = True
@@ -145,6 +210,8 @@ class DataBridge(NS.NSObject):
     def finish(self, response, event):
         if event and event is self.cancel:
             self.cancel = None
+        if event and event is self.agent_job:
+            self.agent_job = None
         self.send(response)
 
     def userContentController_didReceiveScriptMessage_(self, controller, message):
@@ -165,13 +232,17 @@ class DataBridge(NS.NSObject):
         self.pending += 1
         event = folder = None
         try:
-            if op == "cancel":
+            if op in ("cancel", "agentCancel"):
                 fields(args)
-                if self.cancel:
-                    self.cancel.set()
+                job = self.cancel if op == "cancel" else self.agent_job
+                if job:
+                    job.set()
                 self.send(dict(request=request, result=True))
                 return
             require(self.pending <= 24)
+            if op in ("agentCheck", "agentAsk", "agentInstall"):
+                require(self.agent_job is None and self.cancel is None)
+                event = self.agent_job = threading.Event()
             if op in ("scan", "choose", "forget"):
                 fields(args)
                 require(self.cancel is None)
@@ -188,6 +259,8 @@ class DataBridge(NS.NSObject):
                         self.send(dict(request=request, cancelled=True))
                         return
                     folder = Path(str(panel.URL().path()))
+                if self.agent_job:
+                    self.agent_job.set()
                 event = self.cancel = threading.Event()
             self.worker.submit(self.work, request, op, args, event, folder)
         except Unavailable as exc:

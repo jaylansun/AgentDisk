@@ -18,6 +18,7 @@ PAGES = {
     "disk": ("磁盘分析", "chart.pie"),
     "sessions": ("会话中心", "bubble.left.and.bubble.right"),
     "plan": ("清理计划", "paintbrush"),
+    "apps": ("应用卸载", "app.dashed"),
     "history": ("操作记录", "clock.arrow.circlepath"),
 }
 SOURCES = {

@@ -1,10 +1,40 @@
 """Shared, resolution-aware AppKit artwork for the sidebar and the status menu."""
 
+import base64
 import sys
 from functools import lru_cache
 from pathlib import Path
 
 import AppKit as NS
+import objc
+
+
+def app_thumbnails(rows):
+    """Render small system icons off screen on demand. Cap the total WebKit payload."""
+    remaining = 1024 * 1024
+    for row in rows:
+        if remaining <= 0:
+            break
+        with objc.autorelease_pool():
+            try:
+                image = NS.NSWorkspace.sharedWorkspace().iconForFile_(row["path"])
+                bitmap = NS.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
+                    None, 64, 64, 8, 4, True, False, NS.NSDeviceRGBColorSpace, 0, 0)
+                NS.NSGraphicsContext.saveGraphicsState()
+                try:
+                    context = NS.NSGraphicsContext.graphicsContextWithBitmapImageRep_(bitmap)
+                    NS.NSGraphicsContext.setCurrentContext_(context)
+                    image.drawInRect_(NS.NSMakeRect(0, 0, 64, 64))
+                finally:
+                    NS.NSGraphicsContext.restoreGraphicsState()
+                data = bitmap.representationUsingType_properties_(NS.NSBitmapImageFileTypePNG, {})
+                icon = "data:image/png;base64," + base64.b64encode(bytes(data)).decode("ascii")
+                remaining -= len(icon)
+                if remaining >= 0:
+                    row["icon"] = icon
+            except Exception:
+                # Invalid or unavailable icons must not prevent an inventory.
+                continue
 
 
 @lru_cache(maxsize=2)

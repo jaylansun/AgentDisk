@@ -8,7 +8,7 @@ import Pager from './Pager.vue'
 
 const scope = defineModel<Scope>('scope', { required: true })
 const props = defineProps<{ focus?: Session }>()
-defineEmits<{ disk: [scope: Scope] }>()
+defineEmits<{ disk: [scope: Scope], cleanup: [scope: Scope] }>()
 const origin = computed(() => scope.value === 'codex' || scope.value === 'claude' ? scope.value : undefined)
 const order = ref('recent')
 const minimum = ref(0)
@@ -88,6 +88,7 @@ async function edit(saved: boolean, name: string) {
         <option v-for="n in [1,10,100,1024]" :key="n" :value="n">≥ {{ n }} MiB</option>
       </select>
       <span class="secondary">{{ data.count ?? 0 }} 项</span>
+      <button class="link-button" @click="$emit('cleanup', origin ?? 'all')">清理空间</button>
     </div>
     <div v-if="origin && report" class="session-allocation">
       <span>{{ sources[origin].label }} 会话记录 {{ size(report.attributed[origin]) }}</span>

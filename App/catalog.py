@@ -52,6 +52,7 @@ class Candidate:
     owner: str
     amount: int
     modified: float
+    days: int = 30
 
 
 class Limit(Exception):
@@ -285,7 +286,9 @@ class Catalog:
             "INSERT INTO nodes VALUES(?,?,?,0,?,?,?,1,?,?,?)",
             (directory, root.key, parts[-1], amount, item.st_size, item.st_mtime,
              identity(item), group.number, kind)).lastrowid
-        candidate = allowed_kind(root.key, parts, item, self.started)
+        # Index once at the shortest supported age. The review and execution
+        # steps both enforce the user's selected retention interval.
+        candidate = allowed_kind(root.key, parts, item, self.started, days=1)
         if candidate:
             owner = parts[-1][:-4].lower() if root.key == "claude" else ""
             self.candidates[node] = Candidate(node, root.key, parts, chain, version(item), candidate,

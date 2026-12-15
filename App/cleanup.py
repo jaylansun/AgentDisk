@@ -51,7 +51,7 @@ def verified(root, candidate):
                     raise Unavailable("上级目录已改变")
             info = os.stat(candidate.parts[-1], dir_fd=fd, follow_symlinks=False)
             if (version(info) != candidate.stamp
-                    or allowed_kind(root.key, candidate.parts, info, time.time()) != candidate.kind):
+                    or allowed_kind(root.key, candidate.parts, info, time.time(), candidate.days) != candidate.kind):
                 raise Unavailable("身份、大小、时间或保护状态已改变")
             path = root.path.joinpath(*candidate.parts)
             if not os.path.samestat(info, os.lstat(path)):
@@ -66,7 +66,7 @@ def mac_trash(path, info):
     import objc
 
     with objc.autorelease_pool():
-        url = NS.NSURL.fileURLWithPath_isDirectory_(str(path), False)
+        url = NS.NSURL.fileURLWithPath_isDirectory_(str(path), stat.S_ISDIR(info.st_mode))
         reference = url.fileReferenceURL()
         if (reference is None or str(reference.path()) != str(path)
                 or version(os.lstat(path)) != version(info)):

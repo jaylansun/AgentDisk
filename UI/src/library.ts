@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import type { Eligible, Report, Summary, Volume } from './model'
+import type { Eligible, Inspection, Report, Summary, Volume } from './model'
 
 type Sender = { postMessage: (body: string) => void }
 type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
@@ -84,7 +84,37 @@ export function reveal(id: string) {
 
 type Folder = { id: string, name: string, files: number, amount: number, logical: number }
 export type Results<T> = {
-  rows: T[], more: boolean, count?: number, offset?: number, crumbs?: Folder[],
+  rows: T[], more: boolean, count?: number, amount?: number, offset?: number, crumbs?: Folder[],
+  recent?: number, recentCount?: number, shorterCount?: number, shorterAmount?: number,
+}
+
+export function useInspection() {
+  const detail = shallowRef<Inspection>()
+  const inspecting = ref(false)
+  const expanded = ref('')
+  let revision = 0
+  function reset() {
+    revision++
+    detail.value = undefined
+    inspecting.value = false
+    expanded.value = ''
+  }
+  async function inspect(id: string, days?: number) {
+    if (scanning.value || moving.value) return
+    reset()
+    const ticket = revision
+    expanded.value = id
+    inspecting.value = true
+    const args = { snapshot: snapshot.value, id }
+    const data = days === undefined ? await call<Inspection>('inspectApp', args)
+      : await call<Inspection>('inspectTask', { ...args, days })
+    if (ticket !== revision) return
+    inspecting.value = false
+    detail.value = data
+    if (!data) reset()
+  }
+  onScopeDispose(reset)
+  return { detail, inspecting, expanded, inspect, reset }
 }
 
 // Drop stale replies after a sort, a new scan, or an unmount. Only the visible
