@@ -1,13 +1,18 @@
 """Native AgentDisk menu bar. All AppKit work stays on the main run loop."""
 
+from collections import deque
+from time import strftime
+
 import AppKit as NS
 import objc
 
 if __package__:
     from .chrome import symbol
+    from .gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, percent
     from .metrics import SystemMonitor
 else:
     from chrome import symbol
+    from gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, percent
     from metrics import SystemMonitor
 
 
@@ -20,24 +25,18 @@ METRICS = {
 }
 INTERVALS = (1, 2, 5)
 OPTIONS = ("showMenuBar", "keepRunning")
-GIB = 1024 ** 3
 
 
 def formatted(reading):
-    ram = used = capacity = "—"
-    if reading.used is not None and reading.total > 0:
-        ram = f"{reading.used / reading.total:.0%}"
-        used = f"{reading.used / GIB:.1f} GiB"
-        capacity = f"{reading.used / GIB:.1f} / {reading.total / GIB:g} GiB"
+    ram = percent(reading.memory_fraction)
+    used = capacity(reading.used)
     cpu = f"{reading.cpu:.0f}%" if reading.cpu is not None else "—"
-    disk = f"{reading.disk_free / GIB:.1f} GiB" if reading.disk_free is not None else "—"
-    # A figure space keeps single-digit CPU loads from pushing other items around.
-    short_cpu = cpu.rjust(3, " ")
+    disk = capacity(reading.disk_free)
     titles = {
-        "memory": f"内存 {ram}", "used": f"内存 {used}", "cpu": f"CPU {short_cpu}",
-        "disk": f"剩余 {disk}", "both": f"内存 {ram}  CPU {short_cpu}",
+        "memory": f"内存 {ram}", "used": f"已用内存 {used}", "cpu": f"CPU {cpu}",
+        "disk": f"磁盘可用 {disk}", "both": f"内存 {ram}，CPU {cpu}",
     }
-    details = {"memory": ram, "used": capacity, "cpu": cpu, "disk": disk}
+    details = {"memory": ram, "used": capacity(reading.used, reading.total), "cpu": cpu, "disk": disk}
     return titles, details
 
 
@@ -56,6 +55,8 @@ class AgentDiskStatusBar(NS.NSObject):
         self.options = {key: bool(defaults.boolForKey_(key)) for key in OPTIONS}
         metric = defaults.stringForKey_("metric")
         self.metric = metric if metric in METRICS else "memory"
+        self.compact = bool(defaults.boolForKey_("chartsOnly"))
+        self.history = deque(maxlen=SAMPLES)
         seconds = defaults.integerForKey_("interval")
         self.interval = seconds if seconds in INTERVALS else 2
         self.item = self.timer = self.monitor = None
@@ -89,8 +90,9 @@ class AgentDiskStatusBar(NS.NSObject):
         self.monitor = SystemMonitor()
         self.item = NS.NSStatusBar.systemStatusBar().statusItemWithLength_(NS.NSVariableStatusItemLength)
         button = self.item.button()
-        size = NS.NSFont.menuBarFontOfSize_(0).pointSize()
-        button.setFont_(NS.NSFont.monospacedDigitSystemFontOfSize_weight_(size, NS.NSFontWeightMedium))
+        button.setImagePosition_(NS.NSImageOnly)
+        button.setImageScaling_(NS.NSImageScaleNone)
+        self.parts = None
         self.tracking = False
         self.build_menu()
         self.tick_(None)
@@ -101,37 +103,53 @@ class AgentDiskStatusBar(NS.NSObject):
         menu = NS.NSMenu.alloc().initWithTitle_("AgentDisk")
         menu.setAutoenablesItems_(False)
         menu.setDelegate_(self)
-        menu.addItem_(NS.NSMenuItem.sectionHeaderWithTitle_("AgentDisk · 选择菜单栏显示内容"))
+        header = menu.addItemWithTitle_action_keyEquivalent_("本机实时用量", None, "")
+        self.summary = AgentDiskSummary.alloc().initWithFrame_(((0, 0), SUMMARY_SIZE))
+        self.summary.setAutoresizingMask_(NS.NSViewWidthSizable)
+        header.setView_(self.summary)
+        menu.addItem_(NS.NSMenuItem.separatorItem())
+        self.display = menu.addItemWithTitle_action_keyEquivalent_("显示内容", None, "")
+        metrics = NS.NSMenu.alloc().initWithTitle_("显示内容")
         self.choices = {}
         for key, (title, image) in METRICS.items():
-            item = action(menu, title, self, "selectMetric:")
+            item = action(metrics, title, self, "selectMetric:")
             item.setRepresentedObject_(key)
             item.setImage_(symbol(image, 14))
             item.setState_(key == self.metric)
             self.choices[key] = item
-        menu.addItem_(NS.NSMenuItem.separatorItem())
-        self.speed = menu.addItemWithTitle_action_keyEquivalent_("", None, "")
+        self.display.setSubmenu_(metrics)
+        self.speed = menu.addItemWithTitle_action_keyEquivalent_("刷新间隔", None, "")
         submenu = NS.NSMenu.alloc().initWithTitle_("刷新间隔")
         for seconds in INTERVALS:
             item = action(submenu, f"{seconds} 秒", self, "selectInterval:")
             item.setTag_(seconds)
         self.speed.setSubmenu_(submenu)
-        action(menu, "打开 AgentDisk", self, "openWindow:", "o")
+        self.compact_choice = action(menu, "仅显示图表", self, "toggleCompact:")
+        self.compact_choice.setState_(self.compact)
         menu.addItem_(NS.NSMenuItem.separatorItem())
+        action(menu, "打开 AgentDisk", self, "openWindow:", "o")
         action(menu, "退出 AgentDisk", NS.NSApplication.sharedApplication(), "terminate:", "q")
         self.item.setMenu_(menu)
 
         paragraph = NS.NSMutableParagraphStyle.alloc().init()
-        tab = NS.NSTextTab.alloc().initWithTextAlignment_location_options_(NS.NSTextAlignmentRight, 208, {})
+        tab = NS.NSTextTab.alloc().initWithTextAlignment_location_options_(NS.NSTextAlignmentRight, 276, {})
         paragraph.setTabStops_([tab])
         self.row_style = {NS.NSParagraphStyleAttributeName: paragraph,
                           NS.NSFontAttributeName: NS.NSFont.menuFontOfSize_(0)}
+        self.update_labels()
+
+    @objc.python_method
+    def update_labels(self):
+        label = "内存和 CPU" if self.metric == "both" else METRICS[self.metric][0]
+        for item, name, value in ((self.display, "显示内容", label), (self.speed, "刷新间隔", f"{self.interval} 秒")):
+            item.setAttributedTitle_(NS.NSAttributedString.alloc().initWithString_attributes_(
+                f"{name}\t{value}", self.row_style))
+            item.setAccessibilityLabel_(f"{name}，{value}")
 
     @objc.python_method
     def schedule(self):
         if self.timer is not None:
             self.timer.invalidate()
-        self.speed.setTitle_(f"刷新间隔　{self.interval} 秒")
         for item in self.speed.submenu().itemArray():
             item.setState_(item.tag() == self.interval)
         self.timer = NS.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
@@ -141,30 +159,27 @@ class AgentDiskStatusBar(NS.NSObject):
 
     def tick_(self, timer):
         self.reading = self.monitor.sample()
+        self.timestamp = strftime("%H:%M:%S")
+        self.history.append(None if self.reading.cpu is None else round(self.reading.cpu))
         self.render()
 
     @objc.python_method
     def render(self):
         titles, details = formatted(self.reading)
         button = self.item.button()
-        title = titles[self.metric]
-        if button.title() != title:
-            button.setTitle_(title)
-            button.setAccessibilityLabel_("AgentDisk，" + title)
+        parts = bar_parts(self.metric, self.reading, self.history, self.compact)
+        if parts != self.parts:
+            self.parts = parts
+            button.setImage_(bar_image(parts))
+        label = "AgentDisk，" + titles[self.metric]
+        if button.accessibilityLabel() != label:
+            button.setAccessibilityLabel_(label)
         tooltip = (f"AgentDisk　内存 {details['used']}（{details['memory']}）\n"
                    f"CPU {details['cpu']}　磁盘可用 {details['disk']}")
         if button.toolTip() != tooltip:
             button.setToolTip_(tooltip)
         if self.tracking:
-            for key, value in details.items():
-                row = self.choices[key]
-                label = METRICS[key][0]
-                text = f"{label}\t{value}"
-                previous = row.attributedTitle()
-                if previous is None or previous.string() != text:
-                    row.setAttributedTitle_(NS.NSAttributedString.alloc().initWithString_attributes_(
-                        text, self.row_style))
-                    row.setAccessibilityLabel_(f"{label} {value}")
+            self.summary.update(self.reading, self.history, self.timestamp, tooltip)
 
     def menuWillOpen_(self, menu):
         self.tracking = True
@@ -178,11 +193,22 @@ class AgentDiskStatusBar(NS.NSObject):
         self.defaults.setObject_forKey_(self.metric, "metric")
         for key, item in self.choices.items():
             item.setState_(key == self.metric)
+        self.update_labels()
+        self.render()
+
+    def toggleCompact_(self, sender):
+        self.compact = not self.compact
+        self.defaults.setBool_forKey_(self.compact, "chartsOnly")
+        sender.setState_(self.compact)
         self.render()
 
     def selectInterval_(self, sender):
+        if self.interval == sender.tag():
+            return
         self.interval = sender.tag()
         self.defaults.setInteger_forKey_(self.interval, "interval")
+        self.update_labels()
+        self.reset_samples()
         self.schedule()
 
     def openWindow_(self, sender):
@@ -194,12 +220,19 @@ class AgentDiskStatusBar(NS.NSObject):
         app.activateIgnoringOtherApps_(True)
 
     def wake_(self, notification):
+        self.reset_samples()
+
+    @objc.python_method
+    def reset_samples(self):
         if self.monitor is not None:
+            self.history.clear()
             self.monitor.previous = None
             self.tick_(None)
 
     @objc.python_method
     def stop(self):
+        self.history.clear()
+        self.reading = self.parts = self.summary = None
         if self.timer is not None:
             self.timer.invalidate()
             self.timer = None

@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
                 <input v-model="menu.keepRunning" role="switch" type="checkbox" @change="reportState({ ...menu })">
               </label>
               <p class="secondary" role="status">
-                <template v-if="menu.showMenuBar">点按屏幕顶部的数字可切换内存、CPU 或磁盘用量。{{ menu.keepRunning ? '按 ⌘Q 退出应用。' : '关闭窗口时退出应用。' }}</template>
+                <template v-if="menu.showMenuBar">点按顶部图表可切换指标或隐藏数字。{{ menu.keepRunning ? '按 ⌘Q 退出。' : '关闭窗口时退出。' }}</template>
                 <template v-else>已停止监测。关闭窗口时退出应用。</template>
               </p>
             </div>

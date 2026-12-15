@@ -18,7 +18,9 @@
 
 ## macOS 菜单栏
 
-`App/statusbar.py` 使用 [NSStatusBar](https://developer.apple.com/documentation/appkit/nsstatusbar) 和原生菜单。`NSTimer` 在主循环的通用模式运行，菜单展开时仍能更新，允许系统合并相邻唤醒。采样值只用于原生界面，WebView 只收发菜单栏可见性和关闭窗口行为两个布尔值。显示内容、刷新间隔和这两个开关保存在独立的本机偏好域。
+`App/statusbar.py` 使用 [NSStatusBar](https://developer.apple.com/documentation/appkit/nsstatusbar) 和原生菜单。`NSTimer` 在主循环的通用模式运行，菜单展开时仍能更新，允许系统合并相邻唤醒。采样值只用于原生界面，WebView 只收发菜单栏可见性和关闭窗口行为两个布尔值。显示内容、仅显示图表、刷新间隔和这两个开关保存在独立的本机偏好域。
+
+`App/gauges.py` 通过 [NSImage 的矢量绘制回调](https://developer.apple.com/documentation/appkit/nsimage/init(size:flipped:drawinghandler:)) 绘制模板图像，由菜单栏决定前景色。百分比预留固定宽度，显示内容未变时复用原图。菜单展开后，原生 `NSView` 绘制内存环、CPU 柱形图和磁盘可用空间条。CPU 序列只在内存中保存最近 16 个采样位置，顶部取最后 8 个。关闭监测、切换间隔或系统唤醒时清空序列，缺失值保留空位。
 
 `App/metrics.py` 通过 Mach 计数器读取页数和 CPU 时钟。内存按匿名页扣除可清除页，再加联动页和压缩器实际占用页估算。乘以系统页大小得到字节数，统计口径参考 [Apple 的内存分类](https://support.apple.com/zh-cn/guide/activity-monitor/actmntr1004/mac)。CPU 取相邻两份时钟增量中的非空闲比例，唤醒后重新建立基线。磁盘只查询数据卷容量，不遍历目录。
 

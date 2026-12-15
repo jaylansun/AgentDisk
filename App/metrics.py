@@ -45,6 +45,17 @@ class Reading:
     total: int
     cpu: float | None
     disk_free: int | None
+    disk_total: int | None = None
+
+    @property
+    def memory_fraction(self):
+        if self.used is not None and self.total > 0:
+            return self.used / self.total
+
+    @property
+    def free_fraction(self):
+        if self.disk_free is not None and self.disk_total and self.disk_total > 0:
+            return self.disk_free / self.disk_total
 
 
 class SystemMonitor:
@@ -85,7 +96,7 @@ class SystemMonitor:
         self.previous = current
 
         try:
-            free = shutil.disk_usage("/System/Volumes/Data").free
+            disk = shutil.disk_usage("/System/Volumes/Data")
         except OSError:
-            free = None
-        return Reading(used, self.total, cpu, free)
+            return Reading(used, self.total, cpu, None)
+        return Reading(used, self.total, cpu, disk.free, disk.total)

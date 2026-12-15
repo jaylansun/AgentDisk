@@ -130,18 +130,30 @@ def main():
             menu = bar.item.menu()
             bar.menuWillOpen_(menu)
             try:
+                assert menu.itemAtIndex_(0).view() == bar.summary
+                assert bar.summary.reading is bar.reading and bar.summary.history == tuple(bar.history)
+                assert "磁盘" in bar.summary.accessibilityLabel() and "GiB" in bar.summary.accessibilityLabel()
                 for key in METRICS:
                     choose(bar.choices[key])
                     assert bar.metric == preferences.stringForKey_("metric") == key
+                    assert bar.item.button().image().isTemplate()
                     assert bar.choices[key].state() and sum(row.state() for row in bar.choices.values()) == 1
-                for key, unit in (("used", "GiB"), ("disk", "GiB"), ("cpu", "%"), ("memory", "%")):
-                    assert unit in bar.choices[key].attributedTitle().string()
-                assert "内存" in bar.item.button().title() and "CPU" in bar.item.button().title()
+                button = bar.item.button()
+                hint = button.accessibilityLabel()
+                assert "内存" in hint and "CPU" in hint
+                width = button.image().size().width
+                choose(bar.compact_choice)
+                assert button.image().size().width < width and button.accessibilityLabel() == hint
+                assert bar.compact and bar.compact_choice.state() and preferences.boolForKey_("chartsOnly")
+                assert all(not text for _, _, text in bar.parts)
+                choose(bar.compact_choice)
+                assert button.image().size().width == width and not bar.compact
                 for interval in (5, 1):
                     timer = bar.timer
                     choose(bar.speed.submenu().itemWithTag_(interval))
                     assert not timer.isValid() and bar.timer.timeInterval() == interval
                     assert preferences.integerForKey_("interval") == interval
+                    assert tuple(bar.history) == (None,)
             finally:
                 bar.menuDidClose_(menu)
 
@@ -157,7 +169,7 @@ def main():
         status("reopen", lambda b: not NS.NSApp.isHidden() and b.window.isVisible())
         native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 2)
         on_main(lambda: bar.wake_(None))
-        status("new CPU baseline on wake", lambda b: b.reading.cpu is None)
+        status("new CPU baseline on wake", lambda b: b.reading.cpu is None and tuple(b.history) == (None,))
         status("load after wake", lambda b: b.reading.cpu is not None)
 
     def verify():
@@ -165,7 +177,8 @@ def main():
             raise RuntimeError("Preview did not load")
         native("bridge ready", lambda c: c.ready and c.state["count"] == 3)
         status("default menu bar", lambda b: b.stays_open() and b.timer.timeInterval() == 2
-               and b.item.button().title().startswith("内存 ") and b.item.button().title().endswith("%"))
+               and b.item.button().image().isTemplate() and b.item.button().image().size().height == 18
+               and "内存" in b.item.button().accessibilityLabel() and b.parts[0][2].endswith("%"))
         js("""(() => {
           const bridge = window.webkit.messageHandlers.agentDiskChrome
           bridge.postMessage({ showMenuBar: false, keepRunning: 1 })
@@ -235,7 +248,8 @@ def main():
         old_timer = on_main(lambda: window.status.timer)
         js("document.querySelector('.menu-options input').click()")
         status("monitor stopped", lambda b: not b.stays_open() and not old_timer.isValid()
-               and b.item is None and b.monitor is None and not preferences.boolForKey_("showMenuBar"))
+               and b.item is None and b.monitor is None and not b.history and b.summary is None
+               and not preferences.boolForKey_("showMenuBar"))
         js("document.querySelector('.menu-options input').click()")
         status("monitor restored", lambda b: b.stays_open() and b.timer.isValid())
         js("document.querySelector('.close').click()")

@@ -2,8 +2,9 @@ import ctypes as ct
 import unittest
 from unittest.mock import patch
 
+from App.gauges import GIB
 from App.metrics import Reading, SystemMonitor, VMStatistics, cpu_percent, memory_used
-from App.statusbar import GIB, formatted
+from App.statusbar import formatted
 
 
 class MetricsTests(unittest.TestCase):
@@ -42,6 +43,7 @@ class MetricsTests(unittest.TestCase):
         reading = monitor.sample()
         self.assertTrue(0 < reading.used <= reading.total)
         self.assertTrue(reading.disk_free >= 0)
+        self.assertTrue(0 <= reading.free_fraction <= 1)
         self.assertIsNone(reading.cpu)
         self.assertIsNotNone(monitor.previous)
         monitor.close()
@@ -54,6 +56,7 @@ class MetricsTests(unittest.TestCase):
             reading = monitor.sample()
         self.assertIsNotNone(reading.used)
         self.assertIsNone(reading.disk_free)
+        self.assertIsNone(reading.free_fraction)
         with patch.object(monitor, "_read", return_value=False):
             reading = monitor.sample()
         self.assertIsNone(reading.used)
