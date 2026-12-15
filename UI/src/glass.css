@@ -1,0 +1,681 @@
+/* The stage is the desktop in the browser. In WKWebView it is the window itself. */
+#agentdisk-app {
+  container: agentdisk / inline-size;
+  font: 14px/1.42 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-align: start;
+}
+#agentdisk-app *, #agentdisk-app *::before, #agentdisk-app *::after { box-sizing: border-box }
+#agentdisk-app .auto { color-scheme: light }
+@media (prefers-color-scheme: dark) { #agentdisk-app .auto { color-scheme: dark } }
+#agentdisk-app .light { color-scheme: light }
+#agentdisk-app .dark { color-scheme: dark }
+.ad-stage {
+  --ink: light-dark(#1a2030,#f6f8ff);
+  --sub: light-dark(#596274,#b1bacd);
+  --hint: light-dark(#687187,#a8b3c8);
+  --accent: light-dark(#0063d6,#81bdff);
+  --blue: light-dark(#1273f6,#499cff);
+  --blue-top: light-dark(#4fb4ff,#63c5ff);
+  --mint: light-dark(#11b6ac,#2ec7be);
+  --mint-top: light-dark(#60dfbf,#7befcf);
+  --purple: light-dark(#8854f5,#a478ff);
+  --purple-top: light-dark(#b18aff,#c499ff);
+  --orange: light-dark(#f18130,#ff9659);
+  --orange-top: light-dark(#ffc054,#ffcd71);
+  --neutral: light-dark(#dce3ed,#40495e);
+  --neutral-top: light-dark(#ecf0f7,#505a71);
+  --bg: light-dark(#fafbff,#1a1e2a);
+  --rail: light-dark(#ecf3ff,#252b3a);
+  --line: light-dark(#172c5819,#e1ecff21);
+  --hover: light-dark(#173d720d,#e6efff13);
+  --selected: light-dark(#006af518,#348eff35);
+  --rim: light-dark(#ffffffde,#ffffff43);
+  --soft-rim: light-dark(#ffffff68,#ffffff13);
+  --glaze: light-dark(#ffffffc2,#4c556780);
+  --shade: light-dark(#30406922,#00000050);
+  --lit-edge: inset 0 1px 1px var(--rim), inset 0 -1px 1px var(--soft-rim);
+  --glass-shadow: var(--lit-edge), 0 1px 2px #172c5810, 0 4px 12px var(--shade);
+  --radius: 27px;
+  --rail-width: clamp(194px, 21cqi, 229px);
+  --gutter: clamp(24px, 3.1cqi, 42px);
+  --inset: 9px;
+  --button-height: 36px;
+  --row-height: 39px;
+  --window: color-mix(in srgb, var(--bg) 97%, transparent);
+  --rail-glass: color-mix(in srgb, var(--rail) 42%, transparent);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: clamp(18px, 4.1cqi, 72px);
+  color: var(--ink);
+  background: var(--rail);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ad-stage .tide {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+}
+.ad-stage::before {
+  position: absolute;
+  content: '';
+  inset: 0;
+  z-index: -1;
+  background: light-dark(transparent,#06162c65);
+}
+.ad-stage h1, .ad-stage h2, .ad-stage h3, .ad-stage p { margin: 0; color: inherit; line-height: 1.4 }
+.ad-stage h1 { font-size: 23px; line-height: 1.25; font-weight: 680; letter-spacing: -.7px }
+.ad-stage h2 { font-size: 18px; font-weight: 640; letter-spacing: -.35px }
+.ad-stage h3 { font-size: 15px; font-weight: 590 }
+.ad-stage b, .ad-stage strong { font-weight: 600 }
+.ad-stage small { font-size: 12px; font-weight: 400 }
+.ad-stage svg { display: block; flex: none }
+.ad-stage svg.lucide { stroke-width: 1.8 }
+.ad-stage button, .ad-stage select, .ad-stage input {
+  color: inherit;
+  border: 0;
+  line-height: inherit;
+  border-radius: 0;
+  margin: 0;
+  font: inherit;
+  background: none;
+  box-shadow: none;
+  text-align: inherit;
+  padding: 0;
+}
+.ad-stage button, .ad-stage select, .ad-stage summary, .ad-stage .interactive,
+.ad-stage label:has(input[type="checkbox"]) { cursor: pointer; touch-action: manipulation }
+.ad-stage button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  transition: background-color .15s, color .15s, box-shadow .18s, transform .18s;
+}
+.ad-stage :is(button, input, select, summary):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }
+.ad-stage button:disabled { cursor: default; opacity: .46 }
+.ad-stage button:enabled:active { transform: scale(.982) }
+.ad-stage .mark { width: 26px; height: 26px; filter: drop-shadow(0 2px 2px #173f7c1a) }
+.ad-stage .secondary { font-size: 13px; color: var(--sub); line-height: 1.6 }
+.ad-stage .dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 100% }
+.ad-stage .chevron { color: var(--hint); opacity: .74 }
+.ad-stage .quiet-note { display: flex; align-items: center; gap: 7px; margin-top: 18px; color: var(--sub); font-size: 13px }
+.ad-stage .link-button { font-size: 13px; color: var(--accent); font-weight: 520; padding: 5px 0 }
+.ad-stage .link-button:hover { text-decoration: underline }
+.ad-stage .section-heading, .ad-stage .toolbar, .ad-stage .status, .ad-stage .toggle-row,
+.ad-stage .rail-top { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.ad-stage .with-mark { display: flex; align-items: center; min-width: 0; gap: 12px }
+
+/* Soft, reflective edges are reserved for the window, navigation and controls. */
+.ad-window {
+  isolation: isolate;
+  position: relative;
+  width: 100%;
+  max-width: 1110px;
+  border-radius: var(--radius);
+  box-shadow: 0 32px 66px -18px #071c5752, 0 9px 26px #08184922, 0 0 0 .5px #1124583d;
+  background: linear-gradient(93deg, transparent 0, var(--rail-glass) calc(var(--rail-width) * .82),
+      var(--window) calc(var(--rail-width) + 32px), var(--window) 90%, color-mix(in srgb, var(--bg) 91%, transparent));
+  -webkit-backdrop-filter: blur(32px) saturate(140%);
+  backdrop-filter: blur(32px) saturate(140%);
+  overflow: hidden;
+}
+.ad-window::after, .ad-stage .side::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1px solid var(--soft-rim);
+  box-shadow: var(--lit-edge), inset 1px 0 1px var(--rim), inset -1px 0 1px var(--soft-rim);
+}
+.ad-stage .layout { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); min-height: 674px }
+.ad-stage .side {
+  position: relative;
+  border-radius: calc(var(--radius) - var(--inset) + 3px);
+  margin: var(--inset) 0 var(--inset) var(--inset);
+  padding: 0 12px 13px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(145deg, var(--soft-rim), transparent 30%, transparent 87%, var(--soft-rim)), var(--rail-glass);
+  box-shadow: 0 3px 14px #16274c0e, 0 0 0 .5px var(--line), inset 0 0 18px var(--soft-rim);
+  -webkit-backdrop-filter: blur(20px) saturate(122%);
+  backdrop-filter: blur(20px) saturate(122%);
+}
+.ad-stage .rail-top { height: 47px; padding: 0 2px 0 6px }
+.ad-stage .lights { display: flex; align-items: center; gap: 8px }
+.ad-stage .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5e57; box-shadow: inset 0 0 0 .6px #0002 }
+.ad-stage .lights i:nth-child(2) { background: #ffbc2f }
+.ad-stage .lights i:last-child { background: #28c840 }
+.ad-stage .sidebar-toggle, .ad-stage .close { width: 29px; height: 29px; border-radius: 50%; color: var(--sub) }
+.ad-stage .sidebar-toggle:hover, .ad-stage .close:hover { background: var(--hover) }
+.ad-stage .brand { display: flex; gap: 9px; align-items: center; padding: 12px 7px 24px }
+.ad-stage .brand strong { font-size: 19px; font-weight: 680; letter-spacing: -.55px }
+.ad-stage .brand .mark { width: 36px; height: 36px }
+.ad-stage nav, .ad-stage .sources-nav { display: grid; gap: 4px }
+.ad-stage nav {
+  isolation: isolate; position: relative;
+}
+.ad-stage nav::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  border-radius: 30px;
+  height: var(--row-height);
+  transform: translateY(calc(var(--tab) * (100% + 4px)));
+  transition: transform .31s cubic-bezier(.23, .92, .36, 1.16);
+}
+.ad-stage .rail-link {
+  position: relative;
+  justify-content: flex-start;
+  font-size: 14px;
+  font-weight: 485;
+  min-height: var(--row-height);
+  border-radius: 30px;
+  padding: 7px 13px;
+  width: 100%;
+  white-space: nowrap;
+  gap: 11px;
+}
+.ad-stage .rail-link svg.lucide { stroke-width: 1.85 }
+.ad-stage .rail-link:hover { background-color: var(--hover) }
+.ad-stage .rail-link[aria-current],
+.ad-stage .rail-link[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 610;
+  background: none;
+}
+.ad-stage nav::before, .ad-stage .rail-link[aria-pressed="true"] {
+  background: linear-gradient(165deg, var(--soft-rim), transparent 75%), color-mix(in srgb, var(--blue) 14%, var(--glaze));
+  box-shadow: var(--lit-edge), inset 0 -2px 4px #005ace12, 0 2px 4px #08265911;
+}
+.ad-stage .rail-link[aria-current] svg { stroke-width: 2.05 }
+.ad-stage .rail-link small {
+  margin-left: auto;
+  min-width: 19px;
+  padding: 1px 5px;
+  text-align: center;
+  border-radius: 10px;
+  background: light-dark(#273c6214,#f0f6ff26);
+  font-size: 11px;
+  font-weight: 560;
+}
+.ad-stage .sources-nav { margin-top: 24px }
+.ad-stage .sources-nav h3 { padding: 0 12px 4px; color: var(--sub); font-size: 12px; font-weight: 540 }
+.ad-stage .sources-nav .mark { width: 20px; height: 20px; margin-inline: -1px }
+.ad-stage .settings { margin-top: auto }
+.ad-stage .workspace { min-width: 0; display: flex; flex-direction: column; padding-inline: var(--gutter) }
+.ad-stage .toolbar { min-height: 77px; padding-block: 18px }
+.ad-stage .tools { display: flex; align-items: center; gap: 10px }
+.ad-stage .round, .ad-stage .pill, .ad-stage .select-glass {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--button-height);
+  border-radius: 100px;
+  font-size: 13px;
+  font-weight: 545;
+  background: var(--glaze);
+  white-space: nowrap;
+  padding: 0 15px;
+  border: .6px solid var(--soft-rim);
+  box-shadow: var(--lit-edge), 0 1px 3px var(--line), 0 4px 10px #0d1f3e0c, 0 0 0 .5px var(--line);
+}
+.ad-stage .round { width: var(--button-height); padding: 0 }
+.ad-stage .pill.primary {
+  color: white;
+  border-color: #2686f64d;
+  background: radial-gradient(ellipse at 53% -75%, #74d3ff 4%, #238dff 50%, #0874f5 80%);
+  box-shadow: inset 0 1px 1px #ffffff9c, inset 0 -1px 2px #074dbe50, 0 2px 6px #0064cc35;
+  text-shadow: 0 1px 2px #0043a060;
+}
+.ad-stage .pill.primary:hover:enabled { filter: brightness(1.06) }
+.ad-stage .round:active, .ad-stage .pill:enabled:active {
+  transform: scale(.95);
+  box-shadow: inset 0 2px 5px #14336427, inset 0 -1px 2px var(--rim);
+}
+.ad-stage .pill.neutral:hover, .ad-stage .round:hover, .ad-stage .select-glass:hover { background-color: var(--rail) }
+.ad-stage .pill[aria-pressed=true] { color: var(--accent) }
+.ad-stage .pill.scanning { background: var(--rail); color: var(--accent); text-shadow: none }
+.ad-stage .select-glass { height: 29px; padding: 0; font-size: 12px; font-weight: 500 }
+.ad-stage .select-glass select { appearance: none; border-radius: inherit; padding: 2px 27px 2px 13px; height: 100%; width: 100% }
+.ad-stage .select-glass svg { position: absolute; right: 10px; pointer-events: none }
+.ad-stage .content { flex: 1; min-width: 0 }
+.ad-stage .status {
+  min-height: 49px;
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+  color: var(--sub);
+  font-size: 12px;
+}
+.ad-stage .status > span, .ad-stage .scan-state { display: inline-flex; align-items: center; gap: 6px }
+.ad-stage .status progress { height: 7px; width: 95px; accent-color: var(--blue) }
+
+/* Disk overview. A single content surface keeps values easy to compare. */
+.ad-stage .overview { display: flex; flex-direction: column; height: 100% }
+.ad-stage .volume {
+  display: grid;
+  grid-template-columns: minmax(186px, 42%) minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(14px, 3cqi, 50px);
+  padding: 4px 0 22px;
+  flex: 1;
+}
+.ad-stage .ring {
+  display: grid;
+  place-items: center;
+  width: min(100%, 238px);
+  aspect-ratio: 1;
+  justify-self: center;
+  position: relative;
+}
+.ad-stage .ring svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 5px 6px #2e6eff0d) }
+.ad-stage .ring path { transform-origin: center; transition: transform .24s, opacity .24s }
+.ad-stage .ring path.chosen { transform: scale(1.045) }
+.ad-stage .ring path.faded { opacity: .48 }
+.ad-stage .ring-label {
+  position: absolute;
+  text-align: center;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+.ad-stage .ring-label strong { font-size: clamp(34px,4.7cqi,50px); font-weight: 650; line-height: 1.13; letter-spacing: -2.4px }
+.ad-stage .ring-label .amount { font-size: clamp(19px, 2.7cqi, 28px); letter-spacing: -1px }
+.ad-stage .ring-label small { font-size: .65em; font-weight: 610; margin-left: 2px; letter-spacing: -1px }
+.ad-stage .ring-label span { font-size: 13px; color: var(--sub) }
+.ad-stage .volume-info { padding: 5px 0 }
+.ad-stage .drive { font-size: 21px; font-weight: 635; gap: 9px; letter-spacing: -.45px }
+.ad-stage .drive .mark { width: 29px; height: 29px }
+.ad-stage .drive .lucide { color: var(--sub); margin-left: -3px }
+.ad-stage .drive:hover { color: var(--accent) }
+.ad-stage .capacity { font-size: 14px; color: var(--sub); margin: 5px 0 21px }
+.ad-stage .capacity strong { color: var(--ink); font-weight: 590 }
+.ad-stage .legend { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 3px; margin: 0 0 -5px -8px }
+.ad-stage .legend button {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr);
+  gap: 2px 8px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  justify-items: start;
+  font-size: 13px;
+  color: var(--sub);
+}
+.ad-stage .legend button:hover, .ad-stage .legend button:focus-visible { background: var(--hover) }
+.ad-stage .legend strong { color: var(--ink); font-size: 16px; letter-spacing: -.25px; grid-column: 2 }
+.ad-stage .source-summary { border-top: 1px solid var(--line); padding-top: 20px }
+.ad-stage .section-heading h2 span { color: var(--sub); font-size: 14px; letter-spacing: 0; font-weight: 470; margin-left: 5px }
+.ad-stage .source-line {
+  display: grid;
+  grid-template-columns: minmax(158px, 1fr) 22% 17% 17% 18px;
+  width: 100%;
+  text-align: right;
+  align-items: center;
+  column-gap: 7px;
+}
+.ad-stage .col-labels { padding: 16px 0 8px; color: var(--sub); font-size: 12px }
+.ad-stage .source-line > :first-child { text-align: left }
+.ad-stage .source-line > :nth-child(2) { text-align: center; justify-self: center }
+.ad-stage .source-row {
+  min-height: 64px;
+  font-size: 14px;
+  text-align: right;
+  position: relative;
+  justify-items: end;
+  border-top: .7px solid var(--line);
+}
+.ad-stage .source-row .with-mark { justify-self: start; gap: 10px }
+.ad-stage .source-row .mark { width: 38px; height: 38px }
+.ad-stage .source-row .name { font-weight: 575; font-size: 15px; letter-spacing: -.15px }
+.ad-stage .source-row .name small, .ad-stage .file-row small, .ad-stage .part-row small, .ad-stage .plan-item small {
+  display: block;
+  color: var(--sub);
+  margin-top: 2px;
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.ad-stage .source-row:hover .chevron, .ad-stage .file-row:hover .chevron { color: var(--accent) }
+.ad-stage .source-row b { font-size: 15px; letter-spacing: -.22px; font-weight: 590 }
+.ad-stage .change { color: var(--sub); font-size: 13px }
+.ad-stage .spark { width: min(100%,110px); height: 36px }
+.ad-stage .source-row::before, .ad-stage button.file-row::before {
+  content: ''; position: absolute; inset: 7px 0; border-radius: 8px; pointer-events: none;
+}
+.ad-stage .source-row:hover::before, .ad-stage button.file-row:hover::before { background-color: var(--hover); box-shadow: 0 0 0 5px var(--hover) }
+
+/* Data views, session inspector and review. */
+.ad-stage .file-row, .ad-stage .disk-row, .ad-stage .part-row, .ad-stage .plan-item {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  width: 100%;
+  position: relative;
+  min-height: 54px;
+  border-bottom: .7px solid var(--line);
+  padding: 8px 0;
+  gap: 11px;
+}
+.ad-stage .file-row > span, .ad-stage .disk-row > span, .ad-stage .part-row > span,
+.ad-stage .plan-item > span { flex: 1; overflow-wrap: anywhere; font-weight: 500 }
+.ad-stage .file-row b, .ad-stage .part-row b, .ad-stage .disk-row b, .ad-stage .plan-item > b { font-size: 13px; text-align: right; font-weight: 560; white-space: nowrap }
+.ad-stage .disk-view, .ad-stage .review-view, .ad-stage .log { padding-block: 13px }
+.ad-stage .stack { display: flex; width: 100%; height: 10px; background: var(--neutral); gap: 2px; border-radius: 6px; overflow: hidden }
+.ad-stage .disk-view .stack { height: 14px; margin: 20px 0 9px }
+.ad-stage .small-heading { color: var(--sub); font-size: 13px }
+.ad-stage .disk-list { margin: 14px -10px }
+.ad-stage .disk-row { padding: 9px 12px; border-bottom: 0; border-radius: 10px; min-height: 42px }
+.ad-stage .disk-row b { width: 80px }
+.ad-stage .disk-row small, .ad-stage .session-view small, .ad-stage time { color: var(--sub) }
+.ad-stage .disk-row:hover, .ad-stage .pick:hover { background: var(--hover) }
+.ad-stage .disk-row[aria-pressed=true], .ad-stage .pick[aria-pressed=true] { background: var(--selected); color: var(--accent) }
+.ad-stage .subsection { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px }
+.ad-stage .subsection > p, .ad-stage .review-view > p, .ad-stage .inspector p { margin: 6px 0 12px }
+.ad-stage .session-view { container: session / inline-size }
+.ad-stage .session-controls {
+  display: flex;
+  gap: 9px;
+  padding-bottom: 16px;
+  margin: 3px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.ad-stage .session-controls select {
+  padding: 5px 9px;
+  min-width: 0;
+  border-radius: 9px;
+  background: var(--hover);
+  font-size: 13px;
+}
+.ad-stage .session-panes { display: grid; grid-template-columns: minmax(188px, 36%) minmax(0, 1fr); gap: 20px }
+.ad-stage .session-list { border-right: .7px solid var(--line); padding-right: 13px; margin-left: -7px }
+.ad-stage .pick {
+  display: block; width: 100%; padding: 11px 10px; border-radius: 12px; margin-bottom: 3px;
+}
+.ad-stage .pick > span, .ad-stage .pick small { display: flex; align-items: center; justify-content: space-between; gap: 4px }
+.ad-stage .pick small { margin-top: 6px; font-size: 11.5px }
+.ad-stage .pick small span { margin-left: auto }
+.ad-stage .pick .mark { width: 16px; height: 16px; filter: none }
+.ad-stage .pick b { font-size: 13.5px; font-weight: 540 }
+.ad-stage .inspector { padding: 6px 0 12px 4px }
+.ad-stage .inspector .pill { height: 30px; font-size: 12px; padding: 0 10px; gap: 4px; flex-shrink: 0 }
+.ad-stage .measure { margin: 19px 0 9px; display: flex; align-items: baseline; gap: 12px; font-size: 25px; font-weight: 640; letter-spacing: -.8px }
+.ad-stage .measure small { letter-spacing: 0 }
+.ad-stage .part-row { min-height: 56px; gap: 8px; font-size: 13px }
+.ad-stage .inspector .stack { margin-bottom: 10px }
+.ad-stage .inspector .quiet-note { margin: 4px 0 }
+.ad-stage details { padding: 14px 0; color: var(--sub); font-size: 13px }
+.ad-stage .mobile-back { display: none }
+.ad-stage .empty { text-align: center; display: grid; justify-items: center; align-content: center; gap: 10px; padding: 70px 15px; color: var(--sub) }
+.ad-stage .review-list { margin: 20px 0 }
+.ad-stage .plan-item { min-height: 76px }
+.ad-stage .plan-item input { width: 17px; height: 17px; accent-color: var(--accent) }
+.ad-stage .review-buttons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: end }
+.ad-stage .review-buttons span { margin-right: auto; color: var(--sub); font-size: 13px }
+.ad-stage .log h2 { margin-bottom: 12px }
+.ad-stage .log .file-row { min-height: 72px }
+.ad-stage .log svg { color: var(--accent) }
+.ad-stage time { font-size: 12px }
+
+.ad-stage .shade {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: center;
+  padding: clamp(22px, 10cqi, 98px) 16px 15px;
+  background: light-dark(#24314a27,#06091360);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.ad-stage .sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(405px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 24px;
+  padding: 21px;
+  background: linear-gradient(145deg, var(--soft-rim), transparent 41%), color-mix(in srgb, var(--bg) 87%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+  border: 1px solid var(--rim);
+  box-shadow: var(--glass-shadow), 0 18px 54px var(--shade);
+  animation: surface-in .18s ease-out;
+}
+@keyframes surface-in { from { opacity: 0; transform: translateY(-5px) scale(.975) } }
+.ad-stage .sheet > :not(.search-results) { flex-shrink: 0 }
+.ad-stage .sheet .close { background: var(--hover) }
+.ad-stage .sheet .close:hover { color: var(--ink) }
+.ad-stage .theme-options { display: grid; grid-template-columns: repeat(3,1fr); margin: 18px 0; padding: 4px; border-radius: 17px; background: var(--hover) }
+.ad-stage .theme-options button { display: flex; flex-direction: column; gap: 6px; min-height: 66px; font-size: 13px; border-radius: 14px }
+.ad-stage .theme-options button[aria-pressed=true] { background: var(--glaze); box-shadow: var(--glass-shadow); color: var(--accent); font-weight: 590 }
+.ad-stage .toggle-row { margin-bottom: 5px; font-weight: 520 }
+.ad-stage .toggle-row input {
+  cursor: pointer;
+  appearance: none;
+  width: 35px; height: 21px;
+  border-radius: 21px;
+  background: light-dark(#a4acb9,#737a8d);
+  padding: 2px;
+}
+.ad-stage .toggle-row input::before { display: block; width: 17px; height: 17px; content: ''; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; transition: transform .18s }
+.ad-stage .toggle-row input:checked { background: #0874f5 }
+.ad-stage .toggle-row input:checked::before { transform: translateX(14px) }
+.ad-stage .search-box { display: flex; align-items: center; gap: 8px; margin-top: 12px; border-radius: 12px; padding: 10px 12px; background: var(--hover) }
+.ad-stage .search-box input { width: 100%; min-width: 0; user-select: text; -webkit-user-select: text }
+.ad-stage .search-box:focus-within { box-shadow: 0 0 0 2px var(--blue) }
+.ad-stage .search-box input:focus { outline: none }
+.ad-stage .search-results { margin-top: 10px; max-height: 310px; overflow: auto; padding: 0 5px }
+.ad-stage .search-results .file-row { padding: 9px 2px; font-size: 13px }
+.ad-stage .search-results .file-row::before { inset-inline: 1px }
+.ad-stage .search-results .file-row:last-child { border-bottom: 0 }
+
+/* Native window bounds and inline preview dimensions are independent. */
+#agentdisk-app[data-inline] .ad-stage { min-height: 0; padding: clamp(9px, 3cqi, 32px) }
+.ad-stage.desktop { padding: 0; height: 100svh; min-height: 0; background: transparent }
+.desktop .ad-window { max-width: none; height: 100%; border-radius: 0; box-shadow: none }
+.desktop .ad-window::after { display: none }
+.desktop .tide { opacity: .55 }
+.desktop .layout { height: 100%; min-height: 0 }
+.desktop .workspace, .desktop .side { min-height: 0 }
+.desktop .rail-top { justify-content: flex-end }
+.desktop .compact .rail-top { padding-top: 31px }
+.desktop .content {
+  min-height: 0;
+  overflow-y: auto;
+  margin-inline: calc(var(--gutter) * -1);
+  padding-inline: var(--gutter);
+}
+.desktop .overview { min-height: min-content }
+.ad-stage .compact { --rail-width: 82px }
+.ad-stage .compact .side { padding-inline: 9px }
+.ad-stage .compact .rail-top { height: auto; flex-direction: column; padding: 15px 0 10px }
+.ad-stage .compact .brand, .ad-stage .compact .rail-link span, .ad-stage .compact .rail-link small,
+.ad-stage .compact .sources-nav h3 { display: none }
+.ad-stage .compact .rail-link { padding-inline: 0; justify-content: center }
+.ad-stage .compact .sources-nav { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px }
+
+@media (max-height: 795px) {
+  #agentdisk-app:not([data-inline]) .ad-stage:not(.desktop) { padding-block: clamp(12px, 4svh, 32px) }
+}
+@media (max-height: 757px) {
+  #agentdisk-app:not([data-inline]) .layout { min-height: 0 }
+  #agentdisk-app:not([data-inline]) .toolbar { min-height: 64px; padding-block: 12px }
+  #agentdisk-app:not([data-inline]) .ring { width: min(100%, clamp(196px, 33svh, 235px)) }
+  #agentdisk-app:not([data-inline]) .volume { padding-block: 3px 13px }
+  #agentdisk-app:not([data-inline]) .source-row { min-height: 57px }
+  #agentdisk-app:not([data-inline]) .col-labels { padding-block: 11px 5px }
+  #agentdisk-app:not([data-inline]) .status { min-height: 42px; margin-top: 4px }
+  #agentdisk-app:not([data-inline]) .pick { padding-block: 7px }
+}
+@container agentdisk (max-width: 970px) {
+  .ad-stage { --rail-width: 183px; --gutter: 23px; --radius: 24px; --inset: 8px; font-size: 13px; padding-inline: 2.8cqi }
+  .ad-stage .side { padding-inline: 8px }
+  .ad-stage .brand strong { font-size: 17px }
+  .ad-stage .rail-link { padding-inline: 11px; font-size: 13.5px; gap: 9px }
+  .ad-stage .layout { min-height: 632px }
+  .ad-stage.desktop .layout { min-height: 0 }
+  .ad-stage .volume { gap: 13px; padding-block: 0 17px }
+  .ad-stage .ring { max-width: 217px }
+  .ad-stage .source-row { min-height: 61px }
+  .ad-stage .source-line { grid-template-columns: minmax(145px, 1fr) 20% 17% 17% 14px; column-gap: 6px }
+  .ad-stage .source-row .mark { width: 33px; height: 33px }
+  .ad-stage .source-row .name, .ad-stage .source-row b { font-size: 14px }
+  .ad-stage .source-row .with-mark { gap: 8px }
+  .ad-stage .drive { font-size: 19px }
+  .ad-stage .capacity { margin: 4px 0 13px }
+  .ad-stage .legend { gap: 4px }
+  .ad-stage .legend strong { font-size: 15px }
+  .ad-stage h1 { font-size: 21px }
+  .ad-stage h2 { font-size: 17px }
+  .ad-stage .toolbar { min-height: 68px; padding-block: 13px }
+}
+@container agentdisk (max-width: 784px) {
+  .ad-stage { --row-height: 37px; --rail-width: 159px; --gutter: 18px; --button-height: 33px; --inset: 7px }
+  .ad-stage .rail-link { font-size: 13px; min-height: 37px; gap: 7px; padding-inline: 8px }
+  .ad-stage .brand { gap: 5px; padding: 10px 3px 20px }
+  .ad-stage .brand .mark { width: 31px; height: 31px }
+  .ad-stage .brand strong { font-size: 16px }
+  .ad-stage .source-summary { padding-top: 17px }
+  .ad-stage .source-row .mark { width: 30px; height: 30px }
+  .ad-stage .source-line { grid-template-columns: minmax(139px,1fr) 18% 18% 17% 12px }
+  .ad-stage .source-row b, .ad-stage .source-row .name { font-size: 13px }
+  .ad-stage .source-row .change { font-size: 12px }
+  .ad-stage .layout { min-height: 595px }
+  .ad-stage .drive { gap: 7px; font-size: 17px }
+  .ad-stage .capacity { font-size: 13px }
+  .ad-stage .legend button { font-size: 12px; padding: 4px 6px; column-gap: 6px }
+  .ad-stage .legend strong { font-size: 14px }
+  .ad-stage .session-panes { gap: 12px }
+  .ad-stage .part-row { min-height: 51px }
+}
+@container agentdisk (max-width: 695px) {
+  .ad-stage { --rail-width: 73px }
+  .ad-stage .sidebar-toggle, .ad-stage .rail-link span, .ad-stage .rail-link small,
+  .ad-stage .sources-nav h3, .ad-stage .brand strong { display: none }
+  .ad-stage .rail-top { padding: 0; justify-content: center; height: 38px }
+  .ad-stage .lights { gap: 6px }
+  .ad-stage .lights i { width: 10px; height: 10px }
+  .ad-stage .rail-link, .ad-stage .brand { padding-inline: 0; justify-content: center }
+  .ad-stage .volume { grid-template-columns: 40% minmax(0, 1fr) }
+  .ad-stage .sources-nav { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px }
+}
+@container agentdisk (max-width: 590px) {
+  .ad-stage { --radius: 21px; --gutter: 16px; --inset: 6px; --button-height: 32px; padding-inline: 2.5cqi }
+  .ad-stage .ad-window { --rail-width: 0px; background: linear-gradient(var(--rail-glass), var(--window) 100px) }
+  .ad-stage .layout { display: flex; flex-direction: column; min-height: 0 }
+  .ad-window:has(.shade) .layout { min-height: 430px }
+  .ad-stage .side, .ad-stage .compact .side {
+    flex-direction: row; padding: 5px; align-items: center; margin: var(--inset); border-radius: 16px;
+  }
+  .ad-stage .side .brand, .ad-stage .side .sources-nav, .ad-stage .side .rail-top { display: none }
+  .ad-stage .side nav { display: flex; flex: 1; gap: 2px }
+  .ad-stage nav::before {
+    width: calc((100% - 8px) / 5);
+    height: 100%;
+    border-radius: 12px;
+    transform: translateX(calc(var(--tab) * (100% + 2px)));
+  }
+  .ad-stage .side .rail-link { flex: 1; height: 41px; margin: 0; border-radius: 12px; padding: 0 }
+  .ad-stage .side .settings { flex: 0 0 13%; margin-left: 3px }
+  .ad-stage .workspace { flex: 1 }
+  .ad-stage .toolbar { padding-block: 9px 13px; min-height: 54px }
+  .ad-stage h1 { font-size: 18px }
+  .ad-stage .tools { gap: 7px }
+  .ad-stage .pill { padding-inline: 11px; font-size: 12px; gap: 5px }
+  .ad-stage .volume { gap: 12px; grid-template-columns: minmax(130px, 39%) minmax(0,1fr) }
+  .ad-stage .volume .ring { max-width: 176px }
+  .ad-stage .volume .ring-label strong { font-size: 30px }
+  .ad-stage .volume .ring-label .amount { font-size: 16px; letter-spacing: -.5px }
+  .ad-stage .ring-label span { font-size: 12px }
+  .ad-stage .drive { gap: 5px; font-size: 16px }
+  .ad-stage .drive .mark { width: 23px; height: 23px }
+  .ad-stage .legend button { font-size: 11.5px; padding-inline: 4px }
+  .ad-stage .legend strong { font-size: 13px }
+  .ad-stage .source-line { grid-template-columns: minmax(132px,1fr) 19% 21% 13px; column-gap: 5px }
+  .ad-stage .source-line > :nth-child(2), .ad-stage .status .skipped { display: none }
+  .ad-stage .source-row .name small { font-size: 11px }
+  .ad-stage .status { min-height: 41px; font-size: 11px }
+  .ad-stage .measure { font-size: 22px }
+  .ad-stage .search-box input { font-size: 16px }
+}
+@container agentdisk (max-width: 455px) {
+  .ad-stage .volume { grid-template-columns: 1fr; gap: 1px; padding-bottom: 12px }
+  .ad-stage .volume-info { text-align: center; display: grid; justify-items: center; width: 100% }
+  .ad-stage .capacity { font-size: 12px; margin: 3px 0 7px }
+  .ad-stage .legend { width: 100%; gap: 2px; margin: 0 }
+  .ad-stage .legend button { grid-template-columns: 7px auto; column-gap: 5px; padding: 6px 9px 6px 17px }
+  .ad-stage .legend .dot { width: 7px; height: 7px }
+  .ad-stage .source-row .name { font-size: 12.5px }
+  .ad-stage .change, .ad-stage .source-row b { font-size: 12px }
+  .ad-stage .section-heading h2 span { font-size: 12px; margin-left: 2px }
+  .ad-stage .source-row .with-mark { gap: 6px }
+  .ad-stage .source-line { grid-template-columns: minmax(115px,1fr) 62px 65px 12px; column-gap: 3px }
+  .ad-stage .source-row .mark { width: 27px; height: 27px }
+  .ad-stage .select-glass { font-size: 11px }
+  .ad-stage .status progress { width: 50px }
+  .ad-stage .plan-item .mark { display: none }
+  .ad-stage .sheet { padding: 16px }
+  .ad-stage .theme-options button { font-size: 12px }
+  .ad-stage .file-row, .ad-stage .disk-row { gap: 6px }
+}
+@container agentdisk (max-width: 355px) {
+  .ad-stage { --gutter: 12px }
+  .ad-stage .tools .scan span { display: none }
+  .ad-stage .tools .scan { width: var(--button-height); padding: 0 }
+  .ad-stage .source-line { grid-template-columns: minmax(112px,1fr) 63px 65px }
+  .ad-stage .source-line .chevron { display: none }
+  .ad-stage .status { gap: 4px }
+  .ad-stage .status > span { gap: 3px }
+  .ad-stage h2 { font-size: 15px }
+  .ad-stage .search-results .mark { display: none }
+}
+@container session (max-width: 503px) {
+  .ad-stage .session-panes { display: block }
+  .ad-stage .session-list { margin: 0; border: 0; padding: 0 }
+  .ad-stage .mobile-back { display: inline-flex; padding: 0 0 16px }
+  .ad-stage .inspector { padding: 0 }
+  .ad-stage .session-view:not(.detail-active) .inspector,
+  .ad-stage .detail-active .session-list,
+  .ad-stage .detail-active .session-controls { display: none }
+}
+@media (pointer: coarse) {
+  #agentdisk-app .ad-stage { --row-height: 44px }
+  .ad-stage .side .rail-link, .ad-stage .pill, .ad-stage .select-glass, .ad-stage .round,
+  .ad-stage .link-button, .ad-stage .session-controls select, .ad-stage summary, .ad-stage .toggle-row { min-height: 44px }
+  .ad-stage .round, .ad-stage .close, .ad-stage .tools .scan { min-width: 44px }
+  .ad-stage .close { min-height: 44px }
+}
+@media (prefers-reduced-motion: reduce) {
+  #agentdisk-app *, #agentdisk-app *::before { transition: none; animation: none }
+  #agentdisk-app button:enabled:active, .ad-stage .ring path.chosen { transform: none }
+}
+.ad-stage.opaque { --window: var(--bg); --rail-glass: var(--rail); --glaze: var(--bg) }
+.ad-stage.opaque :is(.ad-window, .side, .sheet, .shade) { -webkit-backdrop-filter: none; backdrop-filter: none }
+.ad-stage.opaque .ad-window, .ad-stage.opaque .sheet { background: var(--bg) }
+.ad-stage.opaque .side { background: var(--rail) }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .ad-stage { --window: var(--bg); --rail-glass: var(--rail); --glaze: var(--bg); --sub: var(--ink); --line: var(--hint) }
+  .ad-stage :is(.ad-window, .side, .sheet, .shade) { -webkit-backdrop-filter: none; backdrop-filter: none }
+  .ad-stage .ad-window, .ad-stage .sheet { background: var(--bg) }
+  .ad-stage .side { background: var(--rail) }
+}
