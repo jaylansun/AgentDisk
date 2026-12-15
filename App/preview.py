@@ -6,6 +6,11 @@ from pathlib import Path
 import AppKit
 import webview
 
+if __package__:
+    from .chrome import WindowChrome
+else:
+    from chrome import WindowChrome
+
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 DOCUMENT = ROOT / "UI" / "dist" / "index.html"
 WINDOW_BUTTONS = (
@@ -16,12 +21,16 @@ WINDOW_BUTTONS = (
 
 
 def configure_window(window):
-    # Keep full-size content, but use the real AppKit controls for window actions.
     native = window.native
+    native.setStyleMask_(native.styleMask() & ~AppKit.NSWindowStyleMaskTexturedBackground)
+    native.setOpaque_(False)
+    native.setBackgroundColor_(AppKit.NSColor.clearColor())
     native.setHasShadow_(True)
     native.setTitlebarSeparatorStyle_(AppKit.NSTitlebarSeparatorStyleNone)
     for kind in WINDOW_BUTTONS:
         native.standardWindowButton_(kind).setHidden_(False)
+    window.chrome = WindowChrome.alloc().init()
+    window.chrome.install(window)
 
 
 def create_preview(*, focus=True):
@@ -35,7 +44,7 @@ def create_preview(*, focus=True):
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
     window = webview.create_window(
         "AgentDisk · 界面预览", html=page, width=1060, height=720,
-        min_size=(760, 580), transparent=True, vibrancy=True, frameless=True,
+        min_size=(760, 580), frameless=True,
         easy_drag=False, focus=focus,
     )
     window.events.before_show += configure_window

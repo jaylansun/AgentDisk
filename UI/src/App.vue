@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import {
   BrushCleaning, ChartPie, ChevronRight, CircleCheck, History, LayoutGrid,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
@@ -10,9 +10,11 @@ import Mark from './Mark.vue'
 import Overview from './Overview.vue'
 import Review from './Review.vue'
 import Sessions from './Sessions.vue'
-import Wallpaper from './Wallpaper.vue'
+import SheetLens from './SheetLens.vue'
+import { listenToMac, reportState, type Material } from './native'
 
-defineProps<{ desktop: boolean }>()
+const props = defineProps<{ desktop: boolean }>()
+const material = ref<Material>()
 
 const pages = [
   { key: 'overview', label: '空间概览', icon: LayoutGrid },
@@ -76,6 +78,7 @@ function go(target: Page, source: Scope = 'all') {
     scope.value = source
     selected.value = ''
   }
+  panel.value?.closest('.workspace')?.scrollTo(0, 0)
   panel.value?.scrollTo(0, 0)
 }
 function inspectDisk(key: Category) {
@@ -121,6 +124,22 @@ function reviewed(summary: string) {
   log.value.unshift({ title: '清理计划演练完成', when: now(), summary: summary + ' · 未移动文件' })
   go('history')
 }
+if (props.desktop) {
+  const stop = listenToMac(command => {
+    if (modal.value) return
+    if (command === 'settings' || command === 'search') return openModal(command)
+    if (command === 'scan') return scan()
+    if (command === 'codex' || command === 'claude') return go('sessions', command)
+    const target = pages.find(p => p.key === command)
+    if (target) go(target.key)
+  }, value => { material.value = value })
+  onBeforeUnmount(stop)
+  const scanning = computed(() => progress.value > 0)
+  watchEffect(() => reportState({
+    page: page.value, scope: scope.value, count: candidates.value.length,
+    scanning: scanning.value, modal: !!modal.value, theme: theme.value, opaque: opaque.value,
+  }), { flush: 'post' })
+}
 onMounted(() => window.addEventListener('keydown', handleKeys))
 onBeforeUnmount(() => {
   window.clearInterval(timer)
@@ -130,12 +149,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="ad-stage" :class="[{ desktop, opaque }, theme]">
-    <Wallpaper/>
     <div class="ad-window" :class="{ compact }">
       <div class="layout" :inert="!!modal">
-        <aside class="side" aria-label="AgentDisk 侧栏">
+        <aside v-if="!desktop" class="side" aria-label="AgentDisk 侧栏">
           <div class="rail-top pywebview-drag-region">
-            <div v-if="!desktop" class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
             <button class="sidebar-toggle" :aria-label="compact ? '展开侧栏' : '收起侧栏'"
               :aria-expanded="!compact" @click="compact = !compact"><PanelLeft :size="18"/></button>
           </div>
@@ -162,7 +180,7 @@ onBeforeUnmount(() => {
         <main class="workspace">
           <header class="toolbar pywebview-drag-region">
             <h1 class="pywebview-drag-region">{{ title }}</h1>
-            <div class="tools">
+            <div v-if="!desktop" class="tools">
               <button class="round" aria-label="搜索会话" title="搜索会话 ⌘F" @click="openModal('search', $event)">
                 <Search :size="18"/>
               </button>
@@ -197,6 +215,7 @@ onBeforeUnmount(() => {
           </footer>
         </main>
       </div>
+      <SheetLens v-if="modal && sheet && !opaque && material !== 'solid'" :sheet="sheet"/>
       <div v-if="modal" class="shade" @click.self="closeModal">
         <section ref="sheet" class="sheet" role="dialog" aria-modal="true"
           :aria-label="modal === 'settings' ? '外观设置' : '搜索会话'">
@@ -211,7 +230,12 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <label class="toggle-row">降低透明度<input v-model="opaque" role="switch" type="checkbox"></label>
-            <p class="secondary">用更实的底色显示侧栏和控件。系统辅助功能设置优先。</p>
+            <p class="secondary" role="status">
+              <template v-if="!desktop">浏览器只预览布局和弹层折射。系统窗口材质仅在 Mac 应用中可用。</template>
+              <template v-else-if="material === 'liquid'">侧栏和工具按钮使用 macOS 原生 Liquid Glass。</template>
+              <template v-else-if="material === 'vibrancy'">侧栏使用系统毛玻璃，弹层使用局部折射。原生 Liquid Glass 需要 macOS 26 或更高版本。</template>
+              <template v-else-if="material === 'solid'">{{ opaque ? '已关闭窗口透光。' : '系统辅助功能已关闭窗口透光。' }}</template>
+            </p>
           </template>
           <template v-else>
             <label class="search-box">

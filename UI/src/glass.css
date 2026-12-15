@@ -1,4 +1,4 @@
-/* The stage is the desktop in the browser. In WKWebView it is the window itself. */
+/* The desktop WebView only owns the document. AppKit renders the window chrome. */
 #agentdisk-app {
   container: agentdisk / inline-size;
   font: 14px/1.42 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
@@ -26,25 +26,20 @@
   --orange-top: light-dark(#ffc054,#ffcd71);
   --neutral: light-dark(#dce3ed,#40495e);
   --neutral-top: light-dark(#ecf0f7,#505a71);
-  --bg: light-dark(#fafbff,#1a1e2a);
-  --rail: light-dark(#ecf3ff,#252b3a);
+  --bg: light-dark(#fff,#1e1e1e);
+  --rail: light-dark(#f2f2f5,#2b2b2d);
   --line: light-dark(#172c5819,#e1ecff21);
   --hover: light-dark(#173d720d,#e6efff13);
   --selected: light-dark(#006af518,#348eff35);
-  --rim: light-dark(#ffffffde,#ffffff43);
-  --soft-rim: light-dark(#ffffff68,#ffffff13);
-  --glaze: light-dark(#ffffffc2,#4c556780);
-  --shade: light-dark(#30406922,#00000050);
-  --lit-edge: inset 0 1px 1px var(--rim), inset 0 -1px 1px var(--soft-rim);
-  --glass-shadow: var(--lit-edge), 0 1px 2px #172c5810, 0 4px 12px var(--shade);
+  --control: light-dark(#fff,#39393b);
+  --shade: light-dark(#0002,#0007);
+  --control-shadow: 0 1px 3px var(--line);
   --radius: 27px;
   --rail-width: clamp(194px, 21cqi, 229px);
   --gutter: clamp(24px, 3.1cqi, 42px);
   --inset: 9px;
   --button-height: 36px;
   --row-height: 39px;
-  --window: color-mix(in srgb, var(--bg) 97%, transparent);
-  --rail-glass: color-mix(in srgb, var(--rail) 42%, transparent);
   position: relative;
   isolation: isolate;
   display: grid;
@@ -52,25 +47,11 @@
   min-height: 100svh;
   padding: clamp(18px, 4.1cqi, 72px);
   color: var(--ink);
-  background: var(--rail);
+  background: light-dark(#e8e8eb,#131313);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-}
-.ad-stage .tide {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  width: 100%;
-  height: 100%;
-}
-.ad-stage::before {
-  position: absolute;
-  content: '';
-  inset: 0;
-  z-index: -1;
-  background: light-dark(transparent,#06162c65);
 }
 .ad-stage h1, .ad-stage h2, .ad-stage h3, .ad-stage p { margin: 0; color: inherit; line-height: 1.4 }
 .ad-stage h1 { font-size: 23px; line-height: 1.25; font-weight: 680; letter-spacing: -.7px }
@@ -116,31 +97,18 @@
 .ad-stage .rail-top { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .ad-stage .with-mark { display: flex; align-items: center; min-width: 0; gap: 12px }
 
-/* Soft, reflective edges are reserved for the window, navigation and controls. */
+/* Neutral browser layout. Never synthesize a colored desktop behind the UI. */
 .ad-window {
   isolation: isolate;
   position: relative;
   width: 100%;
   max-width: 1110px;
   border-radius: var(--radius);
-  box-shadow: 0 32px 66px -18px #071c5752, 0 9px 26px #08184922, 0 0 0 .5px #1124583d;
-  background: linear-gradient(93deg, transparent 0, var(--rail-glass) calc(var(--rail-width) * .82),
-      var(--window) calc(var(--rail-width) + 32px), var(--window) 90%, color-mix(in srgb, var(--bg) 91%, transparent));
-  -webkit-backdrop-filter: blur(32px) saturate(140%);
-  backdrop-filter: blur(32px) saturate(140%);
+  box-shadow: 0 16px 38px var(--shade), 0 0 0 .5px var(--line);
+  background: var(--bg);
   overflow: hidden;
 }
-.ad-window::after, .ad-stage .side::before {
-  content: '';
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  border: 1px solid var(--soft-rim);
-  box-shadow: var(--lit-edge), inset 1px 0 1px var(--rim), inset -1px 0 1px var(--soft-rim);
-}
-.ad-stage .layout { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); min-height: 674px }
+.ad-stage .layout { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); min-height: 674px; background: var(--bg) }
 .ad-stage .side {
   position: relative;
   border-radius: calc(var(--radius) - var(--inset) + 3px);
@@ -149,10 +117,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(145deg, var(--soft-rim), transparent 30%, transparent 87%, var(--soft-rim)), var(--rail-glass);
-  box-shadow: 0 3px 14px #16274c0e, 0 0 0 .5px var(--line), inset 0 0 18px var(--soft-rim);
-  -webkit-backdrop-filter: blur(20px) saturate(122%);
-  backdrop-filter: blur(20px) saturate(122%);
+  background: var(--rail);
 }
 .ad-stage .rail-top { height: 47px; padding: 0 2px 0 6px }
 .ad-stage .lights { display: flex; align-items: center; gap: 8px }
@@ -200,8 +165,7 @@
   background: none;
 }
 .ad-stage nav::before, .ad-stage .rail-link[aria-pressed="true"] {
-  background: linear-gradient(165deg, var(--soft-rim), transparent 75%), color-mix(in srgb, var(--blue) 14%, var(--glaze));
-  box-shadow: var(--lit-edge), inset 0 -2px 4px #005ace12, 0 2px 4px #08265911;
+  background: var(--selected);
 }
 .ad-stage .rail-link[aria-current] svg { stroke-width: 2.05 }
 .ad-stage .rail-link small {
@@ -230,24 +194,21 @@
   border-radius: 100px;
   font-size: 13px;
   font-weight: 545;
-  background: var(--glaze);
+  background: var(--control);
   white-space: nowrap;
   padding: 0 15px;
-  border: .6px solid var(--soft-rim);
-  box-shadow: var(--lit-edge), 0 1px 3px var(--line), 0 4px 10px #0d1f3e0c, 0 0 0 .5px var(--line);
+  border: .6px solid var(--line);
+  box-shadow: var(--control-shadow);
 }
 .ad-stage .round { width: var(--button-height); padding: 0 }
 .ad-stage .pill.primary {
   color: white;
-  border-color: #2686f64d;
-  background: radial-gradient(ellipse at 53% -75%, #74d3ff 4%, #238dff 50%, #0874f5 80%);
-  box-shadow: inset 0 1px 1px #ffffff9c, inset 0 -1px 2px #074dbe50, 0 2px 6px #0064cc35;
-  text-shadow: 0 1px 2px #0043a060;
+  background: #006bdc;
 }
 .ad-stage .pill.primary:hover:enabled { filter: brightness(1.06) }
 .ad-stage .round:active, .ad-stage .pill:enabled:active {
   transform: scale(.95);
-  box-shadow: inset 0 2px 5px #14336427, inset 0 -1px 2px var(--rim);
+  box-shadow: none;
 }
 .ad-stage .pill.neutral:hover, .ad-stage .round:hover, .ad-stage .select-glass:hover { background-color: var(--rail) }
 .ad-stage .pill[aria-pressed=true] { color: var(--accent) }
@@ -454,20 +415,30 @@
   min-width: 0;
   border-radius: 24px;
   padding: 21px;
-  background: linear-gradient(145deg, var(--soft-rim), transparent 41%), color-mix(in srgb, var(--bg) 87%, transparent);
-  -webkit-backdrop-filter: blur(28px) saturate(1.5);
-  backdrop-filter: blur(28px) saturate(1.5);
-  border: 1px solid var(--rim);
-  box-shadow: var(--glass-shadow), 0 18px 54px var(--shade);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 54px var(--shade);
   animation: surface-in .18s ease-out;
 }
-@keyframes surface-in { from { opacity: 0; transform: translateY(-5px) scale(.975) } }
+.ad-stage .sheet-lens { position: absolute; pointer-events: none }
+.ad-window:has(> .sheet-lens) > .layout { filter: url(#ad-sheet-lens) }
+.ad-stage .sheet-lens + .shade {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.ad-stage .sheet-lens + .shade .sheet {
+  background: transparent;
+  border-color: light-dark(#fff9,#ffffff59);
+  box-shadow: inset 0 1px 1px #fff6, 0 12px 30px var(--shade), 0 0 0 200vmax #0002;
+}
+@keyframes surface-in { from { opacity: 0 } }
 .ad-stage .sheet > :not(.search-results) { flex-shrink: 0 }
 .ad-stage .sheet .close { background: var(--hover) }
 .ad-stage .sheet .close:hover { color: var(--ink) }
 .ad-stage .theme-options { display: grid; grid-template-columns: repeat(3,1fr); margin: 18px 0; padding: 4px; border-radius: 17px; background: var(--hover) }
 .ad-stage .theme-options button { display: flex; flex-direction: column; gap: 6px; min-height: 66px; font-size: 13px; border-radius: 14px }
-.ad-stage .theme-options button[aria-pressed=true] { background: var(--glaze); box-shadow: var(--glass-shadow); color: var(--accent); font-weight: 590 }
+.ad-stage .theme-options button[aria-pressed=true] { background: var(--control); box-shadow: var(--control-shadow); color: var(--accent); font-weight: 590 }
 .ad-stage .toggle-row { margin-bottom: 5px; font-weight: 520 }
 .ad-stage .toggle-row input {
   cursor: pointer;
@@ -493,19 +464,11 @@
 #agentdisk-app[data-inline] .ad-stage { min-height: 0; padding: clamp(9px, 3cqi, 32px) }
 .ad-stage.desktop { padding: 0; height: 100svh; min-height: 0; background: transparent }
 .desktop .ad-window { max-width: none; height: 100%; border-radius: 0; box-shadow: none }
-.desktop .ad-window::after { display: none }
-.desktop .tide { opacity: .55 }
-.desktop .layout { height: 100%; min-height: 0 }
-.desktop .workspace, .desktop .side { min-height: 0 }
-.desktop .rail-top { justify-content: flex-end }
-.desktop .compact .rail-top { padding-top: 31px }
-.desktop .content {
-  min-height: 0;
-  overflow-y: auto;
-  margin-inline: calc(var(--gutter) * -1);
-  padding-inline: var(--gutter);
-}
-.desktop .overview { min-height: min-content }
+.ad-stage.desktop .layout { display: block; height: 100%; min-height: 0 }
+.desktop .workspace { height: 100%; overflow-y: auto }
+.ad-stage.desktop .workspace .toolbar { min-height: 72px; padding: 15px 165px 15px 0 }
+.desktop .content { flex: 1 0 auto }
+.desktop .status { flex-shrink: 0 }
 .ad-stage .compact { --rail-width: 82px }
 .ad-stage .compact .side { padding-inline: 9px }
 .ad-stage .compact .rail-top { height: auto; flex-direction: column; padding: 15px 0 10px }
@@ -581,7 +544,7 @@
 }
 @container agentdisk (max-width: 590px) {
   .ad-stage { --radius: 21px; --gutter: 16px; --inset: 6px; --button-height: 32px; padding-inline: 2.5cqi }
-  .ad-stage .ad-window { --rail-width: 0px; background: linear-gradient(var(--rail-glass), var(--window) 100px) }
+  .ad-stage .ad-window { --rail-width: 0px }
   .ad-stage .layout { display: flex; flex-direction: column; min-height: 0 }
   .ad-window:has(.shade) .layout { min-height: 430px }
   .ad-stage .side, .ad-stage .compact .side {
@@ -669,13 +632,8 @@
   #agentdisk-app *, #agentdisk-app *::before { transition: none; animation: none }
   #agentdisk-app button:enabled:active, .ad-stage .ring path.chosen { transform: none }
 }
-.ad-stage.opaque { --window: var(--bg); --rail-glass: var(--rail); --glaze: var(--bg) }
-.ad-stage.opaque :is(.ad-window, .side, .sheet, .shade) { -webkit-backdrop-filter: none; backdrop-filter: none }
-.ad-stage.opaque .ad-window, .ad-stage.opaque .sheet { background: var(--bg) }
-.ad-stage.opaque .side { background: var(--rail) }
+.ad-stage.opaque .shade { -webkit-backdrop-filter: none; backdrop-filter: none }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .ad-stage { --window: var(--bg); --rail-glass: var(--rail); --glaze: var(--bg); --sub: var(--ink); --line: var(--hint) }
-  .ad-stage :is(.ad-window, .side, .sheet, .shade) { -webkit-backdrop-filter: none; backdrop-filter: none }
-  .ad-stage .ad-window, .ad-stage .sheet { background: var(--bg) }
-  .ad-stage .side { background: var(--rail) }
+  .ad-stage { --sub: var(--ink); --line: var(--hint) }
+  .ad-stage .shade { -webkit-backdrop-filter: none; backdrop-filter: none }
 }

@@ -1,0 +1,32 @@
+import type { Page, Scope } from './model'
+
+// This channel only carries presentation state. Never pass paths, text or records.
+type WindowState = {
+  page: Page
+  scope: Scope
+  count: number
+  scanning: boolean
+  modal: boolean
+  theme: 'light' | 'dark' | 'auto'
+  opaque: boolean
+}
+export type Material = 'liquid' | 'vibrancy' | 'solid'
+type Host = Window & {
+  webkit?: { messageHandlers?: { agentDiskChrome?: { postMessage: (state: WindowState) => void } } }
+}
+const channel = (window as Host).webkit?.messageHandlers?.agentDiskChrome
+export const desktop = !!channel && document.getElementById('agentdisk-app')?.hasAttribute('data-desktop') === true
+
+export function reportState(state: WindowState) {
+  channel?.postMessage(state)
+}
+
+export function listenToMac(command: (key: string) => void, material: (name: Material) => void) {
+  function receive(event: Event) {
+    const { detail } = event as CustomEvent<unknown>
+    if (detail === 'liquid' || detail === 'vibrancy' || detail === 'solid') material(detail)
+    else if (typeof detail === 'string') command(detail)
+  }
+  window.addEventListener('agentdisk:chrome', receive)
+  return () => window.removeEventListener('agentdisk:chrome', receive)
+}

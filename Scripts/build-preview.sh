@@ -5,12 +5,8 @@ cd "$(dirname "$0")/.."
 npm --prefix UI run build
 node UI/scripts/icon.mjs
 iconutil -c icns .build/AgentDisk.iconset -o .build/AgentDisk.icns
-.venv/bin/pyinstaller --noconfirm --windowed --onedir \
-  --specpath .build --workpath .build/packaging --distpath dist \
-  --name AgentDisk --osx-bundle-identifier app.agentdisk.preview \
-  --icon "$PWD/.build/AgentDisk.icns" \
-  --add-data "$PWD/UI/dist/index.html:UI/dist" \
-  --hidden-import webview.platforms.cocoa App/preview.py
+.venv/bin/pyinstaller --noconfirm --workpath .build/packaging --distpath dist App/AgentDisk.spec
+test "$(plutil -extract UIDesignRequiresCompatibility raw dist/AgentDisk.app/Contents/Info.plist)" = false
 codesign --verify --deep --strict dist/AgentDisk.app
 cmp UI/dist/index.html dist/AgentDisk.app/Contents/Resources/UI/dist/index.html
 

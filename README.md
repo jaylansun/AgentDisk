@@ -2,11 +2,11 @@
 
 在 Mac 上查清磁盘空间去了哪里。先看哪个目录增长最快，再看它属于哪次 Agent 工作，最后决定哪些文件要保留。
 
-**当前可运行 macOS 液态玻璃风格的交互预览。** 预览使用虚构的磁盘和会话数据。快速扫描、保留标记和清理计划只改变当前窗口里的状态，不会读取真实会话、启动模型或移动文件。
+**当前可运行 macOS 原生窗口预览。** 预览使用虚构的磁盘和会话数据。快速扫描、保留标记和清理计划只改变当前窗口里的状态，不会读取真实会话、启动模型或移动文件。
 
 ## 体验界面
 
-在项目根目录使用 Node.js 24 构建。完成后可直接打开单文件预览，无需本地服务器。
+在项目根目录使用 Node.js 24 构建界面。浏览器可直接打开单文件预览，查看布局和弹层折射。体验系统窗口材质请运行下方的 Mac 应用。
 
 ```sh
 npm --prefix UI ci
@@ -24,21 +24,34 @@ python3 -m venv .venv
 
 在「空间概览」点击 Codex，选择「视频课程剪辑」并点「保留」。切换到「清理计划」，预览渲染缓存会从候选项中移除。按 ⌘F 可以查找会话。左下角「外观设置」支持跟随系统、浅色、深色和降低透明度。
 
+### 窗口材质
+
+侧栏和搜索、扫描按钮均使用原生 AppKit 控件。「外观设置」会显示本机实际启用的材质。可以把窗口拖到不同背景上观察侧栏，再在概览页按 ⌘F 观察弹层边缘的圆环。
+
+| 环境 | 实际绘制方式 |
+| --- | --- |
+| macOS 26 及以上，系统提供玻璃 API | 使用 [NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview) 承载控件，临近的工具按钮共用玻璃容器。 |
+| macOS 15 | 侧栏通过 [NSVisualEffectView 的 behindWindow 模式](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow) 显示窗口后方的内容。工具按钮使用窗口内毛玻璃。 |
+| 开启降低透明度或系统增强对比度 | 显示实色控件并停用弹层折射。 |
+
+搜索和外观弹层用位移贴图折射当前页面、模糊中心。贴图只包含几何信息，关闭弹层就卸载滤镜。应用没有内置壁纸，不截取桌面，也不请求录屏权限。
+
 ### 验证和本机打包
 
 UI 交互测试和 Dock 图标生成使用开发机上的 Chrome。打包后的程序只使用系统 WebView。
 
 ```sh
 npm --prefix UI test
+.venv/bin/python -m unittest discover -s Tests
 .venv/bin/python Tests/desktop_smoke.py
 .venv/bin/python -m pip install -r App/requirements-build.txt
 Scripts/build-preview.sh --dmg
 open dist/AgentDisk.app
 ```
 
-省略 `--dmg` 可以跳过磁盘映像。Intel 预览版使用系统 WebView，应用约 24.7 MB，LZMA 压缩后的 DMG 约 10.2 MB。这些数字只涵盖界面预览，尚未计入扫描器、持久化和智能分析模块。
+省略 `--dmg` 可以跳过磁盘映像。Intel 预览版使用系统 WebView，应用约 25.3 MB，LZMA 压缩后的 DMG 约 10.4 MB。这些数字只涵盖界面预览，尚未计入扫描器、持久化和智能分析模块。
 
-本地构建仅供预览，未做发布公证。当前验证环境为 Intel Mac 和 macOS 15.8.3。桌面端结合系统窗口透光材质与 CSS 模拟玻璃高光、折射边缘和滑动选区，尚未接入 macOS 26 的 `NSGlassEffectView`。
+本地构建仅供预览，未做发布公证。已在 Intel Mac 和 macOS 15.8.3 验证原生控件、系统毛玻璃和弹层像素位移。macOS 26 的原生 Liquid Glass 分支仍待对应系统实机验收。
 
 ## 产品方向
 
@@ -46,7 +59,7 @@ open dist/AgentDisk.app
 | --- | --- |
 | 1A · macOS 优先 | 先用 Intel Mac 验收。把文件系统、后台调度、废纸篓和文件定位封装为平台接口，预留 Windows 实现。 |
 | 3C · 使用本机 CLI | 用户主动选择已安装的 Codex 或 Claude Code。应用不另设 API Key、模型 SDK 或本地模型服务。CLI 不可用时仍能独立扫描。 |
-| 5B · macOS 液态玻璃风格 | 玻璃集中在侧栏、工具栏和弹层，容量和文件列表保留高对比度。支持键盘、减少动态效果和小屏幕。 |
+| 5B · macOS 窗口材质 | 支持时为侧栏和工具按钮使用系统 Liquid Glass，保留不透明的容量和文件列表。支持键盘、减少动态效果和窄窗口。 |
 | Agent 会话管理中心 | 先支持 Codex 和 Claude Code 的会话占用、关联文件、保护和定位。只在证据充分时确认归属。 |
 
 ## 从这里开始

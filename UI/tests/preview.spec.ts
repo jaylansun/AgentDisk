@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: '空间概览' })).toBeVisible()
 })
 
-test('offline, theme-aware glass and volume totals', async ({ page }) => {
+test('offline, system appearance and volume totals', async ({ page }) => {
   expect(await page.evaluate(() => performance.getEntriesByType('resource').length)).toBe(0)
   const arc = page.locator('.ring stop').first()
   await expect(arc).not.toHaveCSS('stop-color', 'rgb(0, 0, 0)')
@@ -70,7 +70,8 @@ test('search, keyboard selection, sidebar and reduce transparency', async ({ pag
   await button(page, '深色').click()
   await expect(page.locator('.ad-stage')).toHaveClass(/dark/)
   await page.getByRole('switch').check()
-  await expect(page.locator('.side')).toHaveCSS('backdrop-filter', 'none')
+  await expect(page.locator('.sheet-lens')).toHaveCount(0)
+  await expect(page.locator('.shade')).toHaveCSS('backdrop-filter', 'none')
   await page.keyboard.press('Escape')
   await expect(button(page, '外观设置')).toBeFocused()
   await page.keyboard.press('Meta+f')
@@ -150,4 +151,38 @@ test('system accessibility preferences take priority over materials and animatio
   await expect(page.locator('.ring path').first()).toHaveCSS('transition-duration', '0s')
   await button(page, '外观设置').click()
   await expect(page.getByRole('dialog')).toHaveCSS('animation-name', 'none')
+  await expect(page.locator('.sheet-lens')).toHaveCount(0)
+  await expect(page.locator('.shade')).toHaveCSS('backdrop-filter', 'none')
+})
+
+test('a sheet refracts the document only while open and follows size changes', async ({ page }) => {
+  await expect(page.locator('.tide, .sheet-lens')).toHaveCount(0)
+  for (const selector of ['.ad-stage', '.ad-window', '.side']) {
+    await expect(page.locator(selector)).toHaveCSS('background-image', 'none')
+  }
+  await button(page, '搜索会话').click()
+  const field = page.locator('.sheet-lens feImage')
+  const layout = page.locator('.layout')
+  await expect(layout).toHaveCSS('filter', /ad-sheet-lens/)
+  await expect(field).toHaveAttribute('href', /^data:image\/png/)
+  const fits = async () => expect.poll(() => page.evaluate(() => {
+    const element = document.querySelector<HTMLElement>('.sheet')!
+    const map = document.querySelector('feImage')
+    return !!map && ['x', 'y', 'width', 'height'].every((key, i) =>
+      Number(map.getAttribute(key)) === [element.offsetLeft, element.offsetTop, element.offsetWidth, element.offsetHeight][i])
+  })).toBe(true)
+  await fits()
+  const initialHeight = Number(await field.getAttribute('height'))
+  await page.getByRole('searchbox').fill('数据管道')
+  await fits()
+  expect(Number(await field.getAttribute('height'))).toBeLessThan(initialHeight)
+  await page.setViewportSize({ width: 375, height: 740 })
+  await fits()
+  await page.emulateMedia({ contrast: 'more' })
+  await expect(layout).toHaveCSS('filter', 'none')
+  await page.emulateMedia({ contrast: 'no-preference' })
+  await fits()
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(layout).toHaveCSS('filter', 'none')
 })

@@ -1,56 +1,229 @@
-"""Run the built document in the same Cocoa WebView as the macOS preview."""
+"""Run the real AppKit + WKWebView preview against synthetic data only."""
 
 import sys
+import time
+from concurrent.futures import Future
 from pathlib import Path
 
+import AppKit as NS
 import webview
+import WebKit
+from PyObjCTools import AppHelper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 
 
-def main():
-    checks = {}
-    window = create_preview(focus=False)
+def on_main(fn):
+    result = Future()
 
-    def native_ready(window):
-        checks["native controls"] = all(
-            not window.native.standardWindowButton_(button).isHidden()
-            for button in WINDOW_BUTTONS
-        )
-        checks["shadow"] = bool(window.native.hasShadow())
-
-    def check_document():
+    def run():
         try:
-            if not window.events.loaded.wait(20):
-                raise RuntimeError("Timed out loading preview")
-            checks.update(window.evaluate_js("""
+            result.set_result(fn())
+        except Exception as exc:
+            result.set_exception(exc)
+
+    AppHelper.callAfter(run)
+    return result.result(timeout=6)
+
+
+def check_optics(window):
+    """Probe a small patch of this test's web document. No desktop access."""
+    js = window.evaluate_js
+    x, y = js("""(() => {
+      const sheet = document.querySelector('.sheet')
+      sheet.style.animation = 'none'
+      const x = sheet.offsetLeft, y = sheet.offsetTop + 60
+      const strip = document.createElement('div')
+      strip.id = 'optics-test'
+      strip.style.cssText = 'position:absolute;z-index:10;background:white;width:90px;height:70px'
+      strip.style.left = x - 30 + 'px'
+      strip.style.top = y - 30 + 'px'
+      const edge = document.createElement('div')
+      edge.style.cssText = 'position:absolute;inset:0 0 0 37px;background:black'
+      strip.append(edge)
+      document.querySelector('.layout').append(strip)
+      return [x, y]
+    })()""")
+
+    def sample():
+        result = Future()
+
+        def finish(image, error):
+            if error:
+                result.set_exception(RuntimeError(str(error)))
+                return
+            bitmap = NS.NSBitmapImageRep.imageRepWithData_(image.TIFFRepresentation())
+            scale = bitmap.pixelsWide() / 40
+            values = []
+            for offset in (-9, 2, 18):
+                pixel = bitmap.colorAtX_y_(int((offset + 12) * scale), bitmap.pixelsHigh() // 2)
+                values.append(round(255 * pixel.colorUsingColorSpace_(NS.NSColorSpace.sRGBColorSpace()).redComponent()))
+            result.set_result(values)
+
+        def read():
+            cfg = WebKit.WKSnapshotConfiguration.new()
+            cfg.setRect_(NS.NSMakeRect(x - 12, y - 4, 40, 8))
+            cfg.setAfterScreenUpdates_(True)
+            window.chrome.web.takeSnapshotWithConfiguration_completionHandler_(cfg, finish)
+
+        on_main(read)
+        return result.result(timeout=6)
+
+    # Keep blur, controls, color scheme and content unchanged between samples.
+    # Only vary the refraction strength. At +2 px the bent ray reaches the black
+    # half of the strip. The white control point outside the lens must not move.
+    try:
+        # An feImage can still be decoding on WebKit's first paint. A softened
+        # black control patch signals filter readiness independently of bending.
+        deadline = time.monotonic() + 3
+        bent = sample()
+        while bent[2] == 0 and time.monotonic() < deadline:
+            time.sleep(.04)
+            bent = sample()
+        assert bent[2] > 0, "Sheet filter did not finish rendering"
+        js("document.querySelector('feDisplacementMap').setAttribute('scale', '0')")
+        flat = sample()
+        print("Sheet pixels (outside, just inside, center)", bent, flat)
+        assert abs(bent[0] - flat[0]) < 5 and flat[0] > 170, "Outside region changed"
+        assert flat[1] - bent[1] > 90, "No measurable edge refraction"
+        assert abs(bent[2] - flat[2]) < 6, "Flat center changed"
+    finally:
+        js("document.querySelector('#optics-test')?.remove()")
+
+
+def main():
+    window = create_preview(focus=False)
+    js = window.evaluate_js
+    checks = []
+    finished = Future()
+
+    def expect(name, test):
+        deadline = time.monotonic() + 4
+        while not test():
+            if time.monotonic() > deadline:
+                raise AssertionError(name)
+            time.sleep(.04)
+        checks.append(name)
+
+    def native(name, test):
+        expect(name, lambda: on_main(lambda: test(window.chrome)))
+
+    def click(key):
+        on_main(lambda: window.chrome.buttons[key].performClick_(None))
+
+    def verify():
+        if not window.events.loaded.wait(20):
+            raise RuntimeError("Preview did not load")
+        native("bridge ready", lambda c: c.ready and c.state["count"] == 3)
+        native("traffic lights", lambda c: all(
+            not c.window.standardWindowButton_(button).isHidden() for button in WINDOW_BUTTONS))
+        native("transparent window", lambda c: c.window.hasShadow() and not c.window.isOpaque()
+               and c.window.backgroundColor().alphaComponent() == 0)
+        native("native controls outside WebView", lambda c:
+               c.web.frame().origin.x == c.sidebar.frame().size.width
+               and c.buttons["overview"].isDescendantOf_(c.sidebar)
+               and c.buttons["scan"].isDescendantOf_(c.actions))
+        baseline = on_main(lambda: material_mode(False, window.chrome.workspace))
+        native("system material", lambda c: c.mode == baseline)
+        if baseline == "liquid":
+            native("actual glass content", lambda c:
+                   c.sidebar.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
+                   and c.buttons["overview"].isDescendantOf_(c.sidebar.contentView())
+                   and c.actions.isKindOfClass_(NS.NSClassFromString("NSGlassEffectContainerView"))
+                   and all(any(view.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
+                               and view.contentView() == c.buttons[key]
+                               for view in c.actions.contentView().subviews())
+                           for key in ("search", "scan")))
+        elif baseline == "vibrancy":
+            def check_material(c):
+                effect, controls = c.sidebar.subviews()
+                return (isinstance(effect, NS.NSVisualEffectView)
+                        and effect.blendingMode() == NS.NSVisualEffectBlendingModeBehindWindow
+                        and effect.material() == NS.NSVisualEffectMaterialSidebar
+                        and effect.state() == NS.NSVisualEffectStateActive
+                        and 0 < effect.alphaValue() < 1 and controls.alphaValue() == 1
+                        and c.buttons["overview"].isDescendantOf_(controls)
+                        and c.buttons["scan"].superview().blendingMode() == NS.NSVisualEffectBlendingModeWithinWindow)
+            native("desktop and document blending", check_material)
+
+        expect("no backdrop or web chrome", lambda: js("""
+          !!document.querySelector('.desktop .toolbar.pywebview-drag-region') &&
+          !document.querySelector('.tide, .lights, .side, .tools') &&
+          getComputedStyle(document.querySelector('.ad-window')).backgroundImage === 'none'
+        """))
+        expect("no horizontal overflow", lambda: js("document.documentElement.scrollWidth <= innerWidth"))
+        expect("offline chart", lambda: js("""
+          !performance.getEntriesByType('resource').length &&
+          document.querySelector('.ring-label strong').textContent === '75%'
+        """))
+        click("settings")
+        native("modal blocking", lambda c: c.state["modal"] and c.actions.isHidden()
+               and not c.buttons["overview"].isEnabled())
+        if baseline != "solid":
+            expect("refraction active", lambda: js("!!document.querySelector('.sheet-lens feImage')"))
+            check_optics(window)
+            checks.append("pixel displacement")
+        js("document.querySelectorAll('.theme-options button')[2].click()")
+        native("appearance sync", lambda c: c.window.appearance() and c.window.appearance().name() == NS.NSAppearanceNameDarkAqua)
+        js("document.querySelector('[role=switch]').click()")
+        native("opaque fallback", lambda c: c.mode == 'solid' and isinstance(c.sidebar, NS.NSBox))
+        expect("optics disabled", lambda: js("!document.querySelector('.sheet-lens')"))
+        js("document.querySelector('[role=switch]').click()")
+        native("restore material", lambda c: c.mode == baseline)
+        js("document.querySelector('.close').click()")
+        native("unblocked", lambda c: c.buttons["overview"].isEnabled() and not c.actions.isHidden())
+        click("toggle")
+        native("compact sidebar", lambda c: c.compact and c.web.frame().origin.x == c.sidebar.frame().size.width < 100)
+        click("toggle")
+        click("codex")
+        expect("filter from native control", lambda: js("document.querySelector('.inspector h2')?.textContent") == "视频课程剪辑")
+        js("document.querySelector('.inspector button.pill').click()")
+        native("candidate count", lambda c: c.badge.stringValue() == "2")
+        click("search")
+        expect("native search", lambda: js("document.activeElement?.type") == "search")
+        js("document.querySelector('.search-results button:nth-child(2)').click()")
+        native("close search", lambda c: not c.state["modal"])
+        expect("search result", lambda: js("document.querySelector('.inspector h2')?.textContent") == "知识库检索调试")
+        click("scan")
+        native("cancel action", lambda c: c.buttons["scan"].accessibilityLabel() == "取消扫描")
+        click("scan")
+        native("cancelled", lambda c: not c.state["scanning"])
+        click("overview")
+        expect("back to chart", lambda: js("!!document.querySelector('.source-row')"))
+        js("document.querySelector('.source-row').click()")
+        native("state from web content", lambda c: c.selected == "sessions" and c.state["scope"] == "codex")
+        on_main(lambda: window.native.setContentSize_((760, 580)))
+        native("controls at minimum size", lambda c: c.actions.frame().origin.x == 760 - 181
+               and c.sidebar.frame().size.height == c.web.frame().size.height == 580)
+        expect("narrow document", lambda: js("innerWidth === 544 && innerHeight === 580"))
+        for key, name in (("disk", "磁盘分析"), ("plan", "清理计划"), ("history", "操作记录"),
+                          ("overview", "空间概览"), ("sessions", "会话中心")):
+            click(key)
+            expect(name, lambda: js("document.querySelector('h1').textContent") == name and js("""
               (() => {
-                const node = s => document.querySelector(s)
-                const rail = node('.side')
-                const result = {
-                  'mac layout': !!node('.desktop') && !node('.lights'),
-                  'glass': getComputedStyle(rail).backgroundColor !== 'rgba(0, 0, 0, 0)',
-                  'drag region': !!node('.toolbar.pywebview-drag-region'),
-                  'no horizontal overflow': document.documentElement.scrollWidth <= innerWidth,
-                  'offline': performance.getEntriesByType('resource').length === 0,
-                  'chart': node('.ring-label strong').textContent === '75%'
-                }
-                node('.source-row').click()
-                return result
+                const area = document.querySelector('.workspace')
+                return area.scrollWidth <= area.clientWidth &&
+                  Array.from(area.querySelectorAll('button,select,.status,h2')).every(el => {
+                    const r = el.getBoundingClientRect()
+                    return !r.width || (r.left >= 0 && r.right <= innerWidth + .5 && el.scrollWidth <= el.clientWidth + 2)
+                  })
               })()
             """))
-            checks["session view"] = window.evaluate_js(
-                "document.querySelector('.inspector h2')?.textContent"
-            ) == "视频课程剪辑"
+        print(baseline, len(checks), "checks passed")
+
+    def tests():
+        try:
+            verify()
+            finished.set_result(True)
+        except Exception as exc:
+            finished.set_exception(exc)
         finally:
             window.destroy()
 
-    window.events.before_show += native_ready
-    webview.start(check_document, gui="cocoa")
-    print(checks)
-    if len(checks) != 9 or not all(checks.values()):
-        raise SystemExit(1)
+    webview.start(tests, gui="cocoa")
+    finished.result(timeout=3)
 
 
 if __name__ == "__main__":
