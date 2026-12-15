@@ -30,7 +30,7 @@
 
 `App/chrome.py` 把 WebView 限定在正文区域，使用 AppKit 按钮承载导航、搜索与扫描。窗口侧栏独立于网页。原生控件向 Vue 发送固定动作，页面通过 WebKit 消息回传当前页、来源类别、候选数量、扫描与弹层状态、外观和透明度偏好。消息不包含文件路径、会话文本或用户输入。
 
-`UI/scripts/icon.mjs` 从 `UI/artwork/AgentDisk.png` 生成十种尺寸的图标。Mac 应用、侧栏、菜单面板和网页预览共用同一份设计。网页只内嵌 64 像素的小图。`App/artwork.py` 缓存应用图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
+`UI/scripts/icon.mjs` 从 `UI/artwork/AppIcon.png` 生成 Finder 和 Dock 使用的十种尺寸。侧栏、菜单面板和网页预览单独使用 `UI/artwork/AgentDisk.png`，网页只内嵌 64 像素的小图。`App/artwork.py` 分别缓存两套图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
 
 `App/materials.py` 先检查系统辅助功能和用户偏好，再检查运行系统及公开 API。支持时将真实控件交给 `NSGlassEffectView.contentView`，相邻的两个工具按钮放在 `NSGlassEffectContainerView` 内。旧系统只让侧栏的 `NSVisualEffectView` 透光，文字和按钮保持完整不透明度。参见 [Apple 的 AppKit 玻璃接入示例](https://developer.apple.com/videos/play/wwdc2025/310/)。
 

@@ -7,13 +7,15 @@ from pathlib import Path
 import AppKit as NS
 
 
-@lru_cache(maxsize=1)
-def app_icon():
+@lru_cache(maxsize=2)
+def app_icon(*, dock=False):
+    """Keep the Dock artwork independent of the in-window and menu mark."""
+    name = "AppIcon" if dock else "AgentDisk"
     if getattr(sys, "frozen", False):
-        path = NS.NSBundle.mainBundle().pathForResource_ofType_("AgentDisk", "icns")
+        path = NS.NSBundle.mainBundle().pathForResource_ofType_(name, "icns")
     else:
         root = Path(__file__).resolve().parents[1]
-        path = str(root / "UI/.vite/AgentDisk.iconset/icon_128x128.png")
+        path = str(root / f"UI/.vite/{name}.iconset/icon_128x128.png")
     image = NS.NSImage.alloc().initWithContentsOfFile_(path) if path else None
     return image or NS.NSApplication.sharedApplication().applicationIconImage()
 

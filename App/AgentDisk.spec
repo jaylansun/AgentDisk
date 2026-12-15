@@ -3,10 +3,13 @@
 from pathlib import Path
 
 root = Path(SPECPATH).parent
-icon = str(root / ".build" / "AgentDisk.icns")
+icon = str(root / ".build" / "AppIcon.icns")
 analysis = Analysis(
     [str(root / "App" / "preview.py")],
-    datas=[(str(root / "UI" / "dist" / "index.html"), "UI/dist")],
+    datas=[
+        (str(root / "UI" / "dist" / "index.html"), "UI/dist"),
+        (str(root / ".build" / "AgentDisk.icns"), "."),
+    ],
     hiddenimports=["webview.platforms.cocoa"],
 )
 archive = PYZ(analysis.pure)

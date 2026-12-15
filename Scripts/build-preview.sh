@@ -4,9 +4,13 @@ set -eu
 cd "$(dirname "$0")/.."
 npm --prefix UI run build
 mkdir -p .build
+iconutil -c icns UI/.vite/AppIcon.iconset -o .build/AppIcon.icns
 iconutil -c icns UI/.vite/AgentDisk.iconset -o .build/AgentDisk.icns
 .venv/bin/pyinstaller --noconfirm --workpath .build/packaging --distpath dist App/AgentDisk.spec
 test "$(plutil -extract UIDesignRequiresCompatibility raw dist/AgentDisk.app/Contents/Info.plist)" = false
+test "$(plutil -extract CFBundleIconFile raw dist/AgentDisk.app/Contents/Info.plist)" = AppIcon.icns
+cmp .build/AppIcon.icns dist/AgentDisk.app/Contents/Resources/AppIcon.icns
+cmp .build/AgentDisk.icns dist/AgentDisk.app/Contents/Resources/AgentDisk.icns
 codesign --verify --deep --strict dist/AgentDisk.app
 cmp UI/dist/index.html dist/AgentDisk.app/Contents/Resources/UI/dist/index.html
 

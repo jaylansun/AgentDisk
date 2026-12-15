@@ -40,7 +40,7 @@ class AgentDiskWindowDelegate(BrowserView.WindowDelegate):
 
 
 def configure_window(window):
-    AppKit.NSApplication.sharedApplication().setApplicationIconImage_(app_icon())
+    AppKit.NSApplication.sharedApplication().setApplicationIconImage_(app_icon(dock=True))
     native = window.native
     native.setStyleMask_(native.styleMask() & ~AppKit.NSWindowStyleMaskTexturedBackground)
     native.setOpaque_(False)
