@@ -135,6 +135,10 @@ def valid_date(parts):
         return False
 
 
+def protected_work(name, item):
+    return item.st_uid != os.getuid() or name.casefold() in (".git", "output", "outputs")
+
+
 def allowed_kind(root, parts, info, now, days=30):
     """Exact locations and names only. No recursive or generic extension rules."""
     if days not in RETENTION_DAYS or root not in ("codex", "logs", "claude", "desktop", "cache"):

@@ -25,7 +25,10 @@ export const test = base.extend({
     }))
     await page.addInitScript(() => {
       const host = window as Window & { localTestHost: (msg: string) => Promise<unknown> }
+      const operations: string[] = []
+      Object.defineProperty(window, 'testOperations', { value: operations })
       const postMessage = async (message: string) => {
+        operations.push(JSON.parse(message).op)
         const detail = await host.localTestHost(message)
         window.dispatchEvent(new CustomEvent('agentdisk:data', { detail }))
       }

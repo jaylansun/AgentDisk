@@ -4,9 +4,10 @@ import {
   AppWindow, BrushCleaning, ChartPie, ChevronRight, CircleCheck, History, LayoutGrid,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
-import { size, sourceKeys, sources, when, total, type CleanupTab, type Page, type Scope, type Session } from './model'
-import { connected, eligible, moving, notice, progress, refreshVolume, report, scan,
+import { size, sourceKeys, sources, when, total, type Page, type Scope, type Session } from './model'
+import { analyzing, connected, eligible, moving, notice, progress, refreshVolume, report, scan,
          scanning, start, usePage } from './library'
+import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
 import Applications from './Applications.vue'
 import Pager from './Pager.vue'
@@ -45,7 +46,7 @@ const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
 const focus = ref<Session>()
 const diskSource = ref('all')
-const cleanupTab = ref<CleanupTab>('files')
+const cleanupCount = computed(() => eligible.value.count + (eligible.value.taskCount ?? 0))
 const cleanupSource = ref<Scope>('all')
 const panel = ref<HTMLElement>()
 const modal = ref<'search' | 'settings'>()
@@ -73,24 +74,22 @@ function handleKeys(event: KeyboardEvent) {
   }
   if (event.key === 'Escape' && modal.value) closeModal()
   if (event.key === 'Tab' && modal.value) {
-    const elements = sheet.value?.querySelectorAll<HTMLElement>('button, input')
+    const elements = sheet.value?.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled, summary')
     if (!elements?.length) return
     const first = elements[0], last = elements[elements.length - 1]
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
     if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
   }
 }
-function go(target: Page, source: Scope = 'all', tab?: CleanupTab) {
+function go(target: Page, source: Scope = 'all') {
+  if (moving.value) return
   page.value = target
   if (target === 'sessions') {
     scope.value = source
     focus.value = undefined
   }
   if (target === 'disk') diskSource.value = source
-  if (target === 'plan') {
-    cleanupSource.value = source
-    cleanupTab.value = tab ?? (source === 'all' && !eligible.value.count && eligible.value.tasks ? 'tasks' : 'files')
-  }
+  if (target === 'plan') cleanupSource.value = source
   panel.value?.closest('.workspace')?.scrollTo(0, 0)
   panel.value?.scrollTo(0, 0)
 }
@@ -111,7 +110,7 @@ if (props.desktop) {
   }, value => { material.value = value }, options => { menu.value = options })
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
-    page: page.value, scope: scope.value, count: Math.min(9999, eligible.value.count),
+    page: page.value, scope: scope.value, count: Math.min(9999, cleanupCount.value),
     scanning: scanning.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
@@ -147,7 +146,7 @@ onBeforeUnmount(() => {
             <button v-for="p in pages" :key="p.key" class="rail-link" :aria-label="p.label" :title="p.label"
               :aria-current="page === p.key ? 'page' : undefined" @click="go(p.key)">
               <component :is="p.icon" :size="18"/><span>{{ p.label }}</span>
-              <small v-if="p.key === 'plan' && eligible.count">{{ eligible.count }}</small>
+              <small v-if="p.key === 'plan' && cleanupCount">{{ cleanupCount }}</small>
             </button>
           </nav>
           <div class="sources-nav">
@@ -158,8 +157,8 @@ onBeforeUnmount(() => {
               <Mark :kind="key"/><span>{{ sources[key].label }}</span>
             </button>
           </div>
-          <button class="rail-link settings" title="外观设置" aria-label="外观设置" @click="openModal('settings', $event)">
-            <Settings :size="18"/><span>外观设置</span>
+          <button class="rail-link settings" title="设置" aria-label="设置" @click="openModal('settings', $event)">
+            <Settings :size="18"/><span>设置</span>
           </button>
         </aside>
         <main class="workspace">
@@ -182,7 +181,7 @@ onBeforeUnmount(() => {
             </div>
             <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
             <Overview v-else-if="page === 'overview'" @disk="go('disk', $event)" @sessions="go('sessions', $event)"
-              @cleanup="go('plan', 'all', $event)"/>
+              @cleanup="go('plan')"/>
             <ActivityLog v-else-if="page === 'history'"/>
             <div v-else-if="!report" class="empty">
               <ScanLine/>{{ progress ? '正在建立本地索引' : '暂无扫描结果' }}
@@ -192,7 +191,7 @@ onBeforeUnmount(() => {
             <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '')"
               v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"/>
             <Review v-else-if="page === 'plan'" :key="report.snapshot" :source="cleanupSource"
-              v-model:tab="cleanupTab" @reviewed="go('history')"/>
+              @reviewed="go('history')"/>
             <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
           <footer class="status">
@@ -204,16 +203,17 @@ onBeforeUnmount(() => {
               <button class="link-button" @click="go('disk')">跳过 {{ total(report.skips) }} 项</button>
             </span>
             <span v-else>{{ connected ? '等待扫描' : '未连接本地数据' }}</span>
-            <span><ShieldCheck :size="14"/>本机扫描</span>
+            <span v-if="analyzing" role="status"><progress></progress>正在分析清理计划</span>
+            <span v-else><ShieldCheck :size="14"/>本机扫描</span>
           </footer>
         </main>
       </div>
       <SheetLens v-if="modal && sheet && !opaque && material !== 'solid'" :sheet="sheet"/>
       <div v-if="modal" class="shade" @click.self="closeModal">
-        <section ref="sheet" class="sheet" role="dialog" aria-modal="true"
-          :aria-label="modal === 'settings' ? '外观设置' : '搜索会话'">
+        <section ref="sheet" class="sheet" :class="{ 'settings-sheet': modal === 'settings' }" role="dialog" aria-modal="true"
+          :aria-label="modal === 'settings' ? '设置' : '搜索会话'">
           <div class="section-heading">
-            <h2>{{ modal === 'settings' ? '外观设置' : '搜索会话' }}</h2>
+            <h2>{{ modal === 'settings' ? '设置' : '搜索会话' }}</h2>
             <button class="close" aria-label="关闭" @click="closeModal"><X :size="17"/></button>
           </div>
           <template v-if="modal === 'settings'">
@@ -229,6 +229,7 @@ onBeforeUnmount(() => {
               <template v-else-if="material === 'vibrancy'">侧栏使用系统毛玻璃，弹层使用局部折射。原生 Liquid Glass 需要 macOS 26 或更高版本。</template>
               <template v-else-if="material === 'solid'">{{ opaque ? '已关闭窗口透光。' : '系统辅助功能已关闭窗口透光。' }}</template>
             </p>
+            <AgentAdvice v-if="connected"/>
             <div v-if="menu" class="menu-options">
               <label class="toggle-row">在菜单栏显示实时用量
                 <input v-model="menu.showMenuBar" role="switch" type="checkbox" @change="reportState({ ...menu })">

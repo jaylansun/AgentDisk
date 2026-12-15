@@ -23,11 +23,6 @@ ADAPTERS = {
 }
 # Keep these in sync with the CLI dependency or minimum version of each pin.
 CLI_VERSIONS = {"codex": (0, 177, 4), "claude": (2, 1, 328)}
-GOALS = {
-    "space": "按可审查的体积排序，给出优先检查的两项。",
-    "safe": "优先保护成果和可恢复性，给出低风险的操作顺序及需要注意的风险。",
-    "growth": "解释各来源占用差异，说明为什么总占用与可清理量不同，给出预防建议。",
-}
 
 
 def locations(home):
@@ -164,15 +159,6 @@ def install(home, provider, cancel):
         finally:
             stop(process)
     return status(home)
-
-
-def prompt(summary, goal):
-    return ("你是 AgentDisk 的空间分析助手。只根据以下汇总数字用中文回答，限 240 字。"
-            "不使用工具、命令、文件或网络，不请求额外权限。不要猜测路径、文件内容或具体任务。"
-            "给出可在「清理计划」中执行的操作步骤。缓存和日志需勾选预览，旧任务必须逐个展开检查，"
-            "work 可能包含源码，只保留 outputs 不代表没有损失。会话本身受保护。"
-            "移入废纸篓不等于已释放空间。不要给终端命令，不得假称已执行。"
-            + GOALS[goal] + "\n" + json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
 
 
 class Client:

@@ -8,12 +8,22 @@ from threading import Event
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from App import advisor
+from App import advisor, planner
 from App.cleanup import execute
 from App.library import Library
 from App.storage import Unavailable
 from App.targets import execute_targets
-from sample_data import CLAUDE_RECORD, app_bundle, app_data, old_task, populate, put
+from sample_data import CLAUDE_RECORD, app_bundle, app_data, install_peers, old_task, populate, put
+
+
+class Preferences:
+    mode = "codex"
+
+    def stringForKey_(self, key):
+        return self.mode
+
+    def setObject_forKey_(self, value, key):
+        self.mode = value
 
 
 def main(home):
@@ -32,6 +42,8 @@ def main(home):
         execute_targets(review, selected, record, check_idle=lambda _: True, move=move)
 
     populate(home)
+    install_peers(home)
+    agent = planner.Planner(home, Preferences(), lambda *args: "auto")
     old_task(home)
     old_task(home, "最近的任务", days=1)
     app_bundle(home)
@@ -55,19 +67,17 @@ def main(home):
                         put(home, "chosen/extra.txt")
                     result = library.scan(Event(), lambda _: None, extra)
                 elif op == "agentStatus":
-                    result = [dict(id=key, command=adapter, package=package, cli=key, npm=None,
-                                   adapter=adapter if key == "codex" else None)
-                              for key, (adapter, package) in advisor.ADAPTERS.items()]
-                elif op in ("agentAsk", "agentCheck"):
-                    args = request["args"]
-                    assert args["provider"] == "codex"
-                    question = None
-                    if op == "agentAsk":
-                        summary = library.request("adviceSummary", dict(snapshot=args["snapshot"]))
-                        assert summary == args["summary"]
-                        question = advisor.prompt(summary, args["goal"])
-                    command = [sys.executable, "-u", str(Path(__file__).with_name("fake_acp.py").resolve())]
-                    result = advisor.invoke(command, {"HOME": str(home)}, question, Event(), timeout=3)
+                    result = agent.status()
+                elif op == "agentAnalyze":
+                    assert set(request["args"]) == {"snapshot"}
+                    summary = library.request("adviceSummary", request["args"])
+                    result = agent.analyze(summary, Event())
+                elif op == "agentConfigure":
+                    result = agent.configure(request["args"]["mode"], Event())
+                elif op == "agentCheck":
+                    assert request["args"]["provider"] == "codex"
+                    command = [sys.executable, "-u", str(Path(__file__).with_name("fake_acp.py").resolve()), "handshake"]
+                    result = advisor.invoke(command, {"HOME": str(home)}, None, Event(), timeout=3)
                 elif op == "agentCancel":
                     result = True
                 else:

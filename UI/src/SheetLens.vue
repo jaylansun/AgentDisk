@@ -77,9 +77,13 @@ function measure() {
   // until the map is decoded and the new filter has had a rendering pass.
   const map = new Image()
   map.src = image
-  map.decode().then(() => requestAnimationFrame(() => {
-    if (lens.value?.id === id) ready.value = id
-  })).catch(() => {
+  map.decode().then(() => {
+    const activate = () => { if (lens.value?.id === id) ready.value = id }
+    // A fully hidden WKWebView suspends animation frames. Keep its decoded
+    // lens current for the next window snapshot or return from the menu bar.
+    if (document.hidden) activate()
+    else requestAnimationFrame(activate)
+  }).catch(() => {
     if (lens.value?.id === id) clearLens()
   })
 }

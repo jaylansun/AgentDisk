@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, Bookmark, BookmarkCheck, FolderSearch, Inbox, Pencil, ShieldCheck } from '@lucide/vue'
 import { size, sources, when, type Eligible, type Entry, type Scope, type Session } from './model'
-import { call, eligible, report, reveal, scanning, snapshot, usePage } from './library'
+import { call, updateEligible, report, reveal, scanning, snapshot, usePage } from './library'
 import Mark from './Mark.vue'
 import Pager from './Pager.vue'
 
@@ -60,7 +60,7 @@ async function edit(saved: boolean, name: string) {
   saving.value = true
   const value = await call<Eligible>('edit', { snapshot: snapshot.value, id: active.value.id, saved, alias: name })
   if (value) {
-    eligible.value = value
+    updateEligible(value)
     const last = !saved && scope.value === 'saved' && data.value.rows.length === 1
     await load(last ? Math.max(0, offset.value - 50) : offset.value)
     editing.value = false

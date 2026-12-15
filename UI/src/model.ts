@@ -7,9 +7,16 @@ export type Source = keyof typeof sources
 export const sourceKeys = Object.keys(sources) as Source[]
 export type Scope = Source | 'all' | 'saved'
 export type Page = 'overview' | 'disk' | 'sessions' | 'plan' | 'apps' | 'history'
-export type CleanupTab = 'files' | 'tasks' | 'agent'
 export type Volume = { free: number, total: number } | null
-export type Eligible = { count: number, amount: number, tasks?: number }
+export type CleanupSource = 'all' | 'codex' | 'claude'
+type FileRange = { days: number, count: number, amount: number }
+export type Eligible = {
+  days?: number, count: number, amount: number, ranges?: Record<CleanupSource, FileRange>, tasks?: number, taskCount?: number,
+}
+export type Analysis = {
+  status: 'local' | 'pending' | 'stopped' | 'done' | 'error', provider?: 'codex' | 'claude',
+  focus?: 'files' | 'tasks', reason?: string, error?: string,
+}
 export type Sample = { when: number, sizes: Record<Source, number> }
 export type Summary = Sample & {
   counts: Record<Source, number>
@@ -41,18 +48,20 @@ export type Inspection = {
   token: string, kind: 'uninstall' | 'task', name: string, rows: Candidate[],
   protected: { path: string, reason: string }[],
 }
+export type WorkSelection = { inspection: string, rows: Candidate[] }
 export type Application = {
   id: string, name: string, identifier: string, release: string, path: string, duplicate: boolean, icon?: string,
 }
 export type OldTask = {
   id: string, name: string, date: string, files: number, amount: number, modified: number, kept: number,
+  held: number, blocked: number,
 }
 export type Receipt = {
   original: string, destination: string, amount: number, reason: string,
   status: 'moved' | 'skipped' | 'failed' | 'pending',
 }
 export type Activity = ({ type: 'scan' } & Summary) | {
-  type: 'move', kind: 'files' | 'task' | 'uninstall', when: number, before: number | null, after: number | null, items: Receipt[],
+  type: 'move', kind: 'files' | 'task' | 'uninstall' | 'cleanup', when: number, before: number | null, after: number | null, items: Receipt[],
 }
 
 export function size(bytes?: number | null): string {

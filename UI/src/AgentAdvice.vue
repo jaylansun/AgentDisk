@@ -1,137 +1,90 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { CheckCircle2, ChevronRight, Download, RefreshCw, ShieldCheck, Sparkles } from '@lucide/vue'
-import { call, scanning, snapshot } from './library'
-import Mark from './Mark.vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { RefreshCw } from '@lucide/vue'
+import { analysis, analyze, analyzing, call, moving, scanning, stopAnalysis } from './library'
 import { sources } from './model'
 
 type Provider = 'codex' | 'claude'
-type Connection = {
-  id: Provider, command: string, package: string, adapter: string | null, cli: string | null, npm: string | null,
-  usesCli: boolean,
-}
-type Summary = Record<string, Record<string, number>>
-type Action = 'agentInstall' | 'agentCheck' | 'agentAsk'
-const emit = defineEmits<{ review: [tab: 'files' | 'tasks'] }>()
-const adapters = shallowRef<Connection[]>([])
-const provider = ref<Provider>('codex')
-const active = computed(() => adapters.value.find(a => a.id === provider.value))
-const summary = shallowRef<Summary>()
-const goal = ref('space')
-const job = ref<Action>()
-const answer = ref('')
-const output = ref<HTMLElement>()
+type Connection = { id: Provider, adapter: boolean, cli: boolean, npm: boolean, package: string }
+type Settings = { mode: string, providers: Connection[], once: boolean }
+type Job = 'agentConfigure' | 'agentInstall' | 'agentCheck'
+const settings = shallowRef<Settings>()
+const job = ref<Job>()
 const state = ref('')
-const disabled = computed(() => !!job.value || scanning.value)
-let alive = true
-
+const disabled = computed(() => !!job.value || scanning.value || analyzing.value || moving.value)
 async function refresh() {
   state.value = ''
-  const list = await call<Connection[]>('agentStatus')
-  if (list) adapters.value = list
-  summary.value = await call<Summary>('adviceSummary', { snapshot: snapshot.value })
+  settings.value = await call<Settings>('agentStatus')
 }
-async function run(action: Action) {
-  if (disabled.value || !active.value) return
+async function configure(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const mode = select.value
+  select.value = settings.value?.mode ?? 'ask'
+  if (disabled.value || mode === settings.value?.mode) return
+  job.value = 'agentConfigure'
+  state.value = ''
+  const result = await call<Settings>('agentConfigure', { mode })
+  if (result) {
+    settings.value = result
+    analysis.value = { status: 'local' }
+    if (mode !== 'local') void analyze()
+  }
+  job.value = undefined
+}
+async function adapter(provider: Provider, action: 'agentInstall' | 'agentCheck') {
+  if (disabled.value) return
   job.value = action
   state.value = ''
-  answer.value = ''
-  const args = { provider: provider.value }
   if (action === 'agentInstall') {
-    const list = await call<Connection[]>(action, args)
-    if (list) {
-      adapters.value = list
-      state.value = '已完成安装，可测试 ACP 连接。'
+    const result = await call<Settings>(action, { provider })
+    if (result) {
+      settings.value = result
+      state.value = '已安装，可在上方选择 ACP。'
     }
   } else {
-    const result = await call<{ text: string }>(action, action === 'agentCheck' ? args :
-      { ...args, snapshot: snapshot.value, goal: goal.value, summary: summary.value })
-    if (result && alive) {
-      if (action === 'agentAsk') {
-        answer.value = result.text
-        await nextTick(() => output.value?.scrollIntoView({ block: 'nearest' }))
-      } else state.value = result.text
-    }
+    const result = await call<{ text: string }>(action, { provider })
+    if (result) state.value = result.text
   }
   job.value = undefined
 }
 function cancel() {
   if (job.value) void call('agentCancel')
 }
-watch(provider, () => { state.value = answer.value = '' })
-watch(goal, () => { answer.value = '' })
-watch(scanning, value => { if (value) cancel() })
 onMounted(refresh)
-onBeforeUnmount(() => { alive = false; cancel() })
+watch(analyzing, active => { if (!active) void refresh() })
+onBeforeUnmount(cancel)
 </script>
 
 <template>
-  <section class="advice">
-    <div class="section-heading review-heading">
-      <h2>本机 Agent<span>ACP</span></h2>
-      <button class="link-button" :disabled="disabled" @click="refresh"><RefreshCw :size="14"/>重新检测</button>
-    </div>
-    <p class="secondary">使用本机适配器和已有登录。Agent 可以给建议，清理仍由你逐项确认。</p>
-    <div class="provider-list">
-      <button v-for="a in adapters" :key="a.id" :disabled="disabled" class="provider"
-        :aria-pressed="provider === a.id" @click="provider = a.id">
-        <Mark :kind="a.id"/>
-        <span>{{ sources[a.id].label }}<small>{{ a.adapter ? '已找到适配器' : a.cli ? '有 CLI，缺少适配器' : '未找到适配器' }}</small></span>
-        <CheckCircle2 v-if="provider === a.id" :size="16"/>
-      </button>
-    </div>
-    <template v-if="active">
-      <div v-if="!active.adapter" class="agent-setup">
-        <h3>连接 {{ sources[provider].label }}</h3>
-        <p class="secondary">需要 {{ active.command }}。确认后安装到 AgentDisk 的支持目录。
-          兼容时复用本机 CLI，另行下载 CLI 可能占用数百 MB。</p>
-        <button v-if="active.npm" class="pill neutral" :disabled="disabled" @click="run('agentInstall')">
-          <Download :size="15"/>安装适配器…
-        </button>
-        <p v-else class="secondary">请先安装 Node.js 22 或更新版本及 npm，再重新检测。</p>
-        <details><summary>手动安装</summary><code class="selectable">npm install -g {{ active.package }}</code></details>
-      </div>
-      <div v-else class="inline-actions adapter-path">
-        <code class="selectable">{{ active.adapter }}{{ active.usesCli ? ' · 复用本机 CLI' : '' }}</code>
-        <button class="link-button" :disabled="disabled" @click="run('agentCheck')">测试连接</button>
-      </div>
-      <p v-if="state" class="secondary" role="status">{{ state }}</p>
-      <div class="section-heading review-heading">
-        <h3>希望怎样清理？</h3>
-        <select v-model="goal" :disabled="disabled" aria-label="分析目标">
-          <option value="space">优先腾出空间</option>
-          <option value="safe">优先保护数据</option>
-          <option value="growth">解释占用差异</option>
-        </select>
-      </div>
-      <details class="advice-numbers" open>
-        <summary>将发送的统计摘要</summary>
-        <div class="agent-stats">
-          <div v-for="(stats, label) in summary" :key="label">
-            <strong>{{ label }}</strong>
-            <div v-for="(n, key) in stats" :key="key" class="stat-pair"><span>{{ key }}</span><b>{{ n }}</b></div>
-          </div>
-        </div>
-      </details>
-      <p class="quiet-note"><ShieldCheck :size="16"/>AgentDisk 只向适配器提供以上汇总和分析要求，不附文件路径、会话 ID 或聊天内容。
-        本机 Agent 按自身配置运行，可能联网、消耗额度并留下本地记录。</p>
-      <div class="review-buttons">
-        <template v-if="job">
-          <span role="status">{{ job === 'agentInstall' ? '等待确认或下载中…' : job === 'agentAsk' ? '正在分析占用…' : '正在测试 ACP 连接…' }}</span>
-          <button class="pill neutral" @click="cancel">停止</button>
+  <section v-if="settings" class="menu-options agent-settings">
+    <label class="toggle-row">清理计划分析
+      <select aria-label="清理计划分析" :value="settings.mode" :disabled="disabled" @change="configure">
+        <option v-if="settings.mode === 'ask'" value="ask" disabled>{{ settings.once ? '仅本次授权' : '首次使用时询问' }}</option>
+        <option value="local">仅本机规则</option>
+        <option v-for="p in settings.providers" :key="p.id" :value="p.id" :disabled="!p.cli">
+          {{ sources[p.id].label }} · CLI{{ p.cli ? '' : '（未找到）' }}
+        </option>
+        <template v-for="p in settings.providers" :key="p.id + '-acp'">
+          <option v-if="p.adapter || settings.mode === p.id + '-acp'" :value="p.id + '-acp'" :disabled="!p.adapter">
+            {{ sources[p.id].label }} · ACP{{ p.adapter ? '' : '（未找到）' }}
+          </option>
         </template>
-        <button v-else class="pill primary" :disabled="disabled || !summary || !active.adapter" @click="run('agentAsk')">
-          <Sparkles :size="15"/>发送摘要并分析
-        </button>
+      </select>
+    </label>
+    <p class="secondary">CLI 使用本机登录，不续接会话。应用仅提供分类统计，CLI 可能附加运行环境信息、联网并消耗额度。</p>
+    <button v-if="analyzing" class="link-button" @click="stopAnalysis">停止本次分析</button>
+    <details>
+      <summary>高级选项 · ACP 适配器</summary>
+      <p class="secondary">CLI 无需安装适配器。ACP 可能额外占用数百 MB，并由适配器保留记录。</p>
+      <div v-for="p in settings.providers" :key="p.id" class="toggle-row">
+        <span>{{ sources[p.id].label }}</span>
+        <button v-if="p.adapter" :disabled="disabled" class="link-button" @click="adapter(p.id, 'agentCheck')">测试连接</button>
+        <button v-else-if="p.npm" :disabled="disabled" class="link-button" :title="p.package" @click="adapter(p.id, 'agentInstall')">安装适配器…</button>
+        <span v-else class="secondary">未找到 npm</span>
       </div>
-      <article v-if="answer" ref="output" class="agent-answer" aria-live="polite">
-        <h3>{{ sources[provider].label }} 的建议</h3>
-        <p class="selectable">{{ answer }}</p>
-        <div class="inline-actions">
-          <button class="link-button" @click="emit('review', 'files')">核对缓存与日志<ChevronRight :size="14"/></button>
-          <button class="link-button" @click="emit('review', 'tasks')">展开旧任务<ChevronRight :size="14"/></button>
-        </div>
-      </article>
-    </template>
+      <button class="link-button" :disabled="disabled" @click="refresh"><RefreshCw :size="13"/>重新检测</button>
+      <button v-if="job" class="link-button" @click="cancel">停止</button>
+      <p v-if="state" class="secondary" role="status">{{ state }}</p>
+    </details>
   </section>
 </template>

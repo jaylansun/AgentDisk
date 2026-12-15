@@ -56,6 +56,7 @@ class Library:
         self.target_mover = target_mover
         self.applications = Applications(self.home, system=home is None)
         self.catalog = self.extra = self.plan = self.inspection = None
+        self.task_reviews = {}
         self.journal = Journal(self.home)
         self.saved, self.aliases = self.journal.preferences()
 
@@ -64,8 +65,12 @@ class Library:
             self.catalog.close()
         self.journal.db.close()
 
-    def scan(self, cancel, progress, extra):
+    def reset_reviews(self):
         self.plan = self.inspection = None
+        self.task_reviews.clear()
+
+    def scan(self, cancel, progress, extra):
+        self.reset_reviews()
         catalog = Catalog(self.home, roots(self.home, extra, self.codex_home), cancel, progress)
         try:
             catalog.scan()
@@ -86,9 +91,15 @@ class Library:
         protected = {g.uuid for g in self.catalog.groups.values() if g.key in self.saved}
         self.active = {i: c for i, c in self.catalog.candidates.items()
                        if not c.owner or (c.owner in known and c.owner not in protected)}
-        standard = self.choices(30, "all")
-        return dict(count=len(standard), amount=sum(c.amount for c in standard),
-                    tasks=tasks.summary(self.catalog, 7)["amount"])
+        ranges = {}
+        for source in ("all", "codex", "claude"):
+            for days in (30, 7, 1):
+                files = self.choices(days, source)
+                if files:
+                    break
+            ranges[source] = dict(days=days if files else 30, count=len(files), amount=sum(x.amount for x in files))
+        old = tasks.summary(self.catalog, 7)
+        return dict(**ranges["all"], ranges=ranges, tasks=old["amount"], taskCount=old["reviewable"])
 
     def choices(self, days, source):
         require(days in RETENTION_DAYS and source in ("all", "codex", "claude"))
@@ -135,7 +146,7 @@ class Library:
             require(group.uuid and len(alias) <= 64 and (not alias or alias.isprintable()))
             self.journal.update(group.key, args["saved"], alias)
             self.saved, self.aliases = self.journal.preferences()
-            self.plan = self.inspection = None
+            self.reset_reviews()
             return self.eligible()
         if op == "reveal":
             fields(args, id=str)
@@ -158,45 +169,68 @@ class Library:
             # Only fixed labels and aggregate values leave the library. No
             # project names, timestamps, aliases, paths, IDs or custom roots.
             def mib(amount):
-                return round(amount / 1048576, 1)
+                return round(amount / 1048576, 3)
             data = {}
             for source in ("codex", "claude"):
-                rows = self.choices(30, source)
-                data[LABELS[source]] = {
-                    "占用 MiB": mib(c.sizes[source]),
-                    "30 天缓存与日志 MiB": mib(sum(x.amount for x in rows)),
-                    "7 天缓存与日志 MiB": mib(sum(x.amount for x in self.choices(7, source))),
-                    "30 天候选文件数": len(rows),
-                }
+                group = {"占用 MiB": mib(c.sizes[source])}
+                for days in (30, 7, 1):
+                    rows = self.choices(days, source)
+                    group[f"{days} 天缓存与日志 MiB"] = mib(sum(x.amount for x in rows))
+                    group[f"{days} 天候选文件数"] = len(rows)
+                data[LABELS[source]] = group
             old = tasks.summary(c, 7)
-            data["Codex"]["待人工核对的旧任务数"] = old["count"]
-            data["Codex"]["旧任务工作区 MiB"] = mib(old["amount"])
+            data["Codex"].update({
+                "待人工核对的旧任务数": old["reviewable"],
+                "旧任务工作区 MiB": mib(old["amount"]),
+                "受保护工作目录数": old["blocked"],
+                "受保护工作区 MiB": mib(old["held"]),
+                "近期任务数": old["recentCount"],
+                "近期工作区 MiB": mib(old["recent"]),
+            })
             return data
         if op == "tasks":
             fields(args, days=int, offset=int)
             return tasks.summary(c, **args)
         if op == "applications":
             fields(args)
-            self.inspection = self.plan = None
+            self.reset_reviews()
             return self.applications.list()
         if op == "revealApp":
             fields(args, id=str)
             require(self.reveal)
             self.reveal(self.applications.lookup(args["id"]).path)
             return True
-        if op in ("inspectTask", "inspectApp"):
-            self.inspection = self.plan = None
-            if op == "inspectTask":
-                fields(args, id=str, days=int)
-                self.inspection = tasks.inspect_task(c, args["id"], args["days"])
-            else:
-                fields(args, id=str)
-                self.inspection = self.applications.inspect(args["id"])
+        if op == "inspectTask":
+            fields(args, id=str, days=int)
+            self.plan = None
+            require(args["id"] in self.task_reviews or len(self.task_reviews) < PAGE)
+            self.inspection = tasks.inspect_task(c, args["id"], args["days"])
+            self.task_reviews[args["id"]] = self.inspection
+            return self.inspection.public()
+        if op == "releaseTasks":
+            fields(args, inspections=list)
+            tokens = args["inspections"]
+            require(len(tokens) <= PAGE and all(type(t) is str for t in tokens))
+            for key, review in list(self.task_reviews.items()):
+                if review.token not in tokens:
+                    continue
+                del self.task_reviews[key]
+                if review is self.inspection:
+                    self.inspection = None
+                if self.plan and any(group is review for group, _ in self.plan[2]):
+                    self.plan = None
+            return True
+        if op == "inspectApp":
+            fields(args, id=str)
+            self.reset_reviews()
+            self.inspection = self.applications.inspect(args["id"])
             return self.inspection.public()
         if op == "revealInspected":
             fields(args, inspection=str, protected=bool, index=int)
             review = self.inspection
-            require(self.reveal and review and review.token == args["inspection"])
+            if not review or review.token != args["inspection"]:
+                review = next((r for r in self.task_reviews.values() if r.token == args["inspection"]), None)
+            require(self.reveal and review)
             entries = review.protected if args["protected"] else review.targets
             require(args["index"] < len(entries))
             entry = entries[args["index"]]
@@ -209,23 +243,30 @@ class Library:
             fields(args, inspection=str, ids=list)
             require(self.inspection)
             selected = self.inspection.select(args["inspection"], args["ids"])
-            token = secrets.token_hex(16)
-            self.plan = (token, time.monotonic() + 120, selected, self.inspection)
-            return dict(token=token, rows=[item.public() for item in selected])
+            return self.prepare([(self.inspection, selected)])
         if op == "preview":
             self.plan = None
             args.setdefault("days", 30)
             args.setdefault("source", "all")
-            fields(args, ids=list, days=int, source=str)
-            ids = args["ids"]
-            require(0 < len(ids) <= PAGE and all(type(x) is str for x in ids) and len(set(ids)) == len(ids))
+            args.setdefault("work", [])
+            fields(args, ids=list, days=int, source=str, work=list)
+            ids, work = args["ids"], args["work"]
+            require(0 < len(ids) + len(work) <= PAGE and all(type(x) is str for x in ids)
+                    and len(set(ids)) == len(ids) and not (work and args["source"] == "claude"))
             numbers = [c.decode(x) for x in ids]
             available = {x.node: x for x in self.choices(args["days"], args["source"])}
             require(all(n in available for n in numbers))
-            selected = [replace(available[n], days=args["days"]) for n in numbers]
-            token = secrets.token_hex(16)
-            self.plan = (token, time.monotonic() + 120, selected, None)
-            return dict(token=token, rows=[self.candidate(x) for x in selected])
+            batches = []
+            if ids:
+                batches.append((None, [replace(available[n], days=args["days"]) for n in numbers]))
+            reviews = {r.token: r for r in self.task_reviews.values()}
+            for entry in work:
+                require(type(entry) is dict)
+                fields(entry, inspection=str, ids=list)
+                review = reviews.pop(entry["inspection"], None)
+                require(review and review.kind == "task")
+                batches.append((review, review.select(entry["inspection"], entry["ids"])))
+            return self.prepare(batches)
         if op in ("decline", "confirm"):
             fields(args, token=str)
             plan = self.plan
@@ -238,30 +279,48 @@ class Library:
             self.plan = None
             require(time.monotonic() < plan[1])
             require(self.confirm)
-            selected, inspection = plan[2:]
-            rows = [x.public() if inspection else self.candidate(x) for x in selected]
+            batches = plan[2]
+            rows = self.plan_rows(batches)
             if not self.confirm(rows, plan[1]):
                 return False
             require(time.monotonic() < plan[1] and c is self.catalog)
-            if inspection:
-                require(inspection is self.inspection)
-                operation = self.journal.begin_paths(
-                    ((x.node, x.path, x.inventory.amount) for x in selected), free_space(), inspection.kind)
-            else:
-                require(all(self.active.get(x.node) == replace(x, days=30) for x in selected))
-                operation = self.journal.begin(c, selected, free_space())
+            for review, items in batches:
+                if review:
+                    require(review is self.inspection or any(review is r for r in self.task_reviews.values()))
+                else:
+                    require(all(self.active.get(x.node) == replace(x, days=30) for x in items))
+            kinds = {review.kind if review else "files" for review, _ in batches}
+            kind = next(iter(kinds)) if len(kinds) == 1 else "cleanup"
+            items = (x for _, group in batches for x in group)
+            operation = self.journal.begin_paths(
+                ((x.node, row["path"], row["amount"]) for x, row in zip(items, rows)), free_space(), kind)
             try:
                 def record(*result):
                     self.journal.record(operation, *result)
-                if inspection:
-                    self.target_mover(inspection, selected, record)
-                else:
-                    self.mover(c, selected, record)
+                for review, selected in batches:
+                    if review:
+                        self.target_mover(review, selected, record)
+                    else:
+                        self.mover(c, selected, record)
                 self.journal.end(operation, free_space())
             finally:
                 c.close()
                 self.catalog = None
                 self.active = {}
-                self.inspection = None
+                self.reset_reviews()
             return True
         raise Unavailable("不支持的操作")
+
+    def plan_rows(self, batches):
+        return [x.public() if review else self.candidate(x) for review, items in batches for x in items]
+
+    def prepare(self, batches):
+        require(0 < sum(len(items) for _, items in batches) <= PAGE)
+        # File node IDs are positive. Give each reviewed directory a distinct
+        # negative receipt key, including work/tmp from different tasks.
+        keys = iter(range(-1, -PAGE - 1, -1))
+        groups = [(review, [replace(item, node=next(keys)) for item in items] if review else items)
+                  for review, items in batches]
+        token = secrets.token_hex(16)
+        self.plan = (token, time.monotonic() + 120, groups)
+        return dict(token=token, rows=self.plan_rows(groups))

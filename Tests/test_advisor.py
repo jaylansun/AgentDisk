@@ -23,7 +23,7 @@ class AdvisorTests(unittest.TestCase):
         self.base.mkdir(parents=True, mode=0o700)
         self.event = Event()
         self.summary = {"Codex": {"占用 MiB": 200}, "Claude Code": {"占用 MiB": 10}}
-        self.question = advisor.prompt(self.summary, "safe")
+        self.question = "AgentDisk test\n" + json.dumps(self.summary)
 
     def invoke(self, mode, question=True, timeout=3):
         script = Path(__file__).with_name("fake_acp.py").resolve()
@@ -63,13 +63,7 @@ class AdvisorTests(unittest.TestCase):
             "jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "id"},
         })
 
-    def test_configured_goals_and_filtered_environment(self):
-        for key, instruction in advisor.GOALS.items():
-            question = advisor.prompt(self.summary, key)
-            self.assertIn(instruction, question)
-            self.assertEqual(json.loads(question.splitlines()[-1]), self.summary)
-        with self.assertRaises(KeyError):
-            advisor.prompt(self.summary, "custom prompt")
+    def test_filtered_environment(self):
         with patch.dict(os.environ, {"OPENAI_API_KEY": "PRIVATE", "ANTHROPIC_API_KEY": "PRIVATE",
                                      "NODE_OPTIONS": "PRIVATE", "OTHER_SECRET": "PRIVATE"}):
             env = advisor.environment(self.home, "/usr/bin")

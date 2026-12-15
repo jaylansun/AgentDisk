@@ -12,11 +12,11 @@ from hashlib import blake2s
 if __package__:
     from .entries import entries as directory_entries
     from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind,
-                          digest, identity, offline, open_directory, session_info, version)
+                          digest, identity, offline, open_directory, protected_work, session_info, version)
 else:
     from entries import entries as directory_entries
     from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind,
-                         digest, identity, offline, open_directory, session_info, version)
+                         digest, identity, offline, open_directory, protected_work, session_info, version)
 
 
 PAGE = 50
@@ -73,6 +73,7 @@ class Catalog:
         self.groups = {}
         self.by_key = {}
         self.candidates = {}
+        self.protected_work = set()
         self.seen = set()
         self.skips = Counter()
         self.root_info = []
@@ -192,6 +193,13 @@ class Catalog:
             (parent, root.key, name, identity(info))).lastrowid
         amount = logical = files = 0
         modified = info.st_mtime
+        # Mark ineligible task trees while scanning. Re-read only a tree the
+        # user expands, and verify it again before a move.
+        work = parts[:3] if root.key == "work" and len(parts) >= 3 and parts[2] in ("work", "tmp") else None
+        if work and len(parts) == 3:
+            errors = self.work_errors()
+            if protected_work(name, info):
+                self.protected_work.add(work)
         chain += (identity(info),)
         try:
             with directory_entries(fd) as entries:
@@ -202,6 +210,8 @@ class Catalog:
                         entry.name.encode("utf-8")
                         item = entry.stat(follow_symlinks=False)
                         mode = item.st_mode
+                        if work and protected_work(entry.name, item):
+                            self.protected_work.add(work)
                         if offline(item):
                             self.skips["云端占位"] += 1
                         elif stat.S_ISLNK(mode):
@@ -256,9 +266,15 @@ class Catalog:
             self.skips["没有读取权限"] += 1
         except OSError:
             self.skips["读取失败"] += 1
+        if work and len(parts) == 3 and self.work_errors() > errors:
+            self.protected_work.add(work)
         self.db.execute("UPDATE nodes SET amount=?,logical=?,files=?,modified=? WHERE rowid=?",
                         (amount, logical, files, modified, directory))
         return directory, amount, logical, files, modified
+
+    def work_errors(self):
+        return (sum(self.skips[key] for key in BLOCKING) + self.skips["其他卷"]
+                + self.skips["特殊文件"] + self.skips["重复目录"])
 
     def add(self, root, directory, parts, item, chain):
         amount = item.st_blocks * 512
@@ -289,7 +305,9 @@ class Catalog:
         # Index once at the shortest supported age. The review and execution
         # steps both enforce the user's selected retention interval.
         candidate = allowed_kind(root.key, parts, item, self.started, days=1)
-        if candidate:
+        # Empty log placeholders still belong to the usage index but
+        # removing them would not recover any allocated blocks.
+        if candidate and amount > 0:
             owner = parts[-1][:-4].lower() if root.key == "claude" else ""
             self.candidates[node] = Candidate(node, root.key, parts, chain, version(item), candidate,
                                               owner, amount, item.st_mtime)

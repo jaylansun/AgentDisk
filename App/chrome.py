@@ -138,7 +138,7 @@ class WindowChrome(NS.NSObject):
         for key, (text, image) in SOURCES.items():
             rail.addSubview_(self.button(key, text, image, row(y), icon=compact))
             y -= 43
-        settings = self.button("settings", "外观设置", "gearshape", row(14), icon=compact)
+        settings = self.button("settings", "设置", "gearshape", row(14), icon=compact)
         settings.setAutoresizingMask_(0)
         settings.setKeyEquivalent_(",")
         rail.addSubview_(settings)

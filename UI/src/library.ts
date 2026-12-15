@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import type { Eligible, Inspection, Report, Summary, Volume } from './model'
+import type { Analysis, Eligible, Inspection, Report, Summary, Volume } from './model'
 
 type Sender = { postMessage: (body: string) => void }
 type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
@@ -18,6 +18,9 @@ export const last = shallowRef<Summary>()
 export const report = shallowRef<Report>()
 export const eligible = ref<Eligible>({ count: 0, amount: 0 })
 export const moving = ref(false)
+export const analysis = shallowRef<Analysis>({ status: 'local' })
+export const analyzing = computed(() => analysis.value.status === 'pending')
+let analysisRevision = 0
 export const scanning = computed(() => !!progress.value)
 export const notice = ref('')
 export const snapshot = computed(() => report.value?.snapshot)
@@ -44,23 +47,72 @@ export function call<T>(op: string, args: Params = {}): Promise<T | undefined> {
   })
 }
 
-export async function scan(op: 'scan' | 'choose' | 'forget' = 'scan') {
+export function stopAnalysis() {
+  if (!analyzing.value) return
+  analysisRevision++
+  analysis.value = { status: 'stopped' }
+  void call('agentCancel')
+}
+
+// The result belongs to the current scan, not the lifetime of a menu.
+export async function analyze() {
+  if (!snapshot.value || scanning.value || moving.value || analyzing.value) return
+  if (!eligible.value.count && !eligible.value.taskCount) {
+    analysis.value = { status: 'local' }
+    return
+  }
+  const ticket = ++analysisRevision
+  const id = snapshot.value
+  analysis.value = { status: 'pending' }
+  const result = await call<Analysis>('agentAnalyze', { snapshot: id })
+  if (ticket === analysisRevision && snapshot.value === id) {
+    analysis.value = result ?? { status: 'error' }
+  }
+}
+
+export function updateEligible(next: Eligible) {
+  if (JSON.stringify(next) !== JSON.stringify(eligible.value)) {
+    stopAnalysis()
+    analysis.value = { status: 'local' }
+  }
+  eligible.value = next
+}
+
+export async function finishMove(token: string, reviewed: () => void) {
+  moving.value = true
+  const confirmed = await call<boolean>('confirm', { snapshot: snapshot.value, token })
+  moving.value = false
+  if (confirmed === false) {
+    notice.value = '已取消，未移动任何文件'
+    return
+  }
+  if (!confirmed) return
+  stopAnalysis()
+  report.value = last.value = undefined
+  eligible.value = { count: 0, amount: 0 }
+  reviewed()
+  await scan('scan', false)
+}
+
+export async function scan(op: 'scan' | 'choose' | 'forget' = 'scan', autoAnalyze = true) {
   if (!connected || moving.value) return
   if (scanning.value) {
     if (op === 'scan') await call('cancel')
     return
   }
+  stopAnalysis()
   progress.value = { files: 0, bytes: 0, label: '正在准备' }
   notice.value = ''
   const data = await call<Scan>(op)
   if (data) {
     report.value = last.value = data.report
-    eligible.value = data.eligible
+    updateEligible(data.eligible)
     volume.value = data.volume
   } else if (!notice.value && op !== 'choose') {
     notice.value = report.value ? '已取消扫描，仍显示上次完成的结果' : '已取消扫描'
   }
   progress.value = undefined
+  if (data && autoAnalyze && op === 'scan') void analyze()
 }
 
 export async function start() {
@@ -85,7 +137,7 @@ export function reveal(id: string) {
 type Folder = { id: string, name: string, files: number, amount: number, logical: number }
 export type Results<T> = {
   rows: T[], more: boolean, count?: number, amount?: number, offset?: number, crumbs?: Folder[],
-  recent?: number, recentCount?: number, shorterCount?: number, shorterAmount?: number,
+  recent?: number, recentCount?: number, reviewable?: number, held?: number, blocked?: number, shorterCount?: number, shorterAmount?: number,
 }
 
 export function useInspection() {
@@ -99,15 +151,14 @@ export function useInspection() {
     inspecting.value = false
     expanded.value = ''
   }
-  async function inspect(id: string, days?: number) {
+  async function inspect(id: string) {
     if (scanning.value || moving.value) return
     reset()
     const ticket = revision
     expanded.value = id
     inspecting.value = true
     const args = { snapshot: snapshot.value, id }
-    const data = days === undefined ? await call<Inspection>('inspectApp', args)
-      : await call<Inspection>('inspectTask', { ...args, days })
+    const data = await call<Inspection>('inspectApp', args)
     if (ticket !== revision) return
     inspecting.value = false
     detail.value = data

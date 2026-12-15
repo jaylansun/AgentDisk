@@ -17,7 +17,7 @@ from PyObjCTools import AppHelper
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
 from App.chrome import PAGES, SOURCES
-from sample_data import ROTATION, app_bundle, app_data, old_task, populate
+from sample_data import install_peers, ROTATION, app_bundle, app_data, old_task, populate
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -197,10 +197,7 @@ def main():
     task = old_task(home)
     app = app_bundle(home)
     app_data(home)
-    peer = home / ".local/bin/codex-acp"
-    peer.parent.mkdir(parents=True)
-    peer.write_text(f"#!{sys.executable}\n" + Path(__file__).with_name("fake_acp.py").read_text())
-    peer.chmod(0o700)
+    calls = install_peers(home)
     window = create_preview(focus=False, preferences=preferences, data_home=home)
     js = lambda script: evaluate(window, script)
     checks = []
@@ -328,7 +325,7 @@ def main():
         status("new sample while hidden", lambda b: b.reading is not before and b.reading.cpu is not None)
         on_main(lambda: choose(bar.item.menu().itemWithTitle_("打开 AgentDisk")))
         status("reopen", lambda b: not NS.NSApp.isHidden() and b.window.isVisible())
-        native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 2)
+        native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 3)
         on_main(lambda: bar.wake_(None))
         status("new CPU baseline on wake", lambda b: b.reading.cpu is None and tuple(b.history) == (None,))
         status("load after wake", lambda b: b.reading.cpu is not None)
@@ -336,7 +333,36 @@ def main():
     def verify():
         if not window.events.loaded.wait(20):
             raise RuntimeError("Preview did not load")
-        native("bridge ready", lambda c: c.ready and c.state["count"] == 3)
+        native("bridge ready", lambda c: c.ready and c.state["count"] == 4)
+        native("first use requires consent", lambda c: c.window.attachedSheet() is not None)
+        assert not calls.exists()
+        on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertThirdButtonReturn))
+        expect("one automatic scan already analyzed", lambda: calls.exists() and calls.read_text().splitlines() == ["codex"]
+               and not js("document.querySelector('.status').innerText.includes('正在分析')"))
+        assert not preferences.stringForKey_("cleanupAnalyzer")
+        click("plan")
+        expect("agent result before user interaction", lambda: js("""
+          document.querySelector('.analysis-line.done')?.innerText.includes('Codex 已分析') &&
+          document.querySelector('.old-tasks .recommended')?.innerText.includes('建议先看') &&
+          !document.querySelector('.cleanup-plan input:checked')
+        """))
+        click("settings")
+        expect("settings for in-place theme change", lambda: js("!!document.querySelector('.theme-options button')"))
+        for index, name in ((1, "light"), (2, "dark"), (0, "auto")):
+            js(f"document.querySelectorAll('.theme-options button')[{index}].click()")
+            expect("task text follows " + name, lambda: js("""
+              (() => {
+                const stage = document.querySelector('.ad-stage')
+                const text = getComputedStyle(stage).color
+                return stage.classList.contains('""" + name + """') &&
+                  ['.task-row button.file-row > span', '.task-row button.file-row > b'].every(q =>
+                    getComputedStyle(document.querySelector(q)).color === text)
+              })()
+            """))
+        js("document.querySelector('.close').click()")
+        native("restore auto theme", lambda c: not c.state["modal"])
+        click("overview")
+        expect("back to overview", lambda: js("!!document.querySelector('.ring-label')"))
         status("default menu bar", lambda b: b.stays_open() and b.timer.timeInterval() == 2
                and b.item.button().image().isTemplate() and b.item.button().image().size().height == 18
                and "内存" in b.item.button().accessibilityLabel() and b.parts[0][2].endswith("%"))
@@ -469,19 +495,17 @@ def main():
         native("close search", lambda c: not c.state["modal"])
         expect("search result", lambda: js("document.querySelector('.inspector h2')?.textContent") == "Claude Code · 87654321")
         js("document.querySelector('.inspector button.pill').click()")
-        native("protected debug log", lambda c: c.badge.stringValue() == "2")
+        native("protected debug log", lambda c: c.badge.stringValue() == "3")
         click("plan")
         expect("real candidates", lambda: js("document.querySelectorAll('.plan-item input').length") == 2)
         js("document.querySelector('.plan-item input').click()")
-        js("document.querySelector('.review-buttons .primary').click()")
-        expect("preview", lambda: js("document.querySelector('.review-view h2').textContent") == "核对所选项目")
         js("document.querySelector('.review-buttons .primary').click()")
         native("native confirmation", lambda c: c.window.attachedSheet() is not None)
         on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
         expect("rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
         assert (home / ROTATION).is_file()
         js("document.querySelector('.notice button').click()")
-        js("document.querySelector('.cleanup-tabs button:nth-child(2)').click()")
+        expect("cancel keeps checks", lambda: js("document.querySelectorAll('.file-choices input:checked').length") == 1)
         expect("task collapsed by default", lambda: js("!!document.querySelector('.task-row [aria-expanded=false]')"))
         js("document.querySelector('.task-row .file-row').click()")
         expect("only work and tmp can be checked", lambda: js("""
@@ -491,33 +515,43 @@ def main():
         """))
         js("""document.querySelector('.plan-item input[aria-label="work"]').click()""")
         js("document.querySelector('.review-buttons .primary').click()")
-        expect("work preview", lambda: js("document.querySelector('.checklist h2')?.textContent") == "核对所选项目")
-        js("document.querySelector('.review-buttons .primary').click()")
-        native("old task second confirmation", lambda c: c.window.attachedSheet() is not None)
+        native("mixed cleanup confirmation", lambda c: c.window.attachedSheet() is not None)
+
+        def has_paths(c):
+            def children(view):
+                yield view
+                for child in view.subviews():
+                    yield from children(child)
+            views = list(children(c.window.attachedSheet().contentView()))
+            if not any("KiB" in v.stringValue() and "保留 outputs" in v.stringValue()
+                       for v in views if isinstance(v, NS.NSTextField)):
+                return False
+            text = [v.string() for v in views if isinstance(v, NS.NSTextView) and not v.isEditable()]
+            return any(str(task / "work") in t and str(home) in t and len(t.splitlines()) >= 3
+                       and str(task / "outputs") not in t for t in text)
+
+        native("all selected paths in read-only system sheet", has_paths)
         on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
         expect("work rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
         assert (task / "work/notes.md").exists() and (task / "outputs/booklet.pdf").exists()
         js("document.querySelector('.notice button').click()")
-        js("document.querySelector('.cleanup-tabs button:nth-child(3)').click()")
-        expect("ACP opt-in summary", lambda: js("""
-          document.querySelectorAll('.provider').length === 2 &&
-          !!document.querySelector('.agent-stats strong') &&
-          !document.querySelector('.agent-answer') &&
-          !document.querySelector('.agent-stats').innerText.includes('/')
+        expect("two checks retained", lambda: js("document.querySelectorAll('.cleanup-plan input:checked').length") == 2)
+        js("document.querySelector('.task-row .file-row').click()")
+        expect("collapsing clears directory only", lambda: js("""
+          document.querySelector('.review-buttons')?.innerText.includes('已选 1 项') &&
+          !document.querySelector('.expanded-task')
         """))
-        expect("local test adapter detected", lambda: js("""
-          !!document.querySelector('.adapter-path code') &&
-          document.querySelector('.adapter-path code').innerText.includes('/.local/bin/codex-acp')
+        assert calls.read_text().splitlines() == ["codex"]
+        click("settings")
+        expect("one time agent option", lambda: js("""
+          document.querySelector('.agent-settings select')?.value === 'ask' &&
+          document.querySelector('.agent-settings select').textContent.includes('仅本次授权')
         """))
-        js("document.querySelector('.adapter-path button').click()")
-        expect("ACP handshake", lambda: js("document.querySelector('.advice').innerText.includes('握手成功')"))
-        js("document.querySelector('.advice .primary').click()")
-        expect("native ACP reply as plain text", lambda: js("""
-          !!document.querySelector('.agent-answer') &&
-          document.querySelector('.agent-answer').innerText.includes('<b>仅建议</b>') &&
-          !document.querySelector('.agent-answer b') &&
-          !document.querySelector('.agent-answer').innerText.includes('PRIVATE')
-        """))
+        js("document.querySelector('.agent-settings summary').click()")
+        js("document.querySelector('.agent-settings details .toggle-row button').click()")
+        expect("optional ACP handshake", lambda: js("document.querySelector('.agent-settings').innerText.includes('握手成功')"))
+        js("document.querySelector('.close').click()")
+        native("close agent settings", lambda c: not c.state["modal"])
         click("apps")
         expect("only fixture application", lambda: js("document.querySelectorAll('.app-row').length") == 1)
         expect("workspace app icon", lambda: js("document.querySelector('.app-row img')?.naturalWidth") == 64)
@@ -583,6 +617,7 @@ def main():
                   })
               })()
             """))
+        assert calls.read_text().splitlines() == ["codex"]
         test_background()
         print(baseline, len(checks), "checks passed")
 

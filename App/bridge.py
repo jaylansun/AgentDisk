@@ -11,18 +11,29 @@ import objc
 from PyObjCTools import AppHelper
 
 if __package__:
-    from . import advisor
+    from . import advisor, planner
     from .artwork import app_thumbnails
     from .library import Library, fields, require
     from .storage import Cancelled, Unavailable
 else:
     import advisor
+    import planner
     from artwork import app_thumbnails
     from library import Library, fields, require
     from storage import Cancelled, Unavailable
 
 
 CHANNEL = "agentDiskData"
+AGENT_ACTIONS = ("agentCheck", "agentAnalyze", "agentConfigure", "agentInstall")
+
+
+def readable_size(amount):
+    value = float(amount)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            number = f"{value:.2f}" if value < 10 else f"{value:.1f}"
+            return number.rstrip("0").rstrip(".") + " " + unit
+        value /= 1024
 
 
 class DataBridge(NS.NSObject):
@@ -34,7 +45,8 @@ class DataBridge(NS.NSObject):
         self.home = window.data_home
         self.library = None
         self.worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk")
-        self.agent_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-ACP")
+        self.planner = planner.Planner(self.home, window.preferences, self.authorize)
+        self.agent_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-Analysis")
         self.agent_job = None
         self.closed = False
         self.cancel = None
@@ -75,22 +87,35 @@ class DataBridge(NS.NSObject):
 
     @objc.python_method
     def confirm(self, rows, deadline):
-        title = f"将已核对的 {len(rows)} 个文件移入废纸篓？"
+        title = f"将选中的 {len(rows)} 项移入废纸篓？"
         warning = "不会清空废纸篓，磁盘可用空间可能不变。"
-        if rows[0].get("kind") == "work":
-            title = "将所选旧任务目录移入废纸篓？"
-            warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。"
+        if any(row.get("kind") == "work" for row in rows):
+            warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。" + warning
         if rows[0].get("kind") == "app":
             title = f"卸载 {rows[0]['name']} 并移走所选数据？"
             warning = "关联数据可能含偏好和个人内容。不会取消订阅或清空废纸篓。"
-        details = "\n".join(row["path"] for row in rows[:3])
-        if len(rows) > 3:
-            details += f"\n另有 {len(rows) - 3} 项，详见核对清单。"
         total = sum(row["amount"] for row in rows)
-        return self.ask(title, f"合计 {total:,} 字节。{warning}\n\n" + details, "移入废纸篓", deadline, True)
+        return self.ask(title, f"合计 {readable_size(total)}。{warning}", "移入废纸篓", deadline, True,
+                        paths=[row["path"] for row in rows])
 
     @objc.python_method
-    def ask(self, title, details, action, deadline, destructive=False, cancel=None):
+    def authorize(self, mode, cancel, first):
+        provider, _, acp = mode.partition("-")
+        name = planner.PROVIDERS[provider] + (" · ACP" if acp else "")
+        details = ("AgentDisk 提供分类数量和占用，不发送扫描到的路径、文件名或会话内容。"
+                   "分析可能联网并消耗额度。勾选和清理均由你确认。可在设置中改为仅本机。")
+        if acp:
+            details += "适配器可能附加本机上下文并保留记录。"
+        else:
+            details += "CLI 在临时目录中使用本机登录，可能附加运行环境信息。"
+        answer = self.ask(f"用 {name} 分析清理计划？", details, "自动分析", time.monotonic() + 180,
+                          cancel=cancel, once=first)
+        if first:
+            return answer
+        return "auto" if answer else None
+
+    @objc.python_method
+    def ask(self, title, details, action, deadline, destructive=False, cancel=None, *, paths=None, once=False):
         reply = Future()
         dialogs = []
 
@@ -101,14 +126,38 @@ class DataBridge(NS.NSObject):
             alert = NS.NSAlert.alloc().init()
             alert.setMessageText_(title)
             alert.setInformativeText_(details)
-            alert.addButtonWithTitle_("取消").setKeyEquivalent_("\r")
+            if paths:
+                scroll = NS.NSScrollView.alloc().initWithFrame_(NS.NSMakeRect(0, 0, 360, min(160, 44 * len(paths) + 8)))
+                scroll.setHasVerticalScroller_(True)
+                scroll.setBorderType_(NS.NSBezelBorder)
+                view = NS.NSTextView.alloc().initWithFrame_(NS.NSMakeRect(0, 0, 340, 44))
+                view.setEditable_(False)
+                view.setSelectable_(True)
+                view.setFont_(NS.NSFont.systemFontOfSize_(11))
+                view.setTextContainerInset_(NS.NSMakeSize(6, 5))
+                view.setVerticallyResizable_(True)
+                view.setHorizontallyResizable_(False)
+                view.textContainer().setWidthTracksTextView_(True)
+                view.setAutoresizingMask_(NS.NSViewWidthSizable)
+                view.setString_("\n\n".join(paths))
+                scroll.setDocumentView_(view)
+                alert.setAccessoryView_(scroll)
+            alert.addButtonWithTitle_("仅本机" if once else "取消").setKeyEquivalent_("\r")
             accept = alert.addButtonWithTitle_(action)
+            if once:
+                alert.addButtonWithTitle_("仅本次")
             if destructive and hasattr(accept, "setHasDestructiveAction_"):
                 accept.setHasDestructiveAction_(True)
             dialogs.append(alert.window())
 
             def answered(result):
-                if not reply.done():
+                if reply.done():
+                    return
+                if once:
+                    reply.set_result({NS.NSAlertFirstButtonReturn: "local",
+                                      NS.NSAlertSecondButtonReturn: "auto",
+                                      NS.NSAlertThirdButtonReturn: "once"}.get(result))
+                else:
                     reply.set_result(result == NS.NSAlertSecondButtonReturn)
 
             alert.beginSheetModalForWindow_completionHandler_(self.window, answered)
@@ -120,7 +169,8 @@ class DataBridge(NS.NSObject):
         AppHelper.callAfter(show)
         while not self.closed and time.monotonic() < deadline and not (cancel and cancel.is_set()):
             try:
-                return reply.result(timeout=.5) and not self.closed
+                value = reply.result(timeout=.5)
+                return value if not self.closed else False
             except TimeoutError:
                 continue
         AppHelper.callAfter(dismiss)
@@ -135,22 +185,29 @@ class DataBridge(NS.NSObject):
         AppHelper.callAfter(select)
 
     @objc.python_method
-    def run_agent(self, request, op, provider, question, event):
+    def run_agent(self, request, op, value, event):
         response = dict(request=request)
         try:
-            home = self.home or Path.home()
+            home = self.planner.home
             if event.is_set() or self.closed:
                 raise Cancelled()
-            if op == "agentInstall":
-                package = advisor.ADAPTERS[provider][1]
+            if op == "agentAnalyze":
+                result = self.planner.analyze(value, event)
+            elif op == "agentConfigure":
+                result = self.planner.configure(value, event)
+            elif op == "agentInstall":
+                require(not self.planner.fixture)
+                package = advisor.ADAPTERS[value][1]
                 if not self.ask("下载并安装 ACP 适配器？",
                                 f"将通过 npm 下载 {package} 和依赖，可能占用数百 MB。"
                                 "将检查本机 CLI 版本，兼容时复用。仅安装在 AgentDisk 的本机支持目录。",
                                 "安装", time.monotonic() + 120, cancel=event):
                     raise Cancelled()
-                result = advisor.install(home, provider, event)
+                advisor.install(home, value, event)
+                result = self.planner.status()
             else:
-                result = advisor.run(home, provider, question, event)
+                require(self.planner.lookup(value)["adapter"])
+                result = advisor.run(home, value, None, event)
             response["result"] = result
         except Cancelled:
             response["cancelled"] = True
@@ -170,19 +227,19 @@ class DataBridge(NS.NSObject):
                 self.library = Library(self.home, confirm=self.confirm, reveal=self.reveal)
             if op == "agentStatus":
                 fields(args)
-                result = advisor.status(self.library.home)
-            elif op in ("agentCheck", "agentAsk", "agentInstall"):
-                question = None
-                if op == "agentAsk":
-                    fields(args, snapshot=str, provider=str, goal=str, summary=dict)
-                    require(args["goal"] in advisor.GOALS)
-                    summary = self.library.request("adviceSummary", dict(snapshot=args["snapshot"]))
-                    require(summary == args["summary"])
-                    question = advisor.prompt(summary, args["goal"])
+                result = self.planner.status()
+            elif op in AGENT_ACTIONS:
+                if op == "agentAnalyze":
+                    fields(args, snapshot=str)
+                    value = self.library.request("adviceSummary", args)
+                elif op == "agentConfigure":
+                    fields(args, mode=str)
+                    value = args["mode"]
                 else:
                     fields(args, provider=str)
-                require(args["provider"] in advisor.ADAPTERS)
-                self.agent_worker.submit(self.run_agent, request, op, args["provider"], question, event)
+                    require(args["provider"] in advisor.ADAPTERS)
+                    value = args["provider"]
+                self.agent_worker.submit(self.run_agent, request, op, value, event)
                 return
             elif event:
                 if op == "scan":
@@ -240,8 +297,8 @@ class DataBridge(NS.NSObject):
                 self.send(dict(request=request, result=True))
                 return
             require(self.pending <= 24)
-            if op in ("agentCheck", "agentAsk", "agentInstall"):
-                require(self.agent_job is None and self.cancel is None)
+            if op in AGENT_ACTIONS:
+                require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()
             if op in ("scan", "choose", "forget"):
                 fields(args)

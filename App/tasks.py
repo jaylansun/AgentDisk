@@ -25,38 +25,55 @@ def partition(catalog, days):
     before = date.fromtimestamp(cutoff)
     cursor = catalog.db.execute("""
         SELECT t.rowid AS number, t.name, d.name AS day, t.modified, o.amount AS kept,
-               SUM(w.amount) AS amount, SUM(w.files) AS files, o.fid AS outputs
+               w.name AS child, w.amount, w.files, o.fid AS outputs
         FROM nodes r JOIN nodes d ON d.parent=r.rowid AND d.folder=1
         JOIN nodes t ON t.parent=d.rowid AND t.folder=1
         JOIN nodes o ON o.parent=t.rowid AND o.folder=1 AND o.name='outputs'
         JOIN nodes w ON w.parent=t.rowid AND w.folder=1 AND w.name IN ('work','tmp')
-        WHERE r.root='work' AND r.parent=0
-        GROUP BY t.rowid HAVING SUM(w.files)>0 ORDER BY SUM(w.amount) DESC, t.rowid
+        WHERE r.root='work' AND r.parent=0 AND w.amount>0
+        ORDER BY t.rowid
     """)
+    items = {}
+    for row in cursor:
+        number = row["number"]
+        if number not in items:
+            try:
+                day = date.fromisoformat(row["day"])
+            except ValueError:
+                continue
+            if day.isoformat() != row["day"] or not row["name"].isprintable():
+                continue
+            items[number] = dict(number=number, name=row["name"], day=row["day"], modified=row["modified"],
+                                 kept=row["kept"], outputs=row["outputs"], recent=day > before or row["modified"] > cutoff,
+                                 amount=0, held=0, files=0, blocked=0)
+        item = items[number]
+        if (row["day"], row["name"], row["child"]) in catalog.protected_work:
+            item["held"] += row["amount"]
+            item["blocked"] += 1
+        else:
+            item["amount"] += row["amount"]
+            item["files"] += row["files"]
     old = []
     recent = count = 0
-    for row in cursor:
-        try:
-            day = date.fromisoformat(row["day"])
-        except ValueError:
-            continue
-        if day.isoformat() != row["day"] or not row["name"].isprintable():
-            continue
-        if day > before or row["modified"] > cutoff:
-            recent += row["amount"]
+    for item in items.values():
+        if item["recent"]:
+            recent += item["amount"] + item["held"]
             count += 1
         else:
-            old.append(row)
+            old.append(item)
+    old.sort(key=lambda r: (-r["amount"], -r["files"], -r["held"]))
     return old, recent, count
 
 
 def summary(catalog, days, offset=0):
     rows, recent, count = partition(catalog, days)
-    amount = sum(row["amount"] for row in rows)
-    return dict(count=len(rows), amount=amount, recent=recent, recentCount=count, more=len(rows) > offset + PAGE,
+    return dict(count=len(rows), reviewable=sum(row["files"] > 0 for row in rows),
+                amount=sum(row["amount"] for row in rows), held=sum(row["held"] for row in rows),
+                blocked=sum(row["blocked"] for row in rows),
+                recent=recent, recentCount=count, more=len(rows) > offset + PAGE,
                 rows=[dict(id=catalog.token(r["number"]), name=r["name"], date=r["day"],
-                           modified=r["modified"], kept=r["kept"], amount=r["amount"], files=r["files"])
-                      for r in rows[offset:offset + PAGE]])
+                           modified=r["modified"], kept=r["kept"], amount=r["amount"], files=r["files"],
+                           held=r["held"], blocked=r["blocked"]) for r in rows[offset:offset + PAGE]])
 
 
 def inspect_task(catalog, token, days):
@@ -79,10 +96,13 @@ def inspect_task(catalog, token, days):
     review = Inspection(row["name"], "task", check)
     review.protect(out, "交付物始终保留，本次只处理勾选的目录")
     for child in catalog.db.execute("""
-        SELECT rowid, name FROM nodes WHERE parent=? AND folder=1 AND name IN ('work','tmp') AND files>0
+        SELECT rowid, name FROM nodes WHERE parent=? AND folder=1 AND name IN ('work','tmp') AND amount>0
         ORDER BY amount DESC
     """, (n,)):
         path = catalog.reveal(catalog.token(child["rowid"]))
+        if (row["day"], row["name"], child["name"]) in catalog.protected_work:
+            review.protect(path, "包含仓库、交付目录、其他用户的数据或未能完整读取，已保护")
+            continue
         review.add(path, child["name"], "可能包含源码、原始素材或中间结果，移走后可能无法继续任务。", "work",
                    cutoff=catalog.started - days * 86400)
     return review

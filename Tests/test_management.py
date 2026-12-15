@@ -162,6 +162,105 @@ class ManagementTests(unittest.TestCase):
             self.preview(review)
         self.assertFalse(self.moved)
 
+    @staticmethod
+    def group(detail, name="work"):
+        return dict(inspection=detail["token"], ids=[r["id"] for r in detail["rows"] if r["name"] == name])
+
+    def test_joint_plan_across_files_and_two_tasks_one_confirmation(self):
+        other = old_task(self.home, "another task")
+        self.scan()
+        tasks = self.tasks()["rows"]
+        first, second = [self.req("inspectTask", id=row["id"], days=7) for row in tasks]
+        self.req("revealInspected", inspection=first["token"], index=0, protected=True)
+        self.show.assert_called_once()
+        groups = [self.group(first), self.group(second, "tmp")]
+        files = self.req("candidates", offset=0)["rows"]
+        plan = self.req("preview", ids=[files[0]["id"]], work=groups)
+        self.assertEqual(len(plan["rows"]), 3)
+        self.assertFalse(self.moved)
+        self.assertTrue(self.req("confirm", token=plan["token"]))
+        self.confirmer.assert_called_once()
+        expected = [str(path) for path in self.moved]
+        self.assertEqual([row["path"] for row in self.confirmer.call_args.args[0]], expected)
+        self.assertEqual(len(expected), 3)
+        self.assertTrue((self.task / "outputs/booklet.pdf").exists())
+        self.assertTrue((other / "outputs/booklet.pdf").exists())
+        receipt = self.last_move()
+        self.assertEqual(receipt["kind"], "cleanup")
+        self.assertEqual([row["original"] for row in receipt["items"]], expected)
+        self.assertEqual([row["status"] for row in receipt["items"]], ["moved"] * 3)
+
+    def test_joint_plan_never_accepts_forged_identifiers_or_collapsed_work(self):
+        old_task(self.home, "another task")
+        self.scan()
+        a, b = [self.req("inspectTask", id=row["id"], days=7) for row in self.tasks()["rows"]]
+        group = self.group(a)
+        for bad in ([group, group], [dict(inspection=b["token"], ids=group["ids"])], [None],
+                    [dict(group, ids=[])], [dict(group, path=str(self.task / "outputs"))],
+                    [dict(group, ids=[str(self.task / "outputs")])], [dict(group, ids=group["ids"] * 2)]):
+            with self.assertRaises(Unavailable):
+                self.req("preview", ids=[], work=bad)
+        with self.assertRaises(Unavailable):
+            self.req("preview", ids=[], source="claude", work=[group])
+        plan = self.req("preview", ids=[], work=[group, self.group(b)])
+        self.req("releaseTasks", inspections=[a["token"]])
+        with self.assertRaises(Unavailable):
+            self.req("confirm", token=plan["token"])
+        with self.assertRaises(Unavailable):
+            self.req("preview", ids=[], work=[group])
+        self.assertEqual(len(self.req("preview", ids=[], work=[self.group(b)])["rows"]), 1)
+        app = self.inspect_app()
+        with self.assertRaises(Unavailable):
+            self.req("preview", ids=[], work=[self.group(app, app["rows"][0]["name"])])
+        self.assertFalse(self.moved)
+        self.confirmer.assert_not_called()
+
+    def test_total_limit_cap_and_cancel_preserve_reviews(self):
+        for index in range(51):
+            put(self.home, f".codex/log/codex-tui.log.{index + 10}", days=50)
+        self.scan()
+        files = [row["id"] for row in self.req("candidates", offset=0)["rows"]]
+        self.assertEqual(len(files), 50)
+        work = [self.group(self.detail())]
+        with self.assertRaises(Unavailable):
+            self.req("preview", ids=files, work=work)
+        self.confirmer.return_value = False
+        plan = self.req("preview", ids=files[:-1], work=work)
+        self.assertFalse(self.req("confirm", token=plan["token"]))
+        self.assertEqual(len(self.confirmer.call_args.args[0]), 50)
+        self.assertFalse(self.moved)
+        self.assertEqual(len(self.req("preview", ids=[], work=work)["rows"]), 1)
+        self.scan()
+        with self.assertRaises(Unavailable):
+            self.req("preview", ids=[], work=work)
+
+    def test_empty_logs_and_work_stay_indexed_but_are_not_cleanup_targets(self):
+        empty = put(self.home, ".codex/log/codex-tui.log.7", b"", days=45)
+        (self.task / "tmp/preview.png").write_bytes(b"")
+        age_tree(self.task, 14)
+        self.scan()
+        self.assertFalse(any(row["path"] == str(empty) for row in self.req("candidates", offset=0)["rows"]))
+        self.assertIsNotNone(self.lib.catalog.db.execute("SELECT 1 FROM nodes WHERE name=?", (empty.name,)).fetchone())
+        self.assertEqual([row["name"] for row in self.detail()["rows"]], ["work"])
+        self.assertEqual(self.req("adviceSummary")["Codex"]["1 天候选文件数"], 2)
+
+    def test_default_range_finds_only_actual_whitelisted_files(self):
+        for item in self.lib.active.values():
+            self.lib.catalog.roots[item.root].path.joinpath(*item.parts).unlink()
+        self.assertEqual(self.scan()["eligible"]["days"], 30)
+        put(self.home, ".codex/log/codex-tui.log.4", days=1.5)
+        value = self.scan()["eligible"]
+        self.assertEqual((value["days"], value["count"]), (1, 1))
+        self.assertEqual(value["ranges"]["claude"]["days"], 30)
+        put(self.home, DEBUG, days=9)
+        value = self.scan()["eligible"]
+        self.assertEqual((value["days"], value["count"]), (7, 1))
+        self.assertEqual(value["ranges"]["codex"]["days"], 1)
+        stats = self.req("adviceSummary")
+        self.assertEqual(stats["Claude Code"]["7 天候选文件数"], 1)
+        self.assertEqual(stats["Codex"]["1 天候选文件数"], 1)
+        self.assertGreater(stats["Codex"]["1 天缓存与日志 MiB"], 0)
+
     def test_finder_access_scoped_to_the_inspection(self):
         review = self.detail()
         self.req("revealInspected", inspection=review["token"], index=0, protected=True)
@@ -237,6 +336,24 @@ class ManagementTests(unittest.TestCase):
         review = self.detail()
         self.assertFalse(review["rows"])
         self.assertEqual(len(review["protected"]), 3)
+        tasks = self.tasks()
+        self.assertEqual((tasks["reviewable"], tasks["blocked"], tasks["amount"]), (0, 2, 0))
+        self.assertGreater(tasks["held"], 0)
+        self.assertEqual(self.req("adviceSummary")["Codex"]["待人工核对的旧任务数"], 0)
+
+    def test_partially_protected_task_reports_only_selectable_size(self):
+        put(self.task, "work/sub/.git/config")
+        age_tree(self.task, 40)
+        eligible = self.scan()["eligible"]
+        tasks = self.tasks()
+        self.assertEqual((tasks["reviewable"], tasks["blocked"]), (1, 1))
+        self.assertGreater(tasks["held"], 0)
+        review = self.detail()
+        self.assertEqual(len(review["rows"]), 1)
+        self.assertEqual(review["rows"][0]["name"], "tmp")
+        self.assertEqual(eligible["tasks"], review["rows"][0]["amount"])
+        self.assertEqual(eligible["tasks"], tasks["amount"])
+        self.assertEqual(eligible["tasks"], tasks["rows"][0]["amount"])
 
     def test_bundle_inventory_filters_untrusted_metadata_and_self(self):
         app_bundle(self.home, "AgentDisk", "org.fake.renamed")

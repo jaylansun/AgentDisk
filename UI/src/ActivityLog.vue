@@ -6,7 +6,7 @@ import Pager from './Pager.vue'
 
 const { data, offset, busy, load } = usePage<Activity>('history', () => ({}))
 const states = { moved: '已移入', skipped: '跳过', failed: '失败', pending: '待核对' }
-const titles = { files: '缓存与日志', task: '旧任务清理', uninstall: '应用卸载' }
+const titles = { cleanup: '清理计划', files: '缓存与日志', task: '旧任务清理', uninstall: '应用卸载' }
 const moved = (items: Receipt[]) => items.reduce((n, x) => n + (x.status === 'moved' ? x.amount : 0), 0)
 </script>
 

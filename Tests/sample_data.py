@@ -30,7 +30,7 @@ def populate(home):
     put(home, ROTATION, days=35)
     put(home, CACHE, days=60)
     put(home, DEBUG, days=50)
-    put(home, ".codex/config.toml")
+    put(home, ".codex/config.toml", b'model = "gpt-5.4"\n')
 
 
 def age_tree(folder, days):
@@ -66,3 +66,17 @@ def app_data(home):
     put(library, Path("Application Support") / APP_ID / "library.db")
     put(library, "Application Support/Paper Garden/personal.txt")
     put(library, Path("Containers") / APP_ID / "Data/notes.txt")
+
+
+def install_peers(home, commands=("codex", "claude", "codex-acp")):
+    """Only install disposable test peers in the fixture home."""
+    import sys
+    (home / ".test-agent-home").touch()
+    folder = home / ".local/bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    for command in commands:
+        path = folder / command
+        peer = "fake_acp.py" if command.endswith("-acp") else "fake_cli.py"
+        path.write_text(f"#!{sys.executable}\n" + Path(__file__).with_name(peer).read_text())
+        path.chmod(0o700)
+    return home / ".test-agent-calls"

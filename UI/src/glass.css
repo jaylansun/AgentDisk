@@ -81,7 +81,9 @@
   justify-content: center;
   gap: 7px;
   min-width: 0;
-  transition: background-color .15s, color .15s, box-shadow .18s, transform .18s;
+  /* An inactive WKWebView can freeze an inherited text-color transition
+     halfway through a theme change. Switch foreground colors immediately. */
+  transition: background-color .15s, box-shadow .18s, transform .18s;
 }
 .ad-stage :is(button, input, select, summary):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }
 .ad-stage button:disabled { cursor: default; opacity: .46 }
@@ -722,11 +724,34 @@
 .ad-stage .session-controls .link-button { flex: none; margin-left: auto }
 .ad-stage .disk-head, .ad-stage .review-heading { flex-wrap: wrap }
 .ad-stage .review-view { overflow-wrap: anywhere }
-.ad-stage .cleanup-tabs { margin-bottom: 20px }
-.ad-stage .cleanup-tabs button { flex: 1; padding: 7px 3px; min-height: 32px; white-space: nowrap; color: var(--sub) }
-.ad-stage .cleanup-tabs button[aria-pressed=true] { color: var(--ink); font-weight: 560 }
-.ad-stage .cleanup-tabs button[aria-pressed=true] svg { color: var(--accent) }
-.ad-stage .cleanup-tabs small { font-size: 11.5px; color: var(--accent) }
+/* A single checklist shares one action bar across files and task folders. */
+.ad-stage .cleanup-plan { padding-block: 4px 0 }
+.ad-stage .analysis-line {
+  display: flex; gap: 11px; align-items: center; margin-bottom: 19px; padding: 13px 14px;
+  border: 1px solid var(--line); background: var(--hover); border-radius: 15px;
+}
+.ad-stage .analysis-line.done { background: light-dark(#f0f7ff,#202f40); border-color: light-dark(#d7e8fe,#2a4666) }
+.ad-stage .analysis-line > svg { color: var(--accent) }
+.ad-stage .analysis-line > div { flex: 1; min-width: 0 }
+.ad-stage .analysis-line strong { display: block; font-size: 14px; margin-bottom: 3px }
+.ad-stage .analysis-line span.selectable { font-size: 13px; line-height: 1.5; color: var(--sub) }
+.ad-stage .analysis-line .mark { width: 31px; height: 31px }
+.ad-stage .review-heading h2 { display: flex; gap: 4px; flex-wrap: wrap; align-items: center }
+.ad-stage .review-heading .recommended {
+  border-radius: 6px; background: var(--selected); color: var(--accent); padding: 2px 6px;
+  font-weight: 540; font-size: 11px; margin-left: 4px; white-space: nowrap;
+}
+.ad-stage .cleanup-plan .plan-item { min-height: 58px; padding: 9px 0 }
+.ad-stage .cleanup-plan .file-group { min-height: 54px }
+.ad-stage .file-choices > .plan-item small.selectable { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ad-stage .file-choices > .plan-item:not(.file-group) { padding-block: 7px }
+.ad-stage .cleanup-plan .file-children { padding-left: 22px }
+.ad-stage .empty-files { display: flex; gap: 4px; flex-wrap: wrap; align-items: center }
+.ad-stage .cleanup-plan .old-tasks { margin-top: 22px }
+.ad-stage .cleanup-plan .review-buttons { z-index: 1; border-top: 1px solid var(--line); margin-top: -1px }
+.ad-stage .cleanup-plan .review-buttons b { color: var(--ink); font-weight: 550 }
+.desktop .workspace:has(.cleanup-plan) { scroll-padding-bottom: 130px }
+.ad-stage .file-group [aria-expanded=true] .disclosure { transform: rotate(90deg) }
 .ad-stage .review-heading { margin-bottom: 5px }
 .ad-stage .review-heading select {
   padding: 5px 8px; border-radius: 8px; background: var(--hover); font-size: 13px;
@@ -760,30 +785,13 @@
 .ad-stage .apps-view .app-filter { margin-bottom: 12px }
 .ad-stage .apps-view > h2 span { display: inline-block; color: var(--sub); font-size: 13px; font-weight: 470; margin-left: 9px }
 .ad-stage .app-row .version { max-width: 32%; text-align: right; overflow-wrap: anywhere }
-.ad-stage .provider-list, .ad-stage .agent-stats {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0;
+.ad-stage .sheet.settings-sheet { overflow-y: auto; overscroll-behavior: contain }
+.ad-stage .agent-settings select {
+  max-width: 57%; padding: 5px 7px; background: var(--hover); border-radius: 8px; font-size: 13px;
 }
-.ad-stage .provider {
-  padding: 12px; gap: 10px; border-radius: 14px; border: 1px solid var(--line); text-align: left; font-weight: 550;
-}
-.ad-stage .provider > span { flex: 1 }
-.ad-stage .provider small { display: block; color: var(--sub); margin-top: 2px }
-.ad-stage .provider:hover { background: var(--hover) }
-.ad-stage .provider[aria-pressed=true] { background: var(--selected); border-color: var(--blue) }
-.ad-stage .provider > svg:last-child { color: var(--accent) }
-.ad-stage .agent-setup, .ad-stage .adapter-path { border-bottom: 1px solid var(--line); margin-bottom: 16px; padding: 3px 0 14px }
-.ad-stage .agent-setup details { margin: 6px 0 0; padding: 0 }
-.ad-stage .advice-numbers { padding-block: 4px }
-.ad-stage .advice summary { color: var(--sub); font-size: 13px; padding-block: 4px }
-.ad-stage .advice code { display: block; font-size: 12px; margin-top: 4px; color: var(--sub) }
-.ad-stage .adapter-path code { flex: 1; min-width: 150px }
-.ad-stage .agent-stats > div { padding: 12px 14px; border-radius: 12px; background: var(--hover); font-size: 13px }
-.ad-stage .stat-pair { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--sub); margin-top: 5px }
-.ad-stage .stat-pair b { color: var(--ink); font-weight: 520 }
-.ad-stage .advice .quiet-note { align-items: flex-start; margin: 10px 0 12px }
-.ad-stage .advice .quiet-note svg { margin-top: 1px }
-.ad-stage .agent-answer { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line) }
-.ad-stage .agent-answer p { margin: 9px 0; white-space: pre-wrap; line-height: 1.65 }
+.ad-stage .agent-settings details { margin-top: 7px; font-size: 13px }
+.ad-stage .agent-settings summary { color: var(--sub); padding: 3px 0; cursor: pointer }
+.ad-stage .agent-settings details .secondary { margin: 6px 0 9px }
 @media (max-height: 632px) {
   #agentdisk-app .desktop .ring { width: min(100%, 174px) }
   #agentdisk-app .desktop .volume { padding-block: 0 8px }
@@ -793,14 +801,13 @@
   #agentdisk-app .desktop .source-row { min-height: 49px; padding-block: 5px }
 }
 @container agentdisk (max-width: 695px) {
-  .ad-stage .cleanup-tabs small { display: none }
   .ad-stage .cleanup-entry { margin-top: 10px }
-  .ad-stage .provider { padding: 10px; gap: 7px }
 }
 @container agentdisk (max-width: 455px) {
-  .ad-stage .cleanup-tabs button { font-size: 12px }
-  .ad-stage .cleanup-tabs svg, .ad-stage .task-row .disclosure + svg, .ad-stage .plan-item label > svg { display: none }
+  .ad-stage .cleanup-plan .review-buttons { gap: 6px }
+  .ad-stage .cleanup-plan .review-buttons span { font-size: 12px }
+  .ad-stage .cleanup-plan .file-children { padding-left: 8px }
+  .ad-stage .task-row .disclosure + svg, .ad-stage .plan-item label > svg { display: none }
   .ad-stage .expanded-task { margin-left: 4px; padding-left: 8px }
-  .ad-stage .provider-list, .ad-stage .agent-stats { grid-template-columns: minmax(0, 1fr); gap: 7px }
   .ad-stage .plan-item { gap: 6px }
 }

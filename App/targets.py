@@ -12,10 +12,10 @@ from typing import Callable
 
 if __package__:
     from .cleanup import busy_files, mac_trash
-    from .storage import DIRECTORY, Unavailable, offline, open_directory, version
+    from .storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, version
 else:
     from cleanup import busy_files, mac_trash
-    from storage import DIRECTORY, Unavailable, offline, open_directory, version
+    from storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, version
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ def inspect_tree(path, *, work=False, limit=300_000, timeout=25):
             raise Unavailable("包含云端占位或其他卷，已保护")
         if depth == 0 and not (stat.S_ISREG(item.st_mode) or stat.S_ISDIR(item.st_mode)):
             raise Unavailable("链接或特殊文件不参与清理")
-        if work and (item.st_uid != os.getuid() or name.casefold() in (".git", "output", "outputs")):
+        if work and protected_work(name, item):
             raise Unavailable("包含仓库、交付目录或其他用户的数据，已保护")
         if depth == 1 and len(examples) < 6 and name.isprintable():
             examples.append(name)

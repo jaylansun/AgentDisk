@@ -96,10 +96,6 @@ class Journal:
         return dict(**summary, snapshot=catalog.snapshot, roots=catalog.root_info, samples=samples,
                     attributed=attributed)
 
-    def begin(self, catalog, selected, before):
-        return self.begin_paths(((c.node, catalog.roots[c.root].path.joinpath(*c.parts), c.amount)
-                                 for c in selected), before)
-
     def begin_paths(self, entries, before, kind="files"):
         # Commit all intentions before calling the OS. On a crash nothing is
         # automatically re-run and every unfinished item stays 'pending'.
@@ -131,7 +127,7 @@ class Journal:
                 rows.append(dict(type="scan", **json.loads(row["summary"])))
             else:
                 results = self.db.execute(
-                    "SELECT original,destination,amount,status,reason FROM receipts WHERE op=?", (row["op"],))
+                    "SELECT original,destination,amount,status,reason FROM receipts WHERE op=? ORDER BY rowid", (row["op"],))
                 rows.append(dict(type="move", kind=row["kind"], when=row["ts"], before=row["free0"], after=row["free1"],
                                  items=[dict(item) for item in results]))
         return dict(rows=rows, more=len(page) > 30)

@@ -75,7 +75,9 @@ def main(mode):
     update("PRIVATE", session="unrelated")
     update("PRIVATE", kind="agent_thought_chunk")
     update("PRIVATE", content="image")
-    if mode != "empty":
+    if "focus" in data["text"]:
+        update(json.dumps(dict(focus="files", reason="可先检查能重建的缓存。")))
+    elif mode != "empty":
         update("先核对缓存，")
         update("再检查旧任务。<b>仅建议</b>")
     send(id=turn["id"], result={"stopReason": "cancelled" if mode == "interrupted" else "end_turn"})
