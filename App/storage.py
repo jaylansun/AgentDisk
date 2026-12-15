@@ -1,0 +1,152 @@
+"""Local metadata policy. The scanner never opens the contents of a file."""
+
+import hashlib
+import os
+import re
+import shutil
+import stat
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+
+DATA_VOLUME = Path("/System/Volumes/Data")
+DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+UUID = r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(" + UUID + r")\.jsonl(?:\.zst)?")
+CLAUDE = re.compile(r"(" + UUID + r")\.jsonl(?:\.zst)?")
+SUBAGENT = re.compile(r"agent-[0-9a-fA-F]+\.jsonl(?:\.zst)?")
+DESKTOP_LOG = re.compile(r"codex-desktop-" + UUID + r"-\d+-t\d+-i\d+-\d{6}-\d+\.log")
+ROTATED = re.compile(r"codex-tui\.log\.(?:\d{1,3}|\d{4}-\d\d-\d\d)(?:\.gz)?")
+CACHE = re.compile(r"[0-9a-f]{16}_[01s]")
+DEBUG = re.compile(UUID + r"\.txt")
+MONTH = 30 * 86400
+LABELS = {"codex": "Codex", "claude": "Claude Code", "shared": "共享与未归属"}
+POLICY = "blocks-v1"
+ROOTS = (
+    ("codex", ".codex", "Codex 数据"),
+    ("work", "Documents/Codex", "Codex 工作目录"),
+    ("runtime", ".cache/codex-runtimes", "Codex 运行时"),
+    ("desktop", "Library/Application Support/Codex", "Codex 应用数据"),
+    ("cache", "Library/Caches/com.openai.codex", "Codex 系统缓存"),
+    ("logs", "Library/Logs/com.openai.codex", "Codex 运行日志"),
+    ("claude", ".claude", "Claude Code 数据"),
+)
+
+
+class Unavailable(Exception):
+    """User-facing errors contain a reason, never an OS exception or traceback."""
+
+
+class Cancelled(Exception):
+    pass
+
+
+def digest(*values):
+    return hashlib.sha256(repr(values).encode()).hexdigest()
+
+
+def volume():
+    try:
+        usage = shutil.disk_usage(DATA_VOLUME)
+        return dict(total=usage.total, free=usage.free)
+    except OSError:
+        return None
+
+
+def identity(info):
+    return f"{info.st_dev:x}.{info.st_ino:x}"
+
+
+def version(info):
+    return (identity(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_nlink)
+
+
+def offline(info):
+    return bool(getattr(info, "st_flags", 0) & DATALESS)
+
+
+@contextmanager
+def open_directory(path):
+    """Resolve each component relative to its checked parent, without symlinks."""
+    if not path.is_absolute() or ".." in path.parts:
+        raise Unavailable("目录位置无效")
+    fd = os.open("/", DIRECTORY)
+    try:
+        for part in path.parts[1:]:
+            info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            if not stat.S_ISDIR(info.st_mode) or offline(info):
+                raise Unavailable("已跳过链接、云端占位或非目录")
+            child = os.open(part, DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            if not os.path.samestat(os.fstat(fd), info):
+                raise Unavailable("目录在扫描期间发生变化")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@dataclass(frozen=True, slots=True)
+class Root:
+    key: str
+    path: Path
+    label: str
+    source: str
+    custom: bool = False
+
+
+def roots(home, extra=None, codex_home=None):
+    result = [Root(key, home / relative, label, "claude" if key == "claude" else "codex")
+              for key, relative, label in ROOTS]
+    # Explicit override, never interpret an arbitrary path as a cleanup root.
+    if (codex_home and codex_home.is_absolute() and codex_home != home / ".codex"
+            and not home.is_relative_to(codex_home) and ".." not in codex_home.parts):
+        result.append(Root("external", codex_home, "Codex 自定义数据", "codex"))
+    if extra is not None:
+        result.append(Root("extra", extra, extra.name or "所选卷", "shared", True))
+    return result
+
+
+def session_info(root, parts):
+    """Return a verified grouping key, project label and member type, or None."""
+    if root in ("codex", "external") and parts[0] in ("sessions", "archived_sessions"):
+        if len(parts) == 5 and not valid_date(parts[1:4]):
+            return
+        if len(parts) not in (2, 5):
+            return
+        if match := ROLLOUT.fullmatch(parts[-1]):
+            return match[1].lower(), "", "归档记录" if parts[0] == "archived_sessions" else "会话记录"
+    if root == "claude" and parts[0] == "projects":
+        if len(parts) == 3 and (match := CLAUDE.fullmatch(parts[2])):
+            return match[1].lower(), parts[1], "会话记录"
+        if (len(parts) == 5 and parts[3] == "subagents" and re.fullmatch(UUID, parts[2])
+                and SUBAGENT.fullmatch(parts[-1])):
+            return parts[2].lower(), parts[1], "子会话记录"
+
+
+def valid_date(parts):
+    try:
+        return len(parts) == 3 and date.fromisoformat("-".join(parts)).isoformat() == "-".join(parts)
+    except ValueError:
+        return False
+
+
+def allowed_kind(root, parts, info, now):
+    """Exact locations and names only. No recursive or generic extension rules."""
+    if root not in ("codex", "logs", "claude", "desktop") or len(parts) not in (2, 3, 4):
+        return
+    if (info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1 or offline(info) or info.st_mtime > now - MONTH):
+        return
+    if root == "codex" and len(parts) == 2 and parts[0] == "log" and ROTATED.fullmatch(parts[1]):
+        return "Codex 轮转日志"
+    if root == "logs" and len(parts) == 4 and valid_date(parts[:3]) and DESKTOP_LOG.fullmatch(parts[3]):
+        return "Codex 历史运行日志"
+    if root == "claude" and len(parts) == 2 and parts[0] == "debug" and DEBUG.fullmatch(parts[1]):
+        return "Claude Code 调试日志"
+    if (root == "desktop" and parts[:-1] in (("Cache", "Cache_Data"), ("Code Cache", "js"),
+                                               ("Code Cache", "wasm")) and CACHE.fullmatch(parts[-1])):
+        return "Codex 可重建缓存"

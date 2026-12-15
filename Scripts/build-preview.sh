@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the macOS UI preview locally without bundling Chrome or a scan service.
+# Build the local app with the in-process scanner and system WebView.
 set -eu
 cd "$(dirname "$0")/.."
 npm --prefix UI run build

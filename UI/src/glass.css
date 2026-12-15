@@ -468,9 +468,12 @@
 .desktop .ad-window { max-width: none; height: 100%; border-radius: 0; box-shadow: none }
 .ad-stage.desktop .layout { display: block; height: 100%; min-height: 0 }
 .desktop .workspace { height: 100%; overflow-y: auto }
-.ad-stage.desktop .workspace .toolbar { min-height: 72px; padding: 15px 165px 15px 0 }
+.ad-stage.desktop .workspace .toolbar {
+  min-height: 72px; padding: 15px 165px 15px 0; position: sticky; top: 0; z-index: 2; background: var(--bg)
+}
 .desktop .content { flex: 1 0 auto }
-.desktop .status { flex-shrink: 0 }
+.desktop .status { flex-shrink: 0; position: sticky; bottom: 0; z-index: 1; background: var(--bg) }
+.desktop .workspace { scroll-padding-block: 76px 60px }
 .ad-stage .compact { --rail-width: 82px }
 .ad-stage .compact .side { padding-inline: 9px }
 .ad-stage .compact .rail-top { height: auto; flex-direction: column; padding: 15px 0 10px }
@@ -638,4 +641,66 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .ad-stage { --sub: var(--ink); --line: var(--hint) }
   .ad-stage .shade { -webkit-backdrop-filter: none; backdrop-filter: none }
+}
+
+/* Real file names, progress and paged results. */
+.ad-stage .notice, .ad-stage .pager, .ad-stage .entry, .ad-stage .crumbs, .ad-stage .tab-group,
+.ad-stage .finder, .ad-stage .alias { display: flex; align-items: center; gap: 8px }
+.ad-stage .notice {
+  background: var(--hover); border-radius: 10px; margin: 4px 0 12px; padding: 8px 11px;
+  justify-content: space-between; font-size: 13px; overflow-wrap: anywhere;
+}
+.ad-stage .notice button, .ad-stage .entry .finder { flex: none }
+.ad-stage .pager { justify-content: center; color: var(--sub); font-size: 12px; min-height: 36px }
+.ad-stage .pager button { padding: 6px }
+.ad-stage .baseline { font-size: 12px; margin-top: 5px }
+.ad-stage .startup { padding: 46px 0; border-top: 1px solid var(--line) }
+.ad-stage .truncate { min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+.ad-stage .selectable, .ad-stage .alias input { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere }
+.ad-stage .scan-tally { margin: 10px 0 }
+.ad-stage .skip-list { padding: 0 0 12px; font-size: 12px }
+.ad-stage .skip-list span { display: inline-block; margin: 6px 15px 0 0 }
+.ad-stage .disk-tabs { margin: 14px 0 6px; flex-wrap: wrap }
+.ad-stage .tab-group { padding: 3px; border-radius: 12px; background: var(--hover); gap: 3px }
+.ad-stage .tab-group button { padding: 4px 12px; border-radius: 10px; font-size: 13px }
+.ad-stage .tab-group [aria-pressed=true] { color: var(--ink); background: var(--control); box-shadow: var(--control-shadow) }
+.ad-stage .disk-tabs select { margin-right: auto; min-width: 0; max-width: 120px }
+.ad-stage .crumbs { flex-wrap: wrap; gap: 5px; color: var(--sub); overflow-wrap: anywhere }
+.ad-stage .entry-list { overflow: auto; max-height: max(232px, 100svh - 344px) }
+.ad-stage .entry { border-bottom: .7px solid var(--line); gap: 4px }
+.ad-stage .entry .file-row { border: 0; min-width: 0; padding-inline: 6px; font-weight: 500 }
+.ad-stage .entry .file-row:disabled { opacity: .75 }
+.ad-stage .entry .file-row .mark { width: 27px; height: 27px }
+.ad-stage .entry .file-row small, .ad-stage .member-list small { font-size: 11.5px }
+.ad-stage .entry svg, .ad-stage .member-list svg { color: var(--accent) }
+.ad-stage .finder { color: var(--accent); padding: 8px; border-radius: 10px }
+.ad-stage .finder:hover { background: var(--hover) }
+.ad-stage .session-list { overflow-y: auto; max-height: max(250px, 100svh - 232px) }
+.ad-stage .session-controls { flex-wrap: wrap; align-items: center }
+.ad-stage .session-controls span { margin-left: auto; font-size: 12px }
+.ad-stage .session-allocation {
+  display: flex; align-items: center; gap: 5px 16px; flex-wrap: wrap; margin: -8px 0 12px;
+  font-size: 13px; color: var(--sub);
+}
+.ad-stage .session-browser, .ad-stage .session-list, .ad-stage .inspector { min-width: 0 }
+.ad-stage .session-list .pick small { flex-wrap: wrap }
+.ad-stage .inspector h2 { overflow-wrap: anywhere; min-width: 0 }
+.ad-stage .member-list { max-height: max(180px, 100svh - 455px); overflow: auto; font-size: 13px }
+.ad-stage .alias input { flex: 1; min-width: 0; background: var(--hover); border-radius: 8px; padding: 6px 8px }
+.ad-stage .log .outcomes { display: flex; gap: 6px 14px; flex-wrap: wrap }
+.ad-stage .log .receipt { margin-top: 10px }
+.ad-stage .log details { padding: 6px 0 }
+.ad-stage .status { flex-wrap: wrap; gap: 4px; padding-block: 6px }
+.ad-stage .status .link-button { font-size: inherit }
+.ad-stage .status > span { flex-wrap: wrap }
+@container session (max-width: 503px) {
+  .ad-stage .detail-active .session-browser { display: none }
+  .ad-stage .session-view:not(.detail-active) .session-controls { gap: 5px }
+}
+@container agentdisk (max-width: 455px) {
+  .ad-stage .log .file-row { flex-wrap: wrap }
+  .ad-stage .log .file-row time { width: 100%; margin-left: 29px }
+  .ad-stage .session-controls span { display: none }
+  .ad-stage .session-controls select { font-size: 12px; padding-inline: 3px }
+  .ad-stage .entry .file-row { padding-inline: 1px }
 }

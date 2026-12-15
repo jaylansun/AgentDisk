@@ -1,5 +1,6 @@
-"""Offline AgentDisk preview with a live, native system menu."""
+"""AgentDisk desktop application with a local WebKit document."""
 
+import secrets
 import sys
 from pathlib import Path
 
@@ -9,9 +10,11 @@ from objc import super
 from webview.platforms.cocoa import BrowserView
 
 if __package__:
+    from .bridge import DataBridge
     from .chrome import WindowChrome
     from .statusbar import AgentDiskStatusBar
 else:
+    from bridge import DataBridge
     from chrome import WindowChrome
     from statusbar import AgentDiskStatusBar
 
@@ -50,22 +53,30 @@ def configure_window(window):
     native.setDelegate_(window.delegate)
     window.chrome = WindowChrome.alloc().init()
     window.chrome.install(window)
+    window.data_bridge = DataBridge.alloc().init()
+    window.data_bridge.install(window)
 
 
-def create_preview(*, focus=True, preferences=None):
+def create_preview(*, focus=True, preferences=None, data_home=None):
     if not DOCUMENT.is_file():
         raise SystemExit("请先在项目目录运行 npm --prefix UI run build")
     page = DOCUMENT.read_text(encoding="utf-8")
     host = '<div id="agentdisk-app"'
     if page.count(host) != 1:
         raise ValueError("无法识别 AgentDisk 页面入口")
-    page = page.replace(host, host + " data-desktop", 1)
+    secret = secrets.token_hex(24)
+    page = page.replace(host, host + f' data-desktop data-channel="{secret}"', 1)
+    page = page.replace("<head>", """<head><meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline';
+                 base-uri 'none'; form-action 'none'; frame-src 'none'">""", 1)
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
     window = webview.create_window(
-        "AgentDisk · 界面预览", html=page, width=1060, height=720,
+        "AgentDisk", html=page, width=1060, height=720,
         min_size=(760, 580), frameless=True,
         easy_drag=False, focus=focus,
     )
+    window.channel_secret = secret
+    window.data_home = data_home
     window.preferences = preferences or AppKit.NSUserDefaults.alloc().initWithSuiteName_(
         "app.agentdisk.preview.menubar")
     window.events.before_show += configure_window
@@ -77,6 +88,8 @@ if __name__ == "__main__":
     try:
         webview.start(gui="cocoa")
     finally:
+        if hasattr(preview, "data_bridge"):
+            preview.data_bridge.closing_(None)
         # The WebKit responder can also stop the app run loop directly.
         if hasattr(preview, "status"):
             preview.status.ending_(None)

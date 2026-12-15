@@ -1,4 +1,4 @@
-"""Local preview bundle. PyInstaller provides SPECPATH and the build targets."""
+"""AgentDisk desktop bundle. PyInstaller provides SPECPATH and the build targets."""
 
 from pathlib import Path
 
@@ -19,5 +19,8 @@ app = BUNDLE(
     files, name="AgentDisk.app", icon=icon, bundle_identifier="app.agentdisk.preview",
     # The Python runtime may target an older SDK. Opt into the host design
     # on macOS 26 without modifying Mach-O headers or the user's preferences.
-    info_plist={"UIDesignRequiresCompatibility": False},
+    info_plist={
+        "UIDesignRequiresCompatibility": False,
+        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和你选择的文件夹大小，不读取聊天正文。",
+    },
 )

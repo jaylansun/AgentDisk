@@ -1,0 +1,124 @@
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import type { Eligible, Report, Summary, Volume } from './model'
+
+type Sender = { postMessage: (body: string) => void }
+type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
+type Progress = { files: number, label: string, bytes: number }
+type Reply = { request: number, progress?: Progress, result?: unknown, error?: string, cancelled?: boolean }
+type Scan = { volume: Volume, report: Report, eligible: Eligible }
+type Params = Record<string, unknown>
+const channel = (window as Host).webkit?.messageHandlers?.agentDiskData
+const secret = document.getElementById('agentdisk-app')?.dataset.channel
+export const connected = !!channel && !!secret
+const waiting = new Map<number, (data: Reply) => void>()
+let serial = 0
+export const progress = ref<Progress>()
+export const volume = ref<Volume>(null)
+export const last = shallowRef<Summary>()
+export const report = shallowRef<Report>()
+export const eligible = ref<Eligible>({ count: 0, amount: 0 })
+export const moving = ref(false)
+export const scanning = computed(() => !!progress.value)
+export const notice = ref('')
+export const snapshot = computed(() => report.value?.snapshot)
+
+window.addEventListener('agentdisk:data', event => {
+  const data = (event as CustomEvent<Reply>).detail
+  if (data.progress) {
+    if (scanning.value) progress.value = data.progress
+    return
+  }
+  waiting.get(data.request)?.(data)
+  waiting.delete(data.request)
+})
+
+export function call<T>(op: string, args: Params = {}): Promise<T | undefined> {
+  if (!connected) return Promise.resolve(undefined)
+  const request = ++serial
+  return new Promise(resolve => {
+    waiting.set(request, reply => {
+      if (reply.error && (!args.snapshot || args.snapshot === snapshot.value)) notice.value = reply.error
+      resolve(reply.result as T | undefined)
+    })
+    channel!.postMessage(JSON.stringify({ request, secret, op, args }))
+  })
+}
+
+export async function scan(op: 'scan' | 'choose' | 'forget' = 'scan') {
+  if (!connected || moving.value) return
+  if (scanning.value) {
+    if (op === 'scan') await call('cancel')
+    return
+  }
+  progress.value = { files: 0, bytes: 0, label: '正在准备' }
+  notice.value = ''
+  const data = await call<Scan>(op)
+  if (data) {
+    report.value = last.value = data.report
+    eligible.value = data.eligible
+    volume.value = data.volume
+  } else if (!notice.value && op !== 'choose') {
+    notice.value = report.value ? '已取消扫描，仍显示上次完成的结果' : '已取消扫描'
+  }
+  progress.value = undefined
+}
+
+export async function start() {
+  const data = await call<{ volume: Volume, last: Summary | null }>('boot')
+  if (data) {
+    last.value = data.last ?? undefined
+    volume.value = data.volume
+    if (!scanning.value) await scan()
+  }
+}
+
+export async function refreshVolume() {
+  if (scanning.value || moving.value || document.hidden) return
+  const reading = await call<Volume>('volume')
+  if (reading !== undefined) volume.value = reading
+}
+
+export function reveal(id: string) {
+  if (id) void call('reveal', { id, snapshot: snapshot.value })
+}
+
+type Folder = { id: string, name: string, files: number, amount: number, logical: number }
+export type Results<T> = {
+  rows: T[], more: boolean, count?: number, offset?: number, crumbs?: Folder[],
+}
+
+// Drop stale replies after a sort, a new scan, or an unmount. Only the visible
+// page is retained even if the index contains hundreds of thousands of files.
+export function usePage<T>(op: string, filters: () => Params | undefined) {
+  const data = shallowRef<Results<T>>({ rows: [], more: false })
+  const offset = ref(0)
+  const busy = ref(false)
+  const params = computed(filters)
+  let current = 0
+  async function load(start?: number) {
+    const ticket = ++current
+    const filter = params.value
+    const id = snapshot.value
+    const history = op === 'history'
+    if (!filter || (!id && !history)) {
+      busy.value = false
+      data.value = { rows: [], more: false }
+      return
+    }
+    busy.value = true
+    const args: Params = { ...filter, ...(history ? {} : { snapshot: id }), offset: start ?? 0 }
+    if (start != null) delete args.anchor
+    const value = await call<Results<T>>(op, args)
+    if (ticket !== current) return
+    busy.value = false
+    if (!value) {
+      data.value = { rows: [], more: false }
+      return
+    }
+    offset.value = value.offset ?? start ?? 0
+    data.value = value
+  }
+  watch([params, snapshot], () => { void load() }, { immediate: true })
+  onScopeDispose(() => current++)
+  return { data, offset, busy, load }
+}

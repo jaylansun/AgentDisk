@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
   BrushCleaning, ChartPie, ChevronRight, CircleCheck, History, LayoutGrid,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
-import { sessions, size, sourceKeys, sources, total, type Category, type Page, type Scope, type Session } from './model'
+import { size, sourceKeys, sources, when, total, type Page, type Scope, type Session } from './model'
+import { connected, eligible, moving, notice, progress, refreshVolume, report, scan,
+         scanning, start, usePage } from './library'
+import ActivityLog from './ActivityLog.vue'
+import Pager from './Pager.vue'
 import Disk from './Disk.vue'
 import Mark from './Mark.vue'
 import Overview from './Overview.vue'
@@ -36,17 +40,15 @@ const page = ref<Page>('overview')
 const tabIndex = computed(() => pages.findIndex(p => p.key === page.value))
 const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
-const selected = ref('')
-const category = ref<Category>('agents')
-const saved = ref(['w1'])
-const candidates = computed(() => sessions.filter(s => s.candidate && !saved.value.includes(s.id)))
-const sessionsView = ref<InstanceType<typeof Sessions>>()
+const focus = ref<Session>()
+const diskSource = ref('all')
 const panel = ref<HTMLElement>()
 const modal = ref<'search' | 'settings'>()
 const sheet = ref<HTMLElement>()
 const query = ref('')
-const results = computed(() => sessions.filter(s =>
-  (s.name + ' ' + sources[s.source].label).toLowerCase().includes(query.value.trim().toLowerCase())))
+const { data: results, offset, load, busy } = usePage<Session>('sessions', () =>
+  modal.value === 'search' ? { scope: 'search', order: 'recent', query: query.value, minimum: 0 } : undefined)
+watch(report, () => { focus.value = undefined })
 let previousFocus: HTMLElement | null = null
 
 function openModal(mode: 'settings' | 'search', trigger?: MouseEvent) {
@@ -77,57 +79,21 @@ function go(target: Page, source: Scope = 'all') {
   page.value = target
   if (target === 'sessions') {
     scope.value = source
-    selected.value = ''
+    focus.value = undefined
   }
+  if (target === 'disk') diskSource.value = source
   panel.value?.closest('.workspace')?.scrollTo(0, 0)
   panel.value?.scrollTo(0, 0)
 }
-function inspectDisk(key: Category) {
-  category.value = key
-  go('disk')
-}
-async function showResult(s?: Session) {
-  if (!s) return
+function showResult(s?: Session) {
+  if (!s || busy.value) return
   closeModal()
-  go('sessions', s.source === 'shared' ? 'shared' : 'all')
-  await nextTick()
-  selected.value = s.id
-  sessionsView.value?.fromSearch()
-}
-function toggleSaved(id: string) {
-  saved.value = saved.value.includes(id) ? saved.value.filter(x => x !== id) : [...saved.value, id]
-}
-
-const lastScan = ref('今天 09:48')
-const log = ref([
-  { title: '快速扫描完成', when: lastScan.value, summary: '两个来源 · 跳过 0 项' },
-  { title: '已建立扫描基线', when: '12 月 8 日 09:48', summary: 'Codex 和 Claude Code' },
-])
-const now = () => '今天 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
-const progress = ref(0)
-let timer: number | undefined
-function scan() {
-  if (progress.value) {
-    window.clearInterval(timer)
-    progress.value = 0
-    return
-  }
-  progress.value = 10
-  timer = window.setInterval(() => {
-    if (progress.value < 100) { progress.value += 10; return }
-    window.clearInterval(timer)
-    progress.value = 0
-    lastScan.value = now()
-    log.value.unshift({ title: '快速扫描演练完成', when: lastScan.value, summary: '两个来源 · 使用示例数据' })
-  }, 250)
-}
-function reviewed(summary: string) {
-  log.value.unshift({ title: '清理计划演练完成', when: now(), summary: summary + ' · 未移动文件' })
-  go('history')
+  go('sessions', s.source)
+  focus.value = s
 }
 if (props.desktop) {
   const stop = listenToMac(command => {
-    if (modal.value) return
+    if (modal.value || moving.value) return
     if (command === 'settings' || command === 'search') return openModal(command)
     if (command === 'scan') return scan()
     if (command === 'codex' || command === 'claude') return go('sessions', command)
@@ -135,15 +101,24 @@ if (props.desktop) {
     if (target) go(target.key)
   }, value => { material.value = value }, options => { menu.value = options })
   onBeforeUnmount(stop)
-  const scanning = computed(() => progress.value > 0)
   watchEffect(() => reportState({
-    page: page.value, scope: scope.value, count: candidates.value.length,
-    scanning: scanning.value, modal: !!modal.value, theme: theme.value, opaque: opaque.value,
+    page: page.value, scope: scope.value, count: Math.min(9999, eligible.value.count),
+    scanning: scanning.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
-onMounted(() => window.addEventListener('keydown', handleKeys))
+let timer: number | undefined
+onMounted(() => {
+  window.addEventListener('keydown', handleKeys)
+  if (!connected) return
+  void start()
+  window.addEventListener('focus', refreshVolume)
+  timer = window.setInterval(() => {
+    if (page.value === 'overview' || page.value === 'disk') void refreshVolume()
+  }, 15000)
+})
 onBeforeUnmount(() => {
   window.clearInterval(timer)
+  window.removeEventListener('focus', refreshVolume)
   window.removeEventListener('keydown', handleKeys)
 })
 </script>
@@ -163,7 +138,7 @@ onBeforeUnmount(() => {
             <button v-for="p in pages" :key="p.key" class="rail-link" :aria-label="p.label" :title="p.label"
               :aria-current="page === p.key ? 'page' : undefined" @click="go(p.key)">
               <component :is="p.icon" :size="18"/><span>{{ p.label }}</span>
-              <small v-if="p.key === 'plan' && candidates.length">{{ candidates.length }}</small>
+              <small v-if="p.key === 'plan' && eligible.count">{{ eligible.count }}</small>
             </button>
           </nav>
           <div class="sources-nav">
@@ -185,34 +160,39 @@ onBeforeUnmount(() => {
               <button class="round" aria-label="搜索会话" title="搜索会话 ⌘F" @click="openModal('search', $event)">
                 <Search :size="18"/>
               </button>
-              <button class="pill primary scan" :class="{ scanning: progress }" :aria-label="progress ? '取消扫描' : '快速扫描'"
-                :title="progress ? '取消扫描演练' : '使用示例数据演练快速扫描'" @click="scan">
+              <button class="pill primary scan" :class="{ scanning }" :aria-label="progress ? '取消扫描' : '快速扫描'"
+                :disabled="!connected" @click="scan()">
                 <X v-if="progress" :size="16"/><ScanLine v-else :size="17"/>
                 <span>{{ progress ? '取消扫描' : '快速扫描' }}</span>
               </button>
             </div>
           </header>
           <div ref="panel" class="content" :key="page">
-            <Overview v-if="page === 'overview'" @disk="inspectDisk" @sessions="go('sessions', $event)"/>
-            <Disk v-else-if="page === 'disk'" v-model="category" @sessions="go('sessions', $event)"/>
-            <Sessions v-else-if="page === 'sessions'" ref="sessionsView" v-model:scope="scope"
-              v-model:selected="selected" :saved="saved" @keep="toggleSaved" @review="go('plan')"/>
-            <Review v-else-if="page === 'plan'" :candidates="candidates" @reviewed="reviewed"/>
-            <section v-else class="log">
-              <h2>活动历史</h2>
-              <div v-for="(item, i) in log" :key="i" class="file-row">
-                <CircleCheck :size="20"/><span>{{ item.title }}<small>{{ item.summary }}</small></span>
-                <time>{{ item.when }}</time>
-              </div>
-              <div class="quiet-note"><ShieldCheck :size="16"/>当前为界面预览，记录只在本次演练中有效。</div>
-            </section>
+            <div v-if="notice" role="alert" class="notice">
+              <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
+            </div>
+            <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
+            <Overview v-else-if="page === 'overview'" @disk="go('disk', $event)" @sessions="go('sessions', $event)"/>
+            <ActivityLog v-else-if="page === 'history'"/>
+            <div v-else-if="!report" class="empty">
+              <ScanLine/>{{ progress ? '正在建立本地索引' : '暂无扫描结果' }}
+              <button class="link-button" @click="scan()">{{ progress ? '取消扫描' : '快速扫描' }}</button>
+            </div>
+            <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource"/>
+            <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '')"
+              v-model:scope="scope" :focus="focus" @disk="go('disk', $event)"/>
+            <Review v-else-if="page === 'plan'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
           <footer class="status">
             <span v-if="progress" role="status" class="scan-state">
-              <progress :value="progress" max="100"></progress>模拟扫描 {{ progress }}%
+              <progress></progress>{{ progress.label }} · {{ progress.files.toLocaleString() }} 个文件
             </span>
-            <span v-else><CircleCheck :size="14"/>上次扫描 {{ lastScan }}<span class="skipped">· 跳过 0 项</span></span>
-            <span><ShieldCheck :size="14"/>示例数据</span>
+            <span v-else-if="moving" role="status">正在核对清理结果</span>
+            <span v-else-if="report"><CircleCheck :size="14"/>上次扫描 {{ when(report.when, true) }}
+              <button class="link-button" @click="go('disk')">跳过 {{ total(report.skips) }} 项</button>
+            </span>
+            <span v-else>{{ connected ? '等待扫描' : '未连接本地数据' }}</span>
+            <span><ShieldCheck :size="14"/>仅本机</span>
           </footer>
         </main>
       </div>
@@ -253,15 +233,18 @@ onBeforeUnmount(() => {
           <template v-else>
             <label class="search-box">
               <Search :size="17"/>
-              <input v-model="query" aria-label="查找名称或来源" type="search" placeholder="查找会话名称或来源"
-                @keydown.enter.prevent="showResult(results[0])">
+              <input v-model="query" maxlength="128" aria-label="查找名称或来源" type="search" placeholder="查找别名、会话 ID、项目或来源"
+                @keydown.enter.prevent="showResult(results.rows[0])">
             </label>
             <div class="search-results">
-              <button v-for="s in results" :key="s.id" class="file-row" @click="showResult(s)">
+              <button v-for="s in results.rows" :key="s.id" class="file-row" @click="showResult(s)">
                 <Mark :kind="s.source"/><span>{{ s.name }}<small>{{ sources[s.source].label }}</small></span>
-                <b>{{ size(total(s)) }}</b><ChevronRight :size="14"/>
+                <b>{{ size(s.amount) }}</b><ChevronRight :size="14"/>
               </button>
-              <p v-if="!results.length" class="secondary" role="status">没找到匹配的会话</p>
+              <Pager :offset="offset" :length="results.rows.length" :more="results.more" @load="load"/>
+              <p v-if="!results.rows.length" class="secondary" role="status">
+                {{ !report ? '完成扫描后可搜索' : busy ? '正在搜索' : '没找到匹配的会话' }}
+              </p>
             </div>
           </template>
         </section>

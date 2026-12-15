@@ -1,6 +1,8 @@
 """Run the native menu and WKWebView against real counters and synthetic files."""
 
 import sys
+import tempfile
+from unittest.mock import patch
 import time
 import uuid
 from concurrent.futures import Future
@@ -12,6 +14,8 @@ import WebKit
 from PyObjCTools import AppHelper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from App.catalog import Catalog
+from sample_data import ROTATION, populate
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -30,9 +34,23 @@ def on_main(fn):
     return result.result(timeout=6)
 
 
+def evaluate(window, script):
+    # pywebview's evaluate_js uses eval(), which the production CSP disallows.
+    result = Future()
+
+    def complete(value, error):
+        if error:
+            result.set_exception(AssertionError(str(error.localizedDescription())))
+        else:
+            result.set_result(value)
+
+    on_main(lambda: window.chrome.web.evaluateJavaScript_completionHandler_(script, complete))
+    return result.result(timeout=5)
+
+
 def check_optics(window):
     """Probe a small patch of this test's web document. No desktop access."""
-    js = window.evaluate_js
+    js = lambda script: evaluate(window, script)
     x, y = js("""(() => {
       const sheet = document.querySelector('.sheet')
       sheet.style.animation = 'none'
@@ -98,8 +116,11 @@ def check_optics(window):
 def main():
     suite = "app.agentdisk.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
-    window = create_preview(focus=False, preferences=preferences)
-    js = window.evaluate_js
+    temp = tempfile.TemporaryDirectory()
+    home = Path(temp.name).resolve()
+    populate(home)
+    window = create_preview(focus=False, preferences=preferences, data_home=home)
+    js = lambda script: evaluate(window, script)
     checks = []
     finished = Future()
 
@@ -228,7 +249,10 @@ def main():
         expect("no horizontal overflow", lambda: js("document.documentElement.scrollWidth <= innerWidth"))
         expect("offline chart", lambda: js("""
           !performance.getEntriesByType('resource').length &&
-          document.querySelector('.ring-label strong').textContent === '75%'
+          document.querySelector('.ring-label strong').textContent.endsWith('%') &&
+          document.querySelector('.capacity').textContent.includes('GiB') &&
+          document.querySelector('.baseline').textContent.includes('已建立基线') &&
+          !document.body.innerText.includes('示例')
         """))
         click("settings")
         native("modal blocking", lambda c: c.state["modal"] and c.actions.isHidden()
@@ -263,18 +287,51 @@ def main():
         native("compact sidebar", lambda c: c.compact and c.web.frame().origin.x == c.sidebar.frame().size.width < 100)
         click("toggle")
         click("codex")
-        expect("filter from native control", lambda: js("document.querySelector('.inspector h2')?.textContent") == "视频课程剪辑")
+        expect("filter from native control", lambda: js("document.querySelector('.inspector h2')?.textContent") == "Codex · 12345678")
         js("document.querySelector('.inspector button.pill').click()")
-        native("candidate count", lambda c: c.badge.stringValue() == "2")
+        expect("persist mark", lambda: js("document.querySelector('.inspector button.pill').textContent.trim()") == "已保留")
+        expect("real session file", lambda: js("document.querySelector('.member-list').textContent.includes('rollout-')"))
         click("search")
         expect("native search", lambda: js("document.activeElement?.type") == "search")
-        js("document.querySelector('.search-results button:nth-child(2)').click()")
+        js("""(() => {
+          const input = document.querySelector('.search-box input')
+          input.value = '87654321'
+          input.dispatchEvent(new Event('input'))
+        })()""")
+        expect("filtered search", lambda: js("document.querySelectorAll('.search-results button').length") == 1)
+        js("document.querySelector('.search-results button').click()")
         native("close search", lambda c: not c.state["modal"])
-        expect("search result", lambda: js("document.querySelector('.inspector h2')?.textContent") == "知识库检索调试")
-        click("scan")
-        native("cancel action", lambda c: c.buttons["scan"].accessibilityLabel() == "取消扫描")
-        click("scan")
-        native("cancelled", lambda c: not c.state["scanning"])
+        expect("search result", lambda: js("document.querySelector('.inspector h2')?.textContent") == "Claude Code · 87654321")
+        js("document.querySelector('.inspector button.pill').click()")
+        native("protected debug log", lambda c: c.badge.stringValue() == "2")
+        click("plan")
+        expect("real candidates", lambda: js("document.querySelectorAll('.plan-item input').length") == 2)
+        js("document.querySelector('.plan-item input').click()")
+        js("document.querySelector('.review-buttons .primary').click()")
+        expect("preview", lambda: js("document.querySelector('.review-view h2').textContent") == "核对所选项目")
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("native confirmation", lambda c: c.window.attachedSheet() is not None)
+        on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
+        expect("rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
+        assert (home / ROTATION).is_file()
+        click("disk")
+        expect("root drilldown", lambda: js("!!document.querySelector('.entry button:enabled')"))
+        js("document.querySelector('.entry .file-row:enabled').click()")
+        expect("folder drilldown", lambda: js("!!document.querySelector('.crumbs')"))
+        js("document.querySelector('.tab-group button:nth-child(2)').click()")
+        expect("largest file", lambda: js("document.querySelector('.entry')?.innerText.includes('rollout-')"))
+        original = Catalog.scan
+
+        def pause(catalog):
+            catalog.cancel.wait(4)
+            return original(catalog)
+
+        with patch.object(Catalog, 'scan', pause):
+            click("scan")
+            native("cancel action", lambda c: c.buttons["scan"].accessibilityLabel() == "取消扫描")
+            click("scan")
+            native("cancelled", lambda c: not c.state["scanning"])
+        expect("previous result", lambda: js("document.querySelector('.entry')?.innerText.includes('rollout-')"))
         click("overview")
         expect("back to chart", lambda: js("!!document.querySelector('.source-row')"))
         js("document.querySelector('.source-row').click()")
@@ -313,7 +370,11 @@ def main():
         finished.result(timeout=3)
         assert window.status.item is window.status.timer is window.status.monitor is None
     finally:
+        if hasattr(window, "data_bridge"):
+            window.data_bridge.closing_(None)
+            window.data_bridge.worker.shutdown(wait=True)
         preferences.removePersistentDomainForName_(suite)
+        temp.cleanup()
 
 
 if __name__ == "__main__":

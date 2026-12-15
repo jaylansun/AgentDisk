@@ -1,0 +1,45 @@
+import { test as base } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    const file = new URL('../dist/index.html', import.meta.url)
+    const html = (await readFile(file, 'utf8'))
+      .replace('<div id="agentdisk-app"', '<div id="agentdisk-app" data-channel="test"')
+      .replace('<head>', '<head><link rel="icon" href="data:,">')
+    const child = spawn('python3', [fileURLToPath(new URL('../../Tests/browser_host.py', import.meta.url))],
+      { stdio: ['pipe', 'pipe', 'inherit'] })
+    const lines = createInterface({ input: child.stdout })
+    const pending = new Map<number, (reply: unknown) => void>()
+    lines.on('line', line => {
+      const data = JSON.parse(line)
+      pending.get(data.request)?.(data)
+      pending.delete(data.request)
+    })
+    await page.exposeFunction('localTestHost', (message: string) => new Promise(resolve => {
+      pending.set(JSON.parse(message).request, resolve)
+      child.stdin.write(message + '\n')
+    }))
+    await page.addInitScript(() => {
+      const host = window as Window & { localTestHost: (msg: string) => Promise<unknown> }
+      const postMessage = async (message: string) => {
+        const detail = await host.localTestHost(message)
+        window.dispatchEvent(new CustomEvent('agentdisk:data', { detail }))
+      }
+      Object.defineProperty(window, 'webkit', { value: { messageHandlers: { agentDiskData: { postMessage } } } })
+    })
+    await page.route('**/*', route => route.request().url() === 'https://agentdisk.test/'
+      ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort())
+    try {
+      await page.goto('https://agentdisk.test/')
+      await page.locator('.source-row:enabled').first().waitFor()
+      await use(page)
+    } finally {
+      child.stdin.end()
+      lines.close()
+    }
+  },
+})

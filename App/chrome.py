@@ -184,12 +184,12 @@ class WindowChrome(NS.NSObject):
                 color = NS.NSColor.controlAccentColor() if selected or source else NS.NSColor.labelColor()
                 button.setContentTintColor_(color)
         self.badge.setHidden_(self.compact or not state["count"])
-        self.badge.setStringValue_(str(state["count"]))
+        self.badge.setStringValue_(str(state["count"]) if state["count"] < 1000 else "999+")
         scan = self.buttons["scan"]
         text = "取消扫描" if state["scanning"] else "快速扫描"
         scan.setTitle_(" " + text)
         scan.setAccessibilityLabel_(text)
-        scan.setToolTip_("取消扫描演练" if state["scanning"] else "使用示例数据演练快速扫描")
+        scan.setToolTip_("取消扫描，保留上次结果" if state["scanning"] else "只读扫描 Agent 数据和所选目录")
         scan.setImage_(symbol("xmark" if state["scanning"] else "viewfinder"))
         if self.selected != state["page"]:
             y = self.buttons[state["page"]].frame().origin.y

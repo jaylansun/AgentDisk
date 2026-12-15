@@ -1,32 +1,35 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import { capacity, distribution, size, used, type Category } from './model'
+import { size, type Slice } from './model'
 
-const props = defineProps<{ highlight?: Category }>()
-const emit = defineEmits<{ choose: [category: Category] }>()
+const props = defineProps<{ highlight?: string, distribution: Slice[], capacity: number, used: number }>()
+const emit = defineEmits<{ choose: [category: string] }>()
 const hover = ref<string>()
-const active = computed(() => distribution.find(part => part.id === (hover.value ?? props.highlight)))
+const active = computed(() => props.distribution.find(part => part.id === (hover.value ?? props.highlight)))
 const uid = 'ad-ring-' + useId()
 
 // Slightly rounded corners leave the segment angles proportional to storage use.
 function arc(start: number, end: number) {
   const point = (a: number, r: number) => [120 + r * Math.sin(a), 120 - r * Math.cos(a)].join(' ')
-  const large = end - start > Math.PI ? 1 : 0
-  const r = 110, inner = 79, corner = 4
-  const a = start + .012, b = end - .012
+  const span = end - start
+  const gap = Math.min(.012, span * .04)
+  const r = 110, inner = 79, corner = Math.min(4, span * 12)
+  const a = start + gap, b = end - gap
   const da = corner / r, db = corner / inner
   return [
     'M', point(a, r - corner), 'Q', point(a, r), point(a + da, r),
-    'A', r, r, 0, large, 1, point(b - da, r), 'Q', point(b, r), point(b, r - corner),
+    'A', r, r, 0, b - a - da * 2 > Math.PI ? 1 : 0, 1, point(b - da, r), 'Q', point(b, r), point(b, r - corner),
     'L', point(b, inner + corner), 'Q', point(b, inner), point(b - db, inner),
-    'A', inner, inner, 0, large, 0, point(a + db, inner), 'Q', point(a, inner), point(a, inner + corner), 'Z',
+    'A', inner, inner, 0, b - a - db * 2 > Math.PI ? 1 : 0, 0, point(a + db, inner), 'Q', point(a, inner), point(a, inner + corner), 'Z',
   ].join(' ')
 }
-let angle = 0
-const slices = distribution.map(part => {
-  const from = angle
-  angle += part.amount / capacity * 2 * Math.PI
-  return { ...part, path: arc(from, angle) }
+const slices = computed(() => {
+  let angle = 0
+  return props.distribution.filter(part => part.amount > 0).map(part => {
+    const from = angle
+    angle += part.amount / props.capacity * 2 * Math.PI
+    return { ...part, path: arc(from, angle) }
+  })
 })
 </script>
 
