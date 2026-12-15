@@ -423,6 +423,10 @@
   box-shadow: 0 18px 54px var(--shade);
 }
 .ad-stage .sheet-lens { position: absolute; pointer-events: none }
+/* WebKit can composite scrolling text above the document's SVG filter.
+   Freeze only the background scrollers. Hidden preserves their scroll offsets. */
+.desktop .layout[inert] .workspace,
+.ad-stage .layout[inert] :is(.entry-list, .session-list, .member-list) { overflow: hidden }
 .ad-window:has(> .sheet-lens) > .layout { filter: var(--sheet-filter, none) }
 .ad-stage .sheet-lens + .shade {
   background: none;

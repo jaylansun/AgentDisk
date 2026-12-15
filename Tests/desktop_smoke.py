@@ -9,6 +9,7 @@ from concurrent.futures import Future
 from pathlib import Path
 
 import AppKit as NS
+import Quartz
 import webview
 import WebKit
 from PyObjCTools import AppHelper
@@ -215,6 +216,59 @@ def main():
     def status(name, test):
         expect(name, lambda: on_main(lambda: test(window.status)))
 
+    def check_scrolling_search(selector):
+        # Exercise a real scrolling layer, not an overlay above the scroll views.
+        js("""(() => {
+          const list = document.querySelector('%s')
+          const probe = document.createElement('div')
+          probe.id = 'scroll-probe'
+          probe.style.cssText = 'height:1000px;background:repeating-linear-gradient(0deg,black 0 3px,cyan 3px 6px)'
+          list.prepend(probe)
+          const scroller = list.closest('.entry-list,.session-list,.member-list,.workspace')
+          scroller.scrollTop = 60
+        })()""" % selector)
+        click("search")
+        expect(selector + " behind search", lambda: js("""
+          !!document.querySelector('.sheet-lens.ready') && !!document.querySelector('.search-results .file-row')
+        """))
+        x, y, direction = js("""(() => {
+          const sheet = document.querySelector('.sheet').getBoundingClientRect()
+          const list = document.querySelector('#scroll-probe').parentElement.getBoundingClientRect()
+          const left = list.left < sheet.left
+          return [left ? sheet.left : sheet.right, Math.max(sheet.top + 130, list.top + 30), left ? 1 : -1]
+        })()""")
+
+        def glass(chrome):
+            # WKWebView.takeSnapshot can omit independently composited layers.
+            # Read only this test's own synthetic window, never the desktop.
+            image = Quartz.CGWindowListCreateImage(
+                Quartz.CGRectNull, Quartz.kCGWindowListOptionIncludingWindow, chrome.window.windowNumber(),
+                Quartz.kCGWindowImageBoundsIgnoreFraming | Quartz.kCGWindowImageNominalResolution)
+            bitmap = NS.NSBitmapImageRep.alloc().initWithCGImage_(image)
+
+            def colors(offset):
+                column = round(chrome.web.frame().origin.x + x + direction * offset)
+                return [bitmap.colorAtX_y_(column, round(y) + i)
+                        .colorUsingColorSpace_(NS.NSColorSpace.sRGBColorSpace()) for i in range(12)]
+
+            outside = [p.greenComponent() for p in colors(-28)]
+            inside = colors(15)
+            green = [p.greenComponent() for p in inside]
+            # Cyan must remain visible inside the sheet, with no sharp stripes.
+            return (max(outside) - min(outside) > .55 and max(green) - min(green) < .10
+                    and min(green) - max(p.redComponent() for p in inside) > .20)
+
+        native(selector + " retains color without text strokes", glass)
+        js("document.querySelector('.sheet .close').click()")
+        native(selector + " unblocked", lambda c: not c.state["modal"])
+        assert js("""(() => {
+          const probe = document.querySelector('#scroll-probe')
+          const list = probe.closest('.entry-list,.session-list,.member-list,.workspace')
+          const restored = list.scrollTop === 60 && getComputedStyle(list).overflowY === 'auto'
+          probe.remove()
+          return restored
+        })()"""), selector
+
     def test_background():
         bar = window.status
 
@@ -389,6 +443,9 @@ def main():
         js("document.querySelector('.inspector button.pill').click()")
         expect("persist mark", lambda: js("document.querySelector('.inspector button.pill').textContent.trim()") == "已保留")
         expect("real session file", lambda: js("document.querySelector('.member-list').textContent.includes('rollout-')"))
+        if baseline != "solid":
+            check_scrolling_search(".session-list")
+            check_scrolling_search(".member-list")
         click("search")
         expect("native search", lambda: js("document.activeElement?.type") == "search")
         if baseline != "solid":
@@ -416,12 +473,18 @@ def main():
         on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
         expect("rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
         assert (home / ROTATION).is_file()
+        if baseline != "solid":
+            click("history")
+            expect("scan history", lambda: js("!!document.querySelector('.log .file-row')"))
+            check_scrolling_search(".log")
         click("disk")
         expect("root drilldown", lambda: js("!!document.querySelector('.entry button:enabled')"))
         js("document.querySelector('.entry .file-row:enabled').click()")
         expect("folder drilldown", lambda: js("!!document.querySelector('.crumbs')"))
         js("document.querySelector('.tab-group button:nth-child(2)').click()")
         expect("largest file", lambda: js("document.querySelector('.entry')?.innerText.includes('rollout-')"))
+        if baseline != "solid":
+            check_scrolling_search(".entry-list")
         original = Catalog.scan
 
         def pause(catalog):
