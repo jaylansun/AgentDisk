@@ -32,9 +32,11 @@ UI 交互测试和 Dock 图标生成使用开发机上的 Chrome。打包后的�
 npm --prefix UI test
 .venv/bin/python Tests/desktop_smoke.py
 .venv/bin/python -m pip install -r App/requirements-build.txt
-Scripts/build-preview.sh
+Scripts/build-preview.sh --dmg
 open dist/AgentDisk.app
 ```
+
+省略 `--dmg` 可以跳过磁盘映像。Intel 预览版使用系统 WebView，应用约 24.7 MB，LZMA 压缩后的 DMG 约 10.2 MB。这些数字只涵盖界面预览，尚未计入扫描器、持久化和智能分析模块。
 
 本地构建仅供预览，未做发布公证。当前验证环境为 Intel Mac 和 macOS 15.8.3。桌面端结合系统窗口透光材质与 CSS 模拟玻璃高光、折射边缘和滑动选区，尚未接入 macOS 26 的 `NSGlassEffectView`。
 
