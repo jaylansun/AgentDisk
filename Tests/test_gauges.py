@@ -1,14 +1,15 @@
 """Exercise the real template renderer using synthetic samples at both Mac scales."""
 
 import unittest
+from unittest.mock import patch
 
 import AppKit as NS
 
-from App.gauges import GIB, bar_image, bar_parts, capacity
+from App.gauges import GIB, bar_image, bar_parts, capacity, disk_detail
 from App.metrics import Reading
 
 
-def pixels(icon, scale):
+def render(icon, scale):
     width, height = (int(d * scale) for d in icon.size())
     bitmap = NS.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
         None, width, height, 8, 4, True, False, NS.NSDeviceRGBColorSpace, 0, 0)
@@ -19,7 +20,13 @@ def pixels(icon, scale):
         icon.drawInRect_(((0, 0), icon.size()))
     finally:
         NS.NSGraphicsContext.restoreGraphicsState()
-    return sum(bitmap.colorAtX_y_(x, y).alphaComponent() for x in range(width) for y in range(height))
+    return bitmap
+
+
+def pixels(icon, scale):
+    bitmap = render(icon, scale)
+    return sum(bitmap.colorAtX_y_(x, y).alphaComponent()
+               for x in range(bitmap.pixelsWide()) for y in range(bitmap.pixelsHigh()))
 
 
 class GaugeTests(unittest.TestCase):
@@ -50,6 +57,34 @@ class GaugeTests(unittest.TestCase):
                 sizes.add(normal.size().width)
                 self.assertLess(compact.size().width, normal.size().width)
             self.assertEqual(len(sizes), 1)
+
+    @patch("App.gauges._text")
+    def test_disk_icon_has_ten_left_to_right_cells_and_no_text(self, draw_text):
+        for scale in (1, 2):
+            for n in range(11):
+                parts = bar_parts("disk", Reading(0, 1, None, n, 10), [], True)
+                self.assertEqual(parts[0][2], "")
+                icon = bar_image(parts)
+                self.assertEqual(tuple(icon.size()), (36, 18))
+                image = render(icon, scale)
+                for i in range(10):
+                    x = 4 + 3 * i + (i >= 5)
+                    alpha = image.colorAtX_y_(x * scale, 11 * scale).alphaComponent()
+                    with self.subTest(scale=scale, free=n, cell=i):
+                        self.assertEqual(alpha > .7, i < n)
+        draw_text.assert_not_called()
+
+    def test_disk_partial_cells_and_unavailable_readings_are_distinct(self):
+        def meter(free):
+            return bar_image(bar_parts("disk", Reading(0, 1, None, free, 10000), [], True))
+
+        for scale in (1, 2):
+            coverage = [pixels(meter(n), scale) for n in (0, 1, 500, 990, 1000, 9999, 10000)]
+            self.assertTrue(all(a < b for a, b in zip(coverage, coverage[1:])))
+            self.assertNotEqual(pixels(meter(None), scale), coverage[0])
+        self.assertEqual(disk_detail(Reading(0, 1, None, 42 * GIB, 250 * GIB)), "42.0 / 250 GiB · 16.8%")
+        self.assertIn("512 MiB", disk_detail(Reading(0, 1, None, GIB // 2, 100 * GIB)))
+        self.assertEqual(disk_detail(Reading(None, 0, None, None)), "—")
 
     def test_only_recent_samples_affect_the_menu_bar(self):
         data = Reading(6 * GIB, 8 * GIB, 15, 100 * GIB, 400 * GIB)

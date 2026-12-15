@@ -9,6 +9,7 @@ import objc
 GIB = 1024 ** 3
 SAMPLES = 16
 SUMMARY_SIZE = (336, 164)
+DISK_METER_WIDTH = 36
 RECT = NS.NSMakeRect
 COLOR = NS.NSColor
 PATH = NS.NSBezierPath
@@ -25,6 +26,27 @@ def capacity(value, total=None):
     return f"{value / GIB:.1f}{suffix} GiB"
 
 
+def disk_detail(reading):
+    """Exact amounts belong in the tooltip and open menu, outside the icon."""
+    free, total = reading.disk_free, reading.disk_total
+    if free is not None and 0 < free < GIB:
+        mib = free // (1024 ** 2)
+        amount = f"{mib} MiB" if mib else "<1 MiB"
+        if total:
+            amount += f" / {capacity(total)}"
+    else:
+        amount = capacity(free, total)
+    fraction = reading.free_fraction
+    if fraction is None:
+        return amount
+    share = f"{fraction:.1%}"
+    if 0 < fraction < .001:
+        share = "<0.1%"
+    elif .999 < fraction < 1:
+        share = ">99.9%"
+    return f"{amount} · {share}"
+
+
 def bar_parts(metric, reading, history, compact):
     """Only include data that affects the visible pixels in the redraw key."""
     parts = []
@@ -37,8 +59,10 @@ def bar_parts(metric, reading, history, compact):
         parts.append(("cpu", tuple(history)[-8:], "" if compact else label))
     if metric == "disk":
         free = reading.free_fraction
-        parts.append(("disk", None if free is None else round(free, 2),
-                      "" if compact else capacity(reading.disk_free)))
+        if free is not None and 0 < free < 1:
+            # Preserve the distinction between a sliver of space and a full disk.
+            free = max(.001, min(.999, round(free, 3)))
+        parts.append(("disk", free, "" if compact else capacity(reading.disk_free)))
     return tuple(parts)
 
 
@@ -90,19 +114,49 @@ def _volume(x, y, width, height, fraction, color):
         _pill(x, y, max(1, width * min(fraction, 1)), height, color)
 
 
-def _drive(x, fraction, ink):
-    # A beveled top and a separate activity light distinguish the drive from a battery.
-    case = PATH.bezierPathWithRoundedRect_xRadius_yRadius_(RECT(x + 1, 2.5, 22, 9), 3, 3)
-    case.moveToPoint_((x + 1.5, 10))
-    case.lineToPoint_((x + 4.5, 15))
-    case.lineToPoint_((x + 19.5, 15))
-    case.lineToPoint_((x + 22.5, 10))
+def _disk_segments(x, fraction, ink):
+    if fraction is None:
+        # No reading: a slash instead of the ten empty cells of a full disk.
+        slash = PATH.bezierPath()
+        slash.moveToPoint_((x + 15, 4))
+        slash.lineToPoint_((x + 21, 10.5))
+        slash.setLineWidth_(1.8)
+        slash.setLineCapStyle_(NS.NSLineCapStyleRound)
+        ink.setStroke()
+        slash.stroke()
+        return
+
+    faint = ink.colorWithAlphaComponent_(.22)
+    for index in range(10):
+        # Group by fives and fill the last cell proportionally, left to right.
+        left = x + 3 + index * 3 + (1 if index >= 5 else 0)
+        level = fraction * 10 - index
+        if level >= 1:
+            _pill(left, 3.5, 2, 7.5, ink)
+        else:
+            _pill(left, 3.5, 2, 7.5, faint)
+            if level > 0:
+                _pill(left, 3.5, max(.5, min(1.5, 2 * level)), 7.5, ink)
+
+
+def _drive(x, fraction, ink, width):
+    graph_only = width == DISK_METER_WIDTH
+    bottom, top = (1.5, 13) if graph_only else (2.5, 11.5)
+    case = PATH.bezierPathWithRoundedRect_xRadius_yRadius_(
+        RECT(x + 1, bottom, width - 2, top - bottom), 3, 3)
+    case.moveToPoint_((x + 1.5, top - 1.5))
+    case.lineToPoint_((x + 4.5, top + 3.5))
+    case.lineToPoint_((x + width - 4.5, top + 3.5))
+    case.lineToPoint_((x + width - 1.5, top - 1.5))
     ink.setStroke()
     case.setLineWidth_(1.5)
     case.setLineJoinStyle_(NS.NSLineJoinStyleRound)
     case.stroke()
-    _volume(x + 3.5, 5.5, 13, 3, fraction, ink)
-    _pill(x + 18.5, 6, 2, 2, ink)
+    if graph_only:
+        _disk_segments(x, fraction, ink)
+    else:
+        _volume(x + 3.5, 5.5, 13, 3, fraction, ink)
+        _pill(x + 18.5, 6, 2, 2, ink)
 
 
 def _font(size, weight=NS.NSFontWeightMedium):
@@ -144,24 +198,22 @@ def bar_image(parts):
     for kind, value, text in parts:
         if cells:
             width += 6
-        cells.append((width, kind, value, text))
-        width += {"memory": 18, "cpu": 23, "disk": 24}[kind]
+        icon_width = {"memory": 18, "cpu": 23, "disk": 24 if text else DISK_METER_WIDTH}[kind]
+        cells.append((width, kind, value, text, icon_width))
+        width += icon_width
         if text:
             width += 3 + _number_width(text, font)
 
     def draw(rect):
-        for x, kind, value, text in cells:
+        for x, kind, value, text, icon_width in cells:
             if kind == "memory":
                 _ring(x + 9, 9, 6.5, 3, value, ink)
-                tx = x + 21
             elif kind == "cpu":
                 _bars(x, 2, 14, 3, 8, value, ink)
-                tx = x + 26
             else:
-                _drive(x, value, ink)
-                tx = x + 27
+                _drive(x, value, ink, icon_width)
             if text:
-                _number(text, tx, font, ink)
+                _number(text, x + icon_width + 3, font, ink)
         return True
 
     image = NS.NSImage.imageWithSize_flipped_drawingHandler_((width, 18), False, draw)
@@ -211,5 +263,5 @@ class AgentDiskSummary(NS.NSView):
         _bars(right - (SAMPLES * 4 - 1), 73, 42, 4, SAMPLES, self.history, teal)
 
         _text("磁盘可用空间", 16, 36, label, ink)
-        _text(capacity(reading.disk_free, reading.disk_total), right, 36, label, secondary, right=True)
+        _text(disk_detail(reading), right, 36, label, secondary, right=True)
         _volume(16, 13, right - 16, 6, reading.free_fraction, COLOR.systemIndigoColor())

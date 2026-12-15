@@ -8,11 +8,11 @@ import objc
 
 if __package__:
     from .chrome import symbol
-    from .gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, percent
+    from .gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
     from .metrics import SystemMonitor
 else:
     from chrome import symbol
-    from gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, percent
+    from gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
     from metrics import SystemMonitor
 
 
@@ -31,7 +31,7 @@ def formatted(reading):
     ram = percent(reading.memory_fraction)
     used = capacity(reading.used)
     cpu = f"{reading.cpu:.0f}%" if reading.cpu is not None else "—"
-    disk = capacity(reading.disk_free)
+    disk = disk_detail(reading)
     titles = {
         "memory": f"内存 {ram}", "used": f"已用内存 {used}", "cpu": f"CPU {cpu}",
         "disk": f"磁盘可用 {disk}", "both": f"内存 {ram}，CPU {cpu}",

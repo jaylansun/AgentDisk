@@ -146,6 +146,11 @@ def main():
                 assert button.image().size().width < width and button.accessibilityLabel() == hint
                 assert bar.compact and bar.compact_choice.state() and preferences.boolForKey_("chartsOnly")
                 assert all(not text for _, _, text in bar.parts)
+                choose(bar.choices["disk"])
+                assert not button.title() and bar.parts[0][2] == ""
+                assert tuple(button.image().size()) == (36, 18) and button.image().isTemplate()
+                assert "磁盘可用" in button.toolTip() and "%" in button.accessibilityLabel()
+                choose(bar.choices["both"])
                 choose(bar.compact_choice)
                 assert button.image().size().width == width and not bar.compact
                 for interval in (5, 1):
