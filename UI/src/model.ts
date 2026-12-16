@@ -6,15 +6,13 @@ export const sources = {
 export type Source = keyof typeof sources
 export const sourceKeys = Object.keys(sources) as Source[]
 export type Scope = Source | 'all' | 'saved'
-export type Page = 'overview' | 'disk' | 'sessions' | 'plan' | 'apps' | 'history'
+export type Page = 'plan' | 'disk' | 'apps' | 'sessions' | 'history'
+export type DiskView = 'folders' | 'largest' | 'trends'
 export type Volume = { free: number, total: number } | null
 export type CleanupSource = 'all' | 'codex' | 'claude'
-type FileRange = { days: number, count: number, amount: number }
-export type Eligible = {
-  days?: number, count: number, amount: number, ranges?: Record<CleanupSource, FileRange>, tasks?: number, taskCount?: number,
-}
+export type Eligible = { count: number, amount: number, tasks?: number, taskCount?: number }
 export type Analysis = {
-  status: 'local' | 'pending' | 'stopped' | 'done' | 'error', provider?: 'codex' | 'claude',
+  status: 'local' | 'available' | 'pending' | 'stopped' | 'done' | 'error', provider?: 'codex' | 'claude',
   focus?: 'files' | 'tasks', reason?: string, error?: string,
 }
 export type Sample = { when: number, sizes: Record<Source, number> }
@@ -41,16 +39,17 @@ export type Session = {
 }
 export type Candidate = {
   id: string, name: string, amount: number, modified: number,
-  path: string, source?: Source, impact: string, kind?: 'work' | 'app' | 'data',
+  path: string, source?: Source, impact: string, rebuildable?: boolean, kind?: 'work' | 'app' | 'data' | 'profile' | 'codexData',
   files?: number, examples?: string[],
 }
+type InspectionKind = 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task'
 export type Inspection = {
-  token: string, kind: 'uninstall' | 'task', name: string, rows: Candidate[],
-  protected: { path: string, reason: string }[],
+  token: string, kind: InspectionKind, name: string, rows: Candidate[],
+  blocked?: string, protected: { path: string, reason: string, name?: string, amount?: number, revealable?: boolean }[],
 }
 export type WorkSelection = { inspection: string, rows: Candidate[] }
 export type Application = {
-  id: string, name: string, identifier: string, release: string, path: string, duplicate: boolean, icon?: string,
+  id: string, name: string, identifier: string, release: string, path: string, duplicate: boolean, codex?: boolean, retry?: boolean, icon?: string,
 }
 export type OldTask = {
   id: string, name: string, date: string, files: number, amount: number, modified: number, kept: number,
@@ -60,8 +59,9 @@ export type Receipt = {
   original: string, destination: string, amount: number, reason: string,
   status: 'moved' | 'skipped' | 'failed' | 'pending',
 }
+export type MoveOutcome = Record<Receipt['status'], number> & { amount: number }
 export type Activity = ({ type: 'scan' } & Summary) | {
-  type: 'move', kind: 'files' | 'task' | 'uninstall' | 'cleanup', when: number, before: number | null, after: number | null, items: Receipt[],
+  type: 'move', kind: 'files' | InspectionKind | 'cleanup', when: number, before: number | null, after: number | null, items: Receipt[],
 }
 
 export function size(bytes?: number | null): string {

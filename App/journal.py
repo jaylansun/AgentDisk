@@ -47,13 +47,15 @@ class Journal:
                 id INTEGER PRIMARY KEY, ts REAL, before INTEGER, after INTEGER, kind TEXT DEFAULT 'files');
             CREATE TABLE IF NOT EXISTS receipts(
                 op INTEGER REFERENCES operations(id) ON DELETE CASCADE,
-                node INTEGER, original TEXT, destination TEXT DEFAULT '', amount INTEGER,
+                node INTEGER, original TEXT, destination TEXT DEFAULT '', amount INTEGER, fingerprint BLOB,
                 status TEXT DEFAULT 'pending', reason TEXT DEFAULT '操作中断，请核对原位置和废纸篓',
                 PRIMARY KEY(op,node));
         """)
         with self.db:
             if "kind" not in {row["name"] for row in self.db.execute("PRAGMA table_info(operations)")}:
                 self.db.execute("ALTER TABLE operations ADD COLUMN kind TEXT DEFAULT 'files'")
+            if "fingerprint" not in {row["name"] for row in self.db.execute("PRAGMA table_info(receipts)")}:
+                self.db.execute("ALTER TABLE receipts ADD COLUMN fingerprint BLOB")
             cutoff = time.time() - MONTH
             self.db.execute("DELETE FROM scans WHERE ts < ?", (cutoff,))
             self.db.execute("DELETE FROM operations WHERE ts < ?", (cutoff,))
@@ -106,14 +108,54 @@ class Journal:
                 (op, number, str(path), amount) for number, path, amount in entries))
         return op
 
-    def record(self, op, item, status, reason, destination):
+    def record(self, op, item, status, reason, destination, *, fingerprint=None):
         with self.db:
-            self.db.execute("UPDATE receipts SET status=?,reason=?,destination=? WHERE op=? AND node=?",
-                            (status, reason, destination, op, item.node))
+            self.db.execute("""
+                UPDATE receipts SET status=?, reason=?, destination=?, fingerprint=? WHERE op=? AND node=?
+            """, (status, reason, destination, fingerprint, op, item.node))
+
+    def codex_leftovers(self):
+        """Only failed/skipped data after a verified bundle move. Never replay pending work."""
+        last = self.db.execute("""
+            SELECT max(id) FROM operations WHERE kind='codexUninstall' AND ts>=?
+        """, (time.time() - MONTH,)).fetchone()[0]
+        if last is None:
+            return {}
+        rows = self.db.execute("""
+            SELECT r.op, r.node, r.original, r.status, r.fingerprint
+            FROM receipts r JOIN operations o ON o.id=r.op
+            WHERE r.op=? OR (r.op>? AND o.kind='codexRetry')
+            ORDER BY r.op, r.rowid
+        """, (last, last))
+        bundle = next(rows, None)
+        if not bundle or bundle["op"] != last or bundle["node"] != -1 or bundle["status"] != "moved":
+            return {}
+        remaining = {}
+        for row in rows:
+            path = row["original"]
+            if row["op"] == last and row["status"] in ("failed", "skipped") and row["fingerprint"]:
+                remaining[path] = row["fingerprint"]
+            elif row["status"] in ("moved", "pending"):
+                remaining.pop(path, None)
+        return remaining
 
     def end(self, op, after):
         with self.db:
             self.db.execute("UPDATE operations SET after=? WHERE id=?", (after, op))
+
+    def outcome(self, op):
+        # Report this operation only. A scan or another window can add newer
+        # journal rows before the user sees the result.
+        result = dict(moved=0, skipped=0, failed=0, pending=0, amount=0)
+        rows = self.db.execute("""
+            SELECT status, count(*) AS n, sum(amount) AS bytes
+            FROM receipts WHERE op=? GROUP BY status
+        """, (op,))
+        for row in rows:
+            result[row["status"]] = row["n"]
+            if row["status"] == "moved":
+                result["amount"] = row["bytes"]
+        return result
 
     def history(self, offset):
         page = self.db.execute("""

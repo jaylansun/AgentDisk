@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import type { Analysis, Eligible, Inspection, Report, Summary, Volume } from './model'
+import type { Analysis, Eligible, Inspection, MoveOutcome, Report, Summary, Volume } from './model'
 
 type Sender = { postMessage: (body: string) => void }
 type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
@@ -55,7 +55,7 @@ export function stopAnalysis() {
 }
 
 // The result belongs to the current scan, not the lifetime of a menu.
-export async function analyze() {
+export async function analyze(prompt = false) {
   if (!snapshot.value || scanning.value || moving.value || analyzing.value) return
   if (!eligible.value.count && !eligible.value.taskCount) {
     analysis.value = { status: 'local' }
@@ -64,7 +64,7 @@ export async function analyze() {
   const ticket = ++analysisRevision
   const id = snapshot.value
   analysis.value = { status: 'pending' }
-  const result = await call<Analysis>('agentAnalyze', { snapshot: id })
+  const result = await call<Analysis>('agentAnalyze', { snapshot: id, prompt })
   if (ticket === analysisRevision && snapshot.value === id) {
     analysis.value = result ?? { status: 'error' }
   }
@@ -78,9 +78,9 @@ export function updateEligible(next: Eligible) {
   eligible.value = next
 }
 
-export async function finishMove(token: string, reviewed: () => void) {
+export async function finishMove(token: string, reviewed: (result: MoveOutcome) => void) {
   moving.value = true
-  const confirmed = await call<boolean>('confirm', { snapshot: snapshot.value, token })
+  const confirmed = await call<MoveOutcome | false>('confirm', { snapshot: snapshot.value, token })
   moving.value = false
   if (confirmed === false) {
     notice.value = '已取消，未移动任何文件'
@@ -90,7 +90,7 @@ export async function finishMove(token: string, reviewed: () => void) {
   stopAnalysis()
   report.value = last.value = undefined
   eligible.value = { count: 0, amount: 0 }
-  reviewed()
+  reviewed(confirmed)
   await scan('scan', false)
 }
 
@@ -137,7 +137,7 @@ export function reveal(id: string) {
 type Folder = { id: string, name: string, files: number, amount: number, logical: number }
 export type Results<T> = {
   rows: T[], more: boolean, count?: number, amount?: number, offset?: number, crumbs?: Folder[],
-  recent?: number, recentCount?: number, reviewable?: number, held?: number, blocked?: number, shorterCount?: number, shorterAmount?: number,
+  recent?: number, recentCount?: number, reviewable?: number, held?: number, blocked?: number, suggestedCount?: number, suggestedAmount?: number,
 }
 
 export function useInspection() {

@@ -16,7 +16,7 @@ from PyObjCTools import AppHelper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
-from App.chrome import PAGES, SOURCES
+from App.chrome import PAGES
 from sample_data import install_peers, ROTATION, app_bundle, app_data, old_task, populate
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
@@ -334,16 +334,25 @@ def main():
         if not window.events.loaded.wait(20):
             raise RuntimeError("Preview did not load")
         native("bridge ready", lambda c: c.ready and c.state["count"] == 4)
-        native("first use requires consent", lambda c: c.window.attachedSheet() is not None)
+        native("cleanup first, no consent modal on launch", lambda c:
+               c.selected == "plan" and c.window.attachedSheet() is None and len(PAGES) == 5)
+        expect("ready to act before AI", lambda: js("""
+          !!document.querySelector('.ask-analysis') && !!document.querySelector('.select-files:enabled') &&
+          !document.querySelector('.cleanup-plan input:checked, .cleanup-filters')
+        """))
+        assert not calls.exists()
+        js("document.querySelector('.ask-analysis').click()")
+        native("explicit first-use consent", lambda c: c.window.attachedSheet() is not None)
         assert not calls.exists()
         on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertThirdButtonReturn))
         expect("one automatic scan already analyzed", lambda: calls.exists() and calls.read_text().splitlines() == ["codex"]
-               and not js("document.querySelector('.status').innerText.includes('正在分析')"))
+               and js("!!document.querySelector('.analysis-line.done')"))
         assert not preferences.stringForKey_("cleanupAnalyzer")
         click("plan")
         expect("agent result before user interaction", lambda: js("""
           document.querySelector('.analysis-line.done')?.innerText.includes('Codex 已分析') &&
-          document.querySelector('.old-tasks .recommended')?.innerText.includes('建议先看') &&
+          document.querySelector('.suggested-files')?.innerText.includes('建议清理') &&
+          document.querySelector('.optional-files')?.innerText.includes('按需清理') &&
           !document.querySelector('.cleanup-plan input:checked')
         """))
         click("settings")
@@ -361,7 +370,7 @@ def main():
             """))
         js("document.querySelector('.close').click()")
         native("restore auto theme", lambda c: not c.state["modal"])
-        click("overview")
+        click("plan")
         expect("back to overview", lambda: js("!!document.querySelector('.ring-label')"))
         status("default menu bar", lambda b: b.stays_open() and b.timer.timeInterval() == 2
                and b.item.button().image().isTemplate() and b.item.button().image().size().height == 18
@@ -377,11 +386,11 @@ def main():
                and c.window.backgroundColor().alphaComponent() == 0)
         native("native controls outside WebView", lambda c:
                c.web.frame().origin.x == c.sidebar.frame().size.width
-               and c.buttons["overview"].isDescendantOf_(c.sidebar)
+               and c.buttons["plan"].isDescendantOf_(c.sidebar)
                and c.buttons["scan"].isDescendantOf_(c.actions))
 
         def aligned(c):
-            rows = [c.buttons[key] for key in (*PAGES, *SOURCES, "settings")]
+            rows = [c.buttons[key] for key in (*PAGES, "settings")]
             positions = {b.frame().origin.x + b.image().size().width for b in rows}
             return (len(positions) == 1 and all(b.title() == b.accessibilityLabel() for b in rows)
                     and all(b.image().isTemplate() for b in rows))
@@ -392,7 +401,7 @@ def main():
         if baseline == "liquid":
             native("actual glass content", lambda c:
                    c.sidebar.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
-                   and c.buttons["overview"].isDescendantOf_(c.sidebar.contentView())
+                   and c.buttons["plan"].isDescendantOf_(c.sidebar.contentView())
                    and c.actions.isKindOfClass_(NS.NSClassFromString("NSGlassEffectContainerView"))
                    and all(any(view.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
                                and view.contentView() == c.buttons[key]
@@ -406,7 +415,7 @@ def main():
                         and effect.material() == NS.NSVisualEffectMaterialSidebar
                         and effect.state() == NS.NSVisualEffectStateActive
                         and 0 < effect.alphaValue() < 1 and controls.alphaValue() == 1
-                        and c.buttons["overview"].isDescendantOf_(controls)
+                        and c.buttons["plan"].isDescendantOf_(controls)
                         and c.buttons["scan"].superview().blendingMode() == NS.NSVisualEffectBlendingModeWithinWindow)
             native("desktop and document blending", check_material)
 
@@ -420,12 +429,12 @@ def main():
           !performance.getEntriesByType('resource').length &&
           document.querySelector('.ring-label strong').textContent.endsWith('%') &&
           document.querySelector('.capacity').textContent.includes('GiB') &&
-          document.querySelector('.baseline').textContent.includes('已建立基线') &&
+          document.querySelector('.old-tasks').textContent.includes('需核对的工作文件') &&
           !document.body.innerText.includes('示例')
         """))
         click("settings")
         native("modal blocking", lambda c: c.state["modal"] and c.actions.isHidden()
-               and not c.buttons["overview"].isEnabled())
+               and not c.buttons["plan"].isEnabled())
         if baseline != "solid":
             expect("refraction active", lambda: js("!!document.querySelector('.sheet-lens.ready feImage')"))
             check_optics(window)
@@ -463,16 +472,22 @@ def main():
         js("document.querySelector('.menu-options input').click()")
         status("monitor restored", lambda b: b.stays_open() and b.timer.isValid())
         js("document.querySelector('.close').click()")
-        native("unblocked", lambda c: c.buttons["overview"].isEnabled() and not c.actions.isHidden())
+        native("unblocked", lambda c: c.buttons["plan"].isEnabled() and not c.actions.isHidden())
         click("toggle")
         native("compact sidebar", lambda c: c.compact and c.web.frame().origin.x == c.sidebar.frame().size.width < 100)
         native("centered compact icons", lambda c: all(
             b.frame().origin.x + b.frame().size.width / 2 == c.sidebar.frame().size.width / 2
-            and not b.title() for key, b in c.buttons.items() if key in (*PAGES, *SOURCES, "settings")))
+            and not b.title() for key, b in c.buttons.items() if key in (*PAGES, "settings")))
         click("toggle")
         native("alignment after restoring sidebar", aligned)
-        click("codex")
-        expect("filter from native control", lambda: js("document.querySelector('.inspector h2')?.textContent") == "Codex · 12345678")
+        click("sessions")
+        expect("sessions from native control", lambda: js("!!document.querySelector('.inspector h2')"))
+        js("""(() => {
+          const filter = document.querySelector('[aria-label="会话来源"]')
+          filter.value = 'codex'
+          filter.dispatchEvent(new Event('change'))
+        })()""")
+        expect("source filter", lambda: js("document.querySelector('.inspector h2')?.textContent") == "Codex · 12345678")
         js("document.querySelector('.inspector button.pill').click()")
         expect("persist mark", lambda: js("document.querySelector('.inspector button.pill').textContent.trim()") == "已保留")
         expect("real session file", lambda: js("document.querySelector('.member-list').textContent.includes('rollout-')"))
@@ -498,7 +513,11 @@ def main():
         native("protected debug log", lambda c: c.badge.stringValue() == "3")
         click("plan")
         expect("real candidates", lambda: js("document.querySelectorAll('.plan-item input').length") == 2)
-        js("document.querySelector('.plan-item input').click()")
+        js("document.querySelector('.select-files').click()")
+        expect("quick action only selects caches", lambda: js("""
+          !!document.querySelector('.suggested-files input:checked') &&
+          !document.querySelector('.optional-files input:checked, .old-tasks input:checked')
+        """))
         js("document.querySelector('.review-buttons .primary').click()")
         native("native confirmation", lambda c: c.window.attachedSheet() is not None)
         on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
@@ -513,16 +532,19 @@ def main():
           !document.querySelector('.expanded-task input:checked') &&
           document.querySelector('.protected-item').innerText.includes('outputs')
         """))
-        js("""document.querySelector('.plan-item input[aria-label="work"]').click()""")
+        js("""document.querySelector('.plan-item input[aria-label="工作文件 (work)"]').click()""")
         js("document.querySelector('.review-buttons .primary').click()")
         native("mixed cleanup confirmation", lambda c: c.window.attachedSheet() is not None)
 
-        def has_paths(c):
+        def sheet_views(c):
             def children(view):
                 yield view
                 for child in view.subviews():
                     yield from children(child)
-            views = list(children(c.window.attachedSheet().contentView()))
+            return list(children(c.window.attachedSheet().contentView()))
+
+        def has_paths(c):
+            views = sheet_views(c)
             if not any("KiB" in v.stringValue() and "保留 outputs" in v.stringValue()
                        for v in views if isinstance(v, NS.NSTextField)):
                 return False
@@ -572,6 +594,47 @@ def main():
         expect("uninstall rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
         assert (app / "Contents/Info.plist").exists()
         js("document.querySelector('.notice button').click()")
+
+        chatgpt = app_bundle(home, "ChatGPT", "com.openai.codex")
+        apps = window.data_bridge.library.applications
+        apps.verify_codex = lambda path: path == chatgpt
+        apps.is_running = lambda key: key == "com.openai.codex"
+        click("history")
+        click("apps")
+        expect("combined bundle found", lambda: js("document.querySelector('.app-row')?.innerText.includes('含 Codex')"))
+        js("document.querySelector('.app-row').click()")
+        expect("running inventory without controls", lambda: js("""
+          document.querySelector('.protected-item')?.innerText.includes('~/.codex') &&
+          !document.querySelector('.checklist input') && !!document.querySelector('.uninstall-status button')
+        """))
+        apps.is_running = lambda _: False
+        js("document.querySelector('.uninstall-status button').click()")
+        expect("Codex profile available", lambda: js("!!document.querySelector('.sensitive input')"))
+        js("document.querySelector('.uninstall-status button').click()")
+        expect("standard selection preserves profile", lambda: js("""
+          !!document.querySelector('.plan-item input:checked') && !document.querySelector('.sensitive input:checked')
+        """))
+        js("document.querySelector('.sensitive input').click()")
+        js("document.querySelector('.review-buttons .primary').click()")
+        expect("Codex profile preview", lambda: js("""
+          document.querySelector('.checklist .uninstall-note')?.innerText.includes('移走整个 ~/.codex')
+        """))
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("Codex confirmation", lambda c: c.window.attachedSheet() is not None)
+
+        def has_codex_warning(c):
+            views = sheet_views(c)
+            labels = " ".join(v.stringValue() for v in views if isinstance(v, NS.NSTextField))
+            text = " ".join(v.string() for v in views if isinstance(v, NS.NSTextView) and not v.isEditable())
+            return (all(s in labels for s in ("ChatGPT.app", "~/.codex", "登录信息", "工作树", "CLI"))
+                    and all(str(p) in text for p in (chatgpt, home / ".codex"))
+                    and str(task) not in text)
+
+        native("Codex confirmation lists both paths and personal data warning", has_codex_warning)
+        on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
+        expect("Codex uninstall rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
+        assert (chatgpt / "Contents/Info.plist").is_file() and (home / ".codex/config.toml").is_file()
+        js("document.querySelector('.notice button').click()")
         if baseline != "solid":
             click("history")
             expect("scan history", lambda: js("!!document.querySelector('.log .file-row')"))
@@ -596,16 +659,17 @@ def main():
             click("scan")
             native("cancelled", lambda c: not c.state["scanning"])
         expect("previous result", lambda: js("document.querySelector('.entry')?.innerText.includes('rollout-')"))
-        click("overview")
+        js("document.querySelector('.tab-group button:nth-child(3)').click()")
+        expect("baseline on disk trends", lambda: js("document.querySelector('.baseline')?.textContent.includes('已建立基线')"))
         expect("back to chart", lambda: js("!!document.querySelector('.source-row')"))
         js("document.querySelector('.source-row').click()")
-        native("state from web content", lambda c: c.selected == "sessions" and c.state["scope"] == "codex")
+        native("state from web content", lambda c: c.selected == "sessions")
+        expect("growth links to source", lambda: js("""document.querySelector('[aria-label="会话来源"]')?.value""") == "codex")
         on_main(lambda: window.native.setContentSize_((760, 580)))
         native("controls at minimum size", lambda c: c.actions.frame().origin.x == 760 - 181
                and c.sidebar.frame().size.height == c.web.frame().size.height == 580)
         expect("narrow document", lambda: js("innerWidth === 544 && innerHeight === 580"))
-        for key, name in (("disk", "磁盘分析"), ("plan", "清理计划"), ("apps", "应用卸载"), ("history", "操作记录"),
-                          ("overview", "空间概览"), ("sessions", "会话中心")):
+        for key, (name, _) in PAGES.items():
             click(key)
             expect(name, lambda: js("document.querySelector('h1').textContent") == name and js("""
               (() => {
@@ -618,6 +682,7 @@ def main():
               })()
             """))
         assert calls.read_text().splitlines() == ["codex"]
+        click("sessions")
         test_background()
         print(baseline, len(checks), "checks passed")
 

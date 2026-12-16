@@ -1,6 +1,7 @@
 """Run the real library against disposable data for each Playwright test."""
 
 import json
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,11 +28,20 @@ class Preferences:
 
 
 def main(home):
+    scenario = os.environ.get("AGENTDISK_TEST_SCENARIO", "")
+
     def move(path, _):
         # This test has no macOS Trash capability.
         assert path.is_relative_to(home)
+        if scenario == "uninstall-partial" and path == home / ".codex" and not (home / "failed-once").exists():
+            (home / "failed-once").touch()
+            return "failed", "临时目录拒绝移动", ""
+        if scenario == "partial" and path.name == "codex-tui.log.1":
+            return "failed", "临时目录拒绝移动", ""
         target = home / "test-trash" / path.name
         target.parent.mkdir(exist_ok=True)
+        if target.exists():
+            target = target.with_name(f"{len(list(target.parent.iterdir()))}-{target.name}")
         path.rename(target)
         return "moved", "已核对", str(target)
 
@@ -43,16 +53,34 @@ def main(home):
 
     populate(home)
     install_peers(home)
-    agent = planner.Planner(home, Preferences(), lambda *args: "auto")
+    preferences = Preferences()
+    if scenario == "first-use":
+        preferences.mode = "ask"
+    agent = planner.Planner(home, preferences, lambda *args: "auto")
     old_task(home)
     old_task(home, "最近的任务", days=1)
     app_bundle(home)
+    chatgpt = app_bundle(home, "ChatGPT", "com.openai.codex")
+    put(home, "Library/Preferences/com.openai.codex.plist")
+    if scenario == "many":
+        for i in range(62):
+            put(home, f"Library/Application Support/Codex/Cache/Cache_Data/{i:016x}_0", days=4)
     app_data(home)
     put(home, ".codex/log/codex-tui.log.1", days=3)
     put(home, CLAUDE_RECORD.replace("87654321", "99999999"), days=2)
     put(home, "Documents/Codex/demo/test.txt")
     library = Library(home, confirm=lambda rows, deadline: True, reveal=lambda _: None, mover=mover, target_mover=manage)
-    library.applications.is_running = lambda _: False
+    running = scenario == "running"
+
+    def is_running(key):
+        nonlocal running
+        if running and key == "com.openai.codex":
+            running = False
+            return True
+        return False
+
+    library.applications.is_running = is_running
+    library.applications.verify_codex = lambda path: path == chatgpt
     try:
         library.scan(Event(), lambda _: None, None)
         put(home, ".codex/files/more.bin", b"x" * (1024 * 1024))
@@ -69,9 +97,10 @@ def main(home):
                 elif op == "agentStatus":
                     result = agent.status()
                 elif op == "agentAnalyze":
-                    assert set(request["args"]) == {"snapshot"}
+                    prompt = request["args"].pop("prompt", False)
+                    assert type(prompt) is bool and set(request["args"]) == {"snapshot"}
                     summary = library.request("adviceSummary", request["args"])
-                    result = agent.analyze(summary, Event())
+                    result = agent.analyze(summary, Event(), prompt=prompt)
                 elif op == "agentConfigure":
                     result = agent.configure(request["args"]["mode"], Event())
                 elif op == "agentCheck":

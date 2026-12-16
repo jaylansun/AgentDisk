@@ -54,6 +54,11 @@ class Candidate:
     modified: float
     days: int = 30
 
+    @property
+    def rebuildable(self):
+        # Only the two allowlisted cache families support bulk selection.
+        return (self.root, self.kind) in (("cache", "Codex 网络缓存"), ("desktop", "Codex 可重建缓存"))
+
 
 class Limit(Exception):
     pass
@@ -302,8 +307,7 @@ class Catalog:
             "INSERT INTO nodes VALUES(?,?,?,0,?,?,?,1,?,?,?)",
             (directory, root.key, parts[-1], amount, item.st_size, item.st_mtime,
              identity(item), group.number, kind)).lastrowid
-        # Index once at the shortest supported age. The review and execution
-        # steps both enforce the user's selected retention interval.
+        # Recheck the age and allowlist both at review and at execution.
         candidate = allowed_kind(root.key, parts, item, self.started, days=1)
         # Empty log placeholders still belong to the usage index but
         # removing them would not recover any allocated blocks.

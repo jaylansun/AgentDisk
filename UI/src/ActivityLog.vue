@@ -6,7 +6,10 @@ import Pager from './Pager.vue'
 
 const { data, offset, busy, load } = usePage<Activity>('history', () => ({}))
 const states = { moved: '已移入', skipped: '跳过', failed: '失败', pending: '待核对' }
-const titles = { cleanup: '清理计划', files: '缓存与日志', task: '旧任务清理', uninstall: '应用卸载' }
+const titles = {
+  cleanup: '空间清理', files: '缓存与日志', task: '旧任务清理', uninstall: '应用卸载',
+  codexUninstall: 'Codex 应用卸载', codexRetry: 'Codex 卸载残留清理',
+}
 const moved = (items: Receipt[]) => items.reduce((n, x) => n + (x.status === 'moved' ? x.amount : 0), 0)
 </script>
 
@@ -28,6 +31,10 @@ const moved = (items: Receipt[]) => items.reduce((n, x) => n + (x.status === 'mo
             <span v-for="(label, key) in states" :key="key">
               {{ label }} {{ item.items.filter(x => x.status === key).length }}
             </span>
+          </small>
+          <small v-if="item.kind === 'codexUninstall' && item.items[0]?.status === 'moved'
+            && item.items.some(r => r.status === 'failed' || r.status === 'skipped')">
+            可在「应用卸载」复查 Codex 卸载残留。
           </small>
           <small>卷可用 {{ size(item.before) }} → {{ size(item.after) }}
             <template v-if="item.after != null && item.before != null">（{{ change(item.after - item.before) }}）</template>

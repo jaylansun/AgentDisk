@@ -15,7 +15,15 @@ const rows = computed(() => plan.value?.rows ?? props.items.filter(s => checked.
 const selectedSize = computed(() => size(rows.value.reduce((n, s) => n + s.amount, 0)))
 const preparing = ref(false)
 const disabled = computed(() => moving.value || scanning.value || preparing.value)
-const ready = computed(() => rows.value.some(s => s.kind === 'app'))
+const retry = computed(() => props.inspection.kind === 'codexRetry')
+const ready = computed(() => retry.value ? rows.value.length > 0 : rows.value.some(s => s.kind === 'app'))
+const profile = computed(() => props.items.find(s => s.kind === 'profile'))
+const standard = computed(() => props.items.filter(s => s.kind !== 'profile'))
+const selectedStandard = computed(() => standard.value.every(item => checked.value.includes(item.id)))
+function toggleStandard() {
+  const sensitive = profile.value && checked.value.includes(profile.value.id) ? [profile.value.id] : []
+  checked.value = selectedStandard.value ? sensitive : [...sensitive, ...standard.value.map(s => s.id)]
+}
 let alive = true
 function decline() {
   if (plan.value) void call('decline', { snapshot: snapshot.value, token: plan.value.token })
@@ -44,23 +52,33 @@ async function finish() {
 <template>
   <section ref="list" class="checklist">
     <template v-if="plan">
-      <h2>核对卸载清单</h2>
+      <h2>{{ retry ? '核对残留清单' : '核对卸载清单' }}</h2>
       <p class="secondary">仅移入系统废纸篓。请在两分钟内确认，磁盘可用空间可能不变。</p>
-      <p class="secondary">保留 {{ items.length - plan.rows.length }} 项未勾选的关联数据。
-        其他目录可能仍有残留，系统扩展请使用原厂卸载程序。</p>
+      <p v-if="profile" class="uninstall-note" role="status">{{ plan.rows.some(row => row.kind === 'profile')
+        ? '将移走整个 ~/.codex，包括会话、登录信息和工作树。请先备份需要保留的内容。'
+        : '将保留 ~/.codex，包括会话、登录信息和工作树。' }}</p>
+      <p v-if="items.length > plan.rows.length" class="secondary">保留 {{ items.length - plan.rows.length }} 项未勾选的关联数据。</p>
     </template>
-    <slot v-else/>
+    <template v-else>
+      <slot/>
+      <div v-if="inspection.kind === 'codexUninstall' && standard.length > 1" class="uninstall-status">
+        <span>{{ profile ? '~/.codex 需单独勾选' : '请核对每一项关联数据' }}</span>
+        <button class="link-button" :disabled="disabled" @click="toggleStandard">{{ selectedStandard
+          ? '取消勾选本体和关联数据' : '勾选本体和关联数据' }}</button>
+      </div>
+    </template>
     <div class="review-list">
       <SelectionRows v-model="checked" :items="items" :inspection="inspection" :preview="plan?.rows" :disabled="disabled"/>
     </div>
     <div v-if="items.length" class="review-buttons">
-      <span aria-live="polite">{{ !ready ? '请先勾选应用本体' : '已选 ' + rows.length + ' 项 · ' + selectedSize }}</span>
+      <span aria-live="polite">{{ ready ? '已选 ' + rows.length + ' 项 · ' + selectedSize
+        : retry ? '请勾选要清理的残留' : '请先勾选应用本体' }}</span>
       <template v-if="plan">
         <button class="pill neutral" :disabled="disabled" @click="decline">返回修改</button>
-        <button class="pill primary" :disabled="disabled" @click="finish">确认卸载…</button>
+        <button class="pill primary" :disabled="disabled" @click="finish">{{ retry ? '确认清理…' : '确认卸载…' }}</button>
       </template>
       <button v-else class="pill primary" :disabled="disabled || !ready" @click="preview">
-        预览卸载<ChevronRight :size="14"/>
+        {{ retry ? '预览清理' : '预览卸载' }}<ChevronRight :size="14"/>
       </button>
     </div>
   </section>

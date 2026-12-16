@@ -36,12 +36,25 @@ class PlannerTests(unittest.TestCase):
         self.agent = planner.Planner(self.home, self.prefs, self.approve)
         self.event = Event()
         self.summary = {
-            "Codex": {"1 天候选文件数": 2, "待人工核对的旧任务数": 3},
-            "Claude Code": {"1 天候选文件数": 2},
+            "Codex": {"可重建缓存数": 2, "历史日志数": 1, "待人工核对的旧任务数": 3},
+            "Claude Code": {"可重建缓存数": 0, "历史日志数": 2},
         }
 
     def analyze(self):
-        return self.agent.analyze(self.summary, self.event)
+        return self.agent.analyze(self.summary, self.event, prompt=True)
+
+    def test_first_scan_offers_analysis_without_a_sheet_or_model_call(self):
+        for _ in range(2):
+            self.assertEqual(self.agent.analyze(self.summary, self.event),
+                             {"status": "available", "provider": "codex"})
+        self.approve.assert_not_called()
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.prefs.values, {})
+        result = self.analyze()
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(self.agent.analyze(self.summary, self.event), result)
+        self.assertEqual(self.calls.read_text().splitlines(), ["codex"])
+        self.approve.assert_called_once()
 
     def bind(self, mode):
         self.prefs.setObject_forKey_(mode, planner.PREFERENCE)
@@ -131,7 +144,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(self.prefs.values, {"cleanupAnalyzer": "codex"})
         self.assertEqual(self.analyze()["status"], "done")
         self.summary["Codex"]["待人工核对的旧任务数"] = 0
-        self.assertEqual(self.analyze()["focus"], "files")
+        self.assertEqual(self.agent.analyze(self.summary, self.event)["focus"], "files")
         self.approve.assert_called_once()
         self.assertEqual(self.calls.read_text().splitlines(), ["codex", "codex"])
         self.assertEqual(self.prefs.values, {"cleanupAnalyzer": "codex"})

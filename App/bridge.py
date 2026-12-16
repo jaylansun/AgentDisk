@@ -94,6 +94,11 @@ class DataBridge(NS.NSObject):
         if rows[0].get("kind") == "app":
             title = f"卸载 {rows[0]['name']} 并移走所选数据？"
             warning = "关联数据可能含偏好和个人内容。不会取消订阅或清空废纸篓。"
+        elif rows[0].get("kind") in ("data", "codexData", "profile"):
+            title = "将选中的 Codex 卸载残留移入废纸篓？"
+        if any(row.get("kind") == "profile" for row in rows):
+            warning = ("将移走整个 ~/.codex，包括登录信息、会话、配置、生成图片和工作树。"
+                       "独立 Codex CLI 也会受影响。保留 ~/Documents/Codex，不会清空废纸篓。")
         total = sum(row["amount"] for row in rows)
         return self.ask(title, f"合计 {readable_size(total)}。{warning}", "移入废纸篓", deadline, True,
                         paths=[row["path"] for row in rows])
@@ -192,7 +197,8 @@ class DataBridge(NS.NSObject):
             if event.is_set() or self.closed:
                 raise Cancelled()
             if op == "agentAnalyze":
-                result = self.planner.analyze(value, event)
+                summary, prompt = value
+                result = self.planner.analyze(summary, event, prompt=prompt)
             elif op == "agentConfigure":
                 result = self.planner.configure(value, event)
             elif op == "agentInstall":
@@ -230,8 +236,10 @@ class DataBridge(NS.NSObject):
                 result = self.planner.status()
             elif op in AGENT_ACTIONS:
                 if op == "agentAnalyze":
+                    prompt = args.pop("prompt", False)
+                    require(type(prompt) is bool)
                     fields(args, snapshot=str)
-                    value = self.library.request("adviceSummary", args)
+                    value = self.library.request("adviceSummary", args), prompt
                 elif op == "agentConfigure":
                     fields(args, mode=str)
                     value = args["mode"]

@@ -14,16 +14,11 @@ else:
 
 
 PAGES = {
-    "overview": ("空间概览", "square.grid.2x2"),
+    "plan": ("空间清理", "paintbrush"),
     "disk": ("磁盘分析", "chart.pie"),
-    "sessions": ("会话中心", "bubble.left.and.bubble.right"),
-    "plan": ("清理计划", "paintbrush"),
     "apps": ("应用卸载", "app.dashed"),
+    "sessions": ("会话中心", "bubble.left.and.bubble.right"),
     "history": ("操作记录", "clock.arrow.circlepath"),
-}
-SOURCES = {
-    "codex": ("Codex", "terminal.fill"),
-    "claude": ("Claude Code", "sun.max.fill"),
 }
 APPEARANCES = {"light": NS.NSAppearanceNameAqua, "dark": NS.NSAppearanceNameDarkAqua}
 CHANNEL = "agentDiskChrome"
@@ -58,7 +53,7 @@ class WindowChrome(NS.NSObject):
         self.window.makeFirstResponder_(self.web)
         self.workspace = NS.NSWorkspace.sharedWorkspace()
         self.compact = False
-        self.state = dict(page="overview", scope="all", count=0, modal=False,
+        self.state = dict(page="plan", count=0, modal=False,
                           scanning=False, opaque=False, theme="auto")
         self.sidebar = self.actions = self.mode = None
         self.ready = False
@@ -130,14 +125,6 @@ class WindowChrome(NS.NSObject):
         self.badge = label("", 12, RECT(width - 65, self.buttons["plan"].frame().origin.y + 9, 42, 18), True)
         self.badge.setAlignment_(NS.NSTextAlignmentRight)
         rail.addSubview_(self.badge)
-        if not compact:
-            rail.addSubview_(label("数据来源", 12, RECT(RAIL_INSET + 1, y - 4, 150, 18), True))
-            y -= 47
-        else:
-            y -= 22
-        for key, (text, image) in SOURCES.items():
-            rail.addSubview_(self.button(key, text, image, row(y), icon=compact))
-            y -= 43
         settings = self.button("settings", "设置", "gearshape", row(14), icon=compact)
         settings.setAutoresizingMask_(0)
         settings.setKeyEquivalent_(",")
@@ -181,12 +168,11 @@ class WindowChrome(NS.NSObject):
         for key, button in self.buttons.items():
             button.setEnabled_(self.ready and not state["modal"])
             selected = key == state["page"]
-            source = state["page"] == "sessions" and key == state["scope"] and key in SOURCES
-            if key in PAGES or key in SOURCES:
-                button.setAccessibilitySelected_(selected or source)
-                color = NS.NSColor.controlAccentColor() if selected or source else NS.NSColor.labelColor()
+            if key in PAGES:
+                button.setAccessibilitySelected_(selected)
+                color = NS.NSColor.controlAccentColor() if selected else NS.NSColor.labelColor()
                 button.setContentTintColor_(color)
-        self.badge.setHidden_(self.compact or not state["count"])
+        self.badge.setHidden_(self.compact or not state["count"] or state["page"] == "plan")
         self.badge.setStringValue_(str(state["count"]) if state["count"] < 1000 else "999+")
         scan = self.buttons["scan"]
         text = "取消扫描" if state["scanning"] else "快速扫描"
@@ -231,11 +217,9 @@ class WindowChrome(NS.NSObject):
         if set(data) != self.state.keys():
             return
         state = dict(data)
-        if not all(isinstance(state[key], str) for key in ("page", "scope", "theme")):
+        if not all(isinstance(state[key], str) for key in ("page", "theme")):
             return
         if state["page"] not in PAGES or state["theme"] not in (*APPEARANCES, "auto"):
-            return
-        if state["scope"] not in (*SOURCES, "all", "shared", "saved"):
             return
         # WKScriptMessage decodes JavaScript numbers as doubles on macOS.
         count = state["count"]

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
-  AppWindow, BrushCleaning, ChartPie, ChevronRight, CircleCheck, History, LayoutGrid,
+  AppWindow, BrushCleaning, ChartPie, ChevronRight, CircleCheck, History,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
-import { size, sourceKeys, sources, when, total, type Page, type Scope, type Session } from './model'
+import { size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session } from './model'
 import { analyzing, connected, eligible, moving, notice, progress, refreshVolume, report, scan,
          scanning, start, usePage } from './library'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
+import CleanupResult from './CleanupResult.vue'
 import Applications from './Applications.vue'
 import Pager from './Pager.vue'
 import Disk from './Disk.vue'
@@ -25,11 +26,10 @@ const material = ref<Material>()
 const menu = ref<MenuOptions>()
 
 const pages = [
-  { key: 'overview', label: '空间概览', icon: LayoutGrid },
+  { key: 'plan', label: '空间清理', icon: BrushCleaning },
   { key: 'disk', label: '磁盘分析', icon: ChartPie },
-  { key: 'sessions', label: '会话中心', icon: MessagesSquare },
-  { key: 'plan', label: '清理计划', icon: BrushCleaning },
   { key: 'apps', label: '应用卸载', icon: AppWindow },
+  { key: 'sessions', label: '会话中心', icon: MessagesSquare },
   { key: 'history', label: '操作记录', icon: History },
 ] as const
 const themes = [
@@ -40,7 +40,9 @@ const themes = [
 const theme = ref<typeof themes[number]['key']>('auto')
 const opaque = ref(false)
 const compact = ref(false)
-const page = ref<Page>('overview')
+const page = ref<Page>('plan')
+const outcome = ref<MoveOutcome>()
+const diskView = ref<DiskView>('folders')
 const tabIndex = computed(() => pages.findIndex(p => p.key === page.value))
 const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
@@ -81,17 +83,25 @@ function handleKeys(event: KeyboardEvent) {
     if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
   }
 }
-function go(target: Page, source: Scope = 'all') {
+function go(target: Page, source: Scope = 'all', view: DiskView = 'folders') {
   if (moving.value) return
+  if (page.value !== target) outcome.value = undefined
   page.value = target
   if (target === 'sessions') {
     scope.value = source
     focus.value = undefined
   }
-  if (target === 'disk') diskSource.value = source
+  if (target === 'disk') {
+    diskView.value = view
+    diskSource.value = source
+  }
   if (target === 'plan') cleanupSource.value = source
   panel.value?.closest('.workspace')?.scrollTo(0, 0)
   panel.value?.scrollTo(0, 0)
+}
+function cleaned(result: MoveOutcome) {
+  outcome.value = result
+  go('plan')
 }
 function showResult(s?: Session) {
   if (!s || busy.value) return
@@ -104,13 +114,12 @@ if (props.desktop) {
     if (modal.value || moving.value) return
     if (command === 'settings' || command === 'search') return openModal(command)
     if (command === 'scan') return scan()
-    if (command === 'codex' || command === 'claude') return go('sessions', command)
     const target = pages.find(p => p.key === command)
     if (target) go(target.key)
   }, value => { material.value = value }, options => { menu.value = options })
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
-    page: page.value, scope: scope.value, count: Math.min(9999, cleanupCount.value),
+    page: page.value, count: Math.min(9999, cleanupCount.value),
     scanning: scanning.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
@@ -121,7 +130,7 @@ onMounted(() => {
   void start()
   window.addEventListener('focus', refreshVolume)
   timer = window.setInterval(() => {
-    if (page.value === 'overview' || page.value === 'disk') void refreshVolume()
+    if (page.value === 'plan' || page.value === 'disk') void refreshVolume()
   }, 15000)
 })
 onBeforeUnmount(() => {
@@ -146,22 +155,14 @@ onBeforeUnmount(() => {
             <button v-for="p in pages" :key="p.key" class="rail-link" :aria-label="p.label" :title="p.label"
               :aria-current="page === p.key ? 'page' : undefined" @click="go(p.key)">
               <component :is="p.icon" :size="18"/><span>{{ p.label }}</span>
-              <small v-if="p.key === 'plan' && cleanupCount">{{ cleanupCount }}</small>
+              <small v-if="p.key === 'plan' && page !== 'plan' && cleanupCount">{{ cleanupCount > 999 ? '999+' : cleanupCount }}</small>
             </button>
           </nav>
-          <div class="sources-nav">
-            <h3>数据来源</h3>
-            <button v-for="key in sourceKeys.slice(0, 2)" :key="key" class="rail-link" :title="sources[key].label"
-              :aria-label="sources[key].label" :aria-pressed="page === 'sessions' && scope === key"
-              @click="go('sessions', key)">
-              <Mark :kind="key"/><span>{{ sources[key].label }}</span>
-            </button>
-          </div>
           <button class="rail-link settings" title="设置" aria-label="设置" @click="openModal('settings', $event)">
             <Settings :size="18"/><span>设置</span>
           </button>
         </aside>
-        <main class="workspace">
+        <main class="workspace" :class="{ 'cleaning': page === 'plan' && report }">
           <header class="toolbar pywebview-drag-region">
             <h1 class="pywebview-drag-region">{{ title }}</h1>
             <div v-if="!desktop" class="tools">
@@ -179,31 +180,32 @@ onBeforeUnmount(() => {
             <div v-if="notice" role="alert" class="notice">
               <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
             </div>
+            <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
             <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
-            <Overview v-else-if="page === 'overview'" @disk="go('disk', $event)" @sessions="go('sessions', $event)"
-              @cleanup="go('plan')"/>
             <ActivityLog v-else-if="page === 'history'"/>
+            <Overview v-else-if="page === 'plan' && !report"/>
             <div v-else-if="!report" class="empty">
               <ScanLine/>{{ progress ? '正在建立本地索引' : '暂无扫描结果' }}
-              <button class="link-button" @click="scan()">{{ progress ? '取消扫描' : '快速扫描' }}</button>
+              <button v-if="!progress" class="link-button" @click="scan()">快速扫描</button>
             </div>
-            <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource" @cleanup="go('plan', $event)"/>
+            <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource" :view="diskView"
+              @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"/>
             <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '')"
               v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"/>
             <Review v-else-if="page === 'plan'" :key="report.snapshot" :source="cleanupSource"
-              @reviewed="go('history')"/>
+              @reviewed="cleaned" @disk="(scope, view) => go('disk', scope, view)" @apps="go('apps')"/>
             <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
-          <footer class="status">
+          <footer v-if="page !== 'plan' || !report" class="status">
             <span v-if="progress" role="status" class="scan-state">
               <progress></progress>{{ progress.label }} · {{ progress.files.toLocaleString() }} 个文件
             </span>
             <span v-else-if="moving" role="status">正在核对清理结果</span>
             <span v-else-if="report"><CircleCheck :size="14"/>上次扫描 {{ when(report.when, true) }}
-              <button class="link-button" @click="go('disk')">跳过 {{ total(report.skips) }} 项</button>
+              <button v-if="total(report.skips)" class="link-button" @click="go('disk')">跳过 {{ total(report.skips) }} 项</button>
             </span>
             <span v-else>{{ connected ? '等待扫描' : '未连接本地数据' }}</span>
-            <span v-if="analyzing" role="status"><progress></progress>正在分析清理计划</span>
+            <span v-if="analyzing" role="status"><progress></progress>正在分析清理项</span>
             <span v-else><ShieldCheck :size="14"/>本机扫描</span>
           </footer>
         </main>

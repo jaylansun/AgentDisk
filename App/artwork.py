@@ -13,6 +13,8 @@ def app_thumbnails(rows):
     """Render small system icons off screen on demand. Cap the total WebKit payload."""
     remaining = 1024 * 1024
     for row in rows:
+        if row.get("retry"):
+            continue
         if remaining <= 0:
             break
         with objc.autorelease_pool():

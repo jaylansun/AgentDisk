@@ -31,9 +31,10 @@ SCHEMA = {
 }
 INSTRUCTION = (
     '你负责 AgentDisk 的磁盘清理建议。只根据末尾分类统计输出单个 JSON 对象，'
-    '例如 {"focus":"tasks","reason":"旧任务占用较多，建议逐个核对工作目录中的源码。"}。'
+    '例如 {"focus":"tasks","reason":"工作文件占用较多，请先核对并备份需要保留的源码。"}。'
     'focus 只能为 files（缓存与日志）或 tasks（待人工核对的旧任务），选择有候选项且最值得先看的类别。'
-    '文件时间范围相互包含，不能相加。受保护和近期工作区不可选。'
+    '可重建缓存和历史日志分开统计。受保护和近期工作区不可选。'
+    '只推荐清理可重建缓存，日志和工作文件需要用户按需核对，不要求用户选择保留天数。'
     'reason 用一句简短中文说明为什么以及如何核对，限 60 字。不要复述数字或路径。'
     '缓存可重建，日志可用于排障。旧任务的 work 和 tmp 可能有唯一副本，outputs 始终保留。'
     '不得调用工具，不访问文件、网络或记忆，不提供命令，不假称已执行或承诺释放空间。'
@@ -181,11 +182,11 @@ class Planner:
         self.previous = self.result = None
         return self.status()
 
-    def analyze(self, summary, cancel):
+    def analyze(self, summary, cancel, *, prompt=False):
         if cancel.is_set():
             raise Cancelled()
         choices = set()
-        if any(group["1 天候选文件数"] for group in summary.values()):
+        if any(group["可重建缓存数"] or group["历史日志数"] for group in summary.values()):
             choices.add("files")
         if summary["Codex"]["待人工核对的旧任务数"]:
             choices.add("tasks")
@@ -200,6 +201,10 @@ class Planner:
             mode = next((name for name in PROVIDERS if self.lookup(name)["cli"]), None)
             if not mode:
                 return dict(status="local")
+            # A scan must never block first use of the local checklist. Only
+            # an explicit click can open the native first-use consent sheet.
+            if not prompt:
+                return dict(status="available", provider=mode)
             consent = self.authorize(mode, cancel, True)
             if cancel.is_set():
                 raise Cancelled()

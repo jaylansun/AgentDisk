@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -9,6 +10,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+from App.applications import CODEX_ID as BUNDLE_ID, codex_cli_busy, verified_codex
 from App.cleanup import execute
 from App.library import Library
 from App.storage import Unavailable
@@ -31,15 +33,18 @@ class ManagementTests(unittest.TestCase):
         self.confirmer = Mock(return_value=True)
         self.moved = []
         self.can_move = True
+        self.failures = set()
         self.busy = set()
         self.show = Mock()
 
         def move(path, info):
             self.assertTrue(path.is_relative_to(self.home))
-            if not self.can_move:
+            if not self.can_move or path in self.failures:
                 return "failed", "权限不足", ""
             target = self.home / "fixture-trash" / path.name
             target.parent.mkdir(exist_ok=True)
+            if target.exists():
+                target = target.with_name(f"{len(self.moved)}-{target.name}")
             path.rename(target)
             self.moved.append(path)
             return "moved", "已核对", str(target)
@@ -84,12 +89,15 @@ class ManagementTests(unittest.TestCase):
         put(extra, "secret.log")
         self.scan(extra)
         session = self.req("sessions", scope="claude", query="", order="size", minimum=0, offset=0)["rows"][0]
+        self.assertEqual(self.req("adviceSummary")["Claude Code"]["历史日志数"], 1)
         self.req("edit", id=session["id"], alias="confidential alias", saved=True)
         stats = self.req("adviceSummary")
         self.assertEqual(set(stats), {"Codex", "Claude Code"})
         self.assertTrue(all(type(v) in (int, float) for obj in stats.values() for v in obj.values()))
         self.assertEqual(stats["Codex"]["待人工核对的旧任务数"], 1)
-        self.assertEqual(stats["Claude Code"]["30 天候选文件数"], 0)
+        self.assertEqual(stats["Claude Code"]["可重建缓存数"], 0)
+        self.assertEqual(stats["Claude Code"]["历史日志数"], 0)
+        self.assertNotIn("天候选", json.dumps(stats, ensure_ascii=False))
         for secret in (str(self.home), self.task.name, self.app.name, CODEX_ID, CLAUDE_ID, "private_project",
                        "alias", "secret.log", "rollout-", "no messages", self.lib.catalog.snapshot):
             self.assertNotIn(secret, json.dumps(stats, ensure_ascii=False))
@@ -242,24 +250,41 @@ class ManagementTests(unittest.TestCase):
         self.assertFalse(any(row["path"] == str(empty) for row in self.req("candidates", offset=0)["rows"]))
         self.assertIsNotNone(self.lib.catalog.db.execute("SELECT 1 FROM nodes WHERE name=?", (empty.name,)).fetchone())
         self.assertEqual([row["name"] for row in self.detail()["rows"]], ["work"])
-        self.assertEqual(self.req("adviceSummary")["Codex"]["1 天候选文件数"], 2)
+        summary = self.req("adviceSummary")["Codex"]
+        self.assertEqual((summary["可重建缓存数"], summary["历史日志数"]), (1, 1))
 
-    def test_default_range_finds_only_actual_whitelisted_files(self):
+    def test_advice_by_impact_includes_all_eligible_files_but_never_recommends_logs(self):
         for item in self.lib.active.values():
             self.lib.catalog.roots[item.root].path.joinpath(*item.parts).unlink()
-        self.assertEqual(self.scan()["eligible"]["days"], 30)
+        self.assertEqual(self.scan()["eligible"]["count"], 0)
         put(self.home, ".codex/log/codex-tui.log.4", days=1.5)
-        value = self.scan()["eligible"]
-        self.assertEqual((value["days"], value["count"]), (1, 1))
-        self.assertEqual(value["ranges"]["claude"]["days"], 30)
+        self.assertEqual(self.scan()["eligible"]["count"], 1)
         put(self.home, DEBUG, days=9)
-        value = self.scan()["eligible"]
-        self.assertEqual((value["days"], value["count"]), (7, 1))
-        self.assertEqual(value["ranges"]["codex"]["days"], 1)
+        self.assertEqual(self.scan()["eligible"]["count"], 2)
+        logs = self.req("candidates", offset=0)
+        self.assertEqual(logs["suggestedCount"], 0)
+        self.assertEqual(logs["suggestedAmount"], 0)
+        self.assertTrue(all(not item["rebuildable"] for item in logs["rows"]))
+        self.assertEqual(self.req("candidates", offset=0, source="codex")["count"], 1)
         stats = self.req("adviceSummary")
-        self.assertEqual(stats["Claude Code"]["7 天候选文件数"], 1)
-        self.assertEqual(stats["Codex"]["1 天候选文件数"], 1)
-        self.assertGreater(stats["Codex"]["1 天缓存与日志 MiB"], 0)
+        self.assertEqual(stats["Claude Code"]["历史日志数"], 1)
+        self.assertEqual(stats["Codex"]["历史日志数"], 1)
+        self.assertEqual(stats["Codex"]["可重建缓存数"], 0)
+        self.assertGreater(stats["Codex"]["历史日志 MiB"], 0)
+
+    def test_only_recognized_cache_types_are_recommended_ahead_of_larger_logs(self):
+        put(self.home, ".codex/log/codex-tui.log.5", b"x" * 25000, days=28)
+        put(self.home, "Library/Caches/com.openai.codex/fsCachedData/" + CODEX_ID, days=4)
+        put(self.home, ".codex/cache/personal.txt", days=70)
+        put(self.home, ".codex/logs_2.sqlite", days=120)
+        self.scan()
+        page = self.req("candidates", offset=0)
+        caches = page["rows"][:2]
+        self.assertEqual([r["rebuildable"] for r in page["rows"]], [True, True, False, False, False])
+        self.assertEqual(page["suggestedCount"], 2)
+        self.assertEqual(page["suggestedAmount"], sum(x["amount"] for x in caches))
+        self.assertEqual(self.req("candidates", offset=0, source="claude")["suggestedCount"], 0)
+        self.assertFalse(any("/.codex/cache/" in r["path"] for r in page["rows"]))
 
     def test_finder_access_scoped_to_the_inspection(self):
         review = self.detail()
@@ -404,6 +429,226 @@ class ManagementTests(unittest.TestCase):
         self.assertTrue((self.user_data / "Caches" / (APP_ID + ".helper/private")).exists())
         self.assertTrue((self.task / "outputs/booklet.pdf").exists())
 
+    def codex_app(self, name="ChatGPT"):
+        self.app = app_bundle(self.home, name, BUNDLE_ID)
+        self.lib.applications.verify_codex = Mock(return_value=True)
+        return self.app
+
+    def test_codex_in_chatgpt_requires_a_separate_profile_and_retains_outputs(self):
+        app = self.codex_app()
+        profile = self.home / ".codex"
+        private = ["state_5.sqlite", "thread_history_1.sqlite-wal", "auth.json", "worktrees/demo/.git",
+                   "skills/sample/SKILL.md", "generated_images/image.png", "archived_sessions/demo.jsonl"]
+        for name in private:
+            put(profile, name)
+        (profile / "linked").symlink_to(self.task / "outputs", target_is_directory=True)
+        other = {
+            ".cache/codex-runtimes", "Library/Caches/Codex", "Library/Application Support/Codex",
+            "Library/Caches/com.openai.codex", "Library/Logs/com.openai.codex",
+            "Library/Application Support/com.openai.codex", "Library/HTTPStorages/com.openai.codex",
+        }
+        for path in other:
+            put(self.home, path + "/sample")
+        for path in ("Library/Preferences/com.openai.codex.plist", "Library/HTTPStorages/com.openai.codex.binarycookies"):
+            put(self.home, path)
+            other.add(path)
+        excluded = ["Library/Caches/com.openai.codex.helper/log", "Library/Application Support/com.openai.chat/db",
+                    "Library/Caches/com.openai.sky.CUAService/cache", "Library/Group Containers/" +
+                    "2DC432GLL2.com.openai.codex.notifications/data", "Library/Application Support/ChatGPT/shared",
+                    "Projects/sample/.codex/settings", ".claude/settings.json", ".local/bin/codex"]
+        for path in excluded:
+            put(self.home, path)
+        result = self.inspect_app()
+        self.lib.applications.verify_codex.assert_called_once_with(app)
+        selected = [Path(r["path"]) for r in result["rows"]]
+        self.assertEqual(selected[:2], [app, profile])
+        self.assertEqual(set(selected[2:]), {self.home / path for path in other})
+        self.assertEqual(len(selected), len(other) + 2)
+        row = result["rows"][1]
+        self.assertEqual(row["kind"], "profile")
+        self.assertEqual(row["amount"], inspect_tree(profile).amount)
+        self.assertFalse(row["examples"])
+        self.assertNotIn("auth.json", json.dumps(result))
+        self.assertIn(str(self.home / "Documents/Codex"), [row["path"] for row in result["protected"]])
+        with self.assertRaises(Unavailable):
+            self.preview(result, row["name"])
+        outcome = self.req("confirm", token=self.preview(result))
+        self.assertEqual(outcome["moved"], len(selected))
+        self.assertEqual(self.moved, selected)
+        self.assertEqual([r["path"] for r in self.confirmer.call_args.args[0]], [str(p) for p in selected])
+        self.assertTrue(all((self.home / "fixture-trash/.codex" / path).is_file() for path in private))
+        self.assertTrue(all((self.home / path).is_file() for path in excluded))
+        self.assertTrue((self.task / "outputs/booklet.pdf").exists())
+
+    def test_codex_bundle_without_profile_selection_preserves_the_entire_home(self):
+        self.codex_app("Codex")
+        review = self.inspect_app()
+        token = self.preview(review, "Codex.app", "Codex 桌面数据")
+        self.req("confirm", token=token)
+        self.assertEqual(self.moved, [self.app, self.user_data / "Application Support/Codex"])
+        self.assertTrue((self.home / RECORD).exists())
+
+    def test_codex_running_lists_read_only_profile_and_retry_issues_new_tokens(self):
+        self.codex_app()
+        self.lib.applications.is_running = lambda key: key == BUNDLE_ID
+        item = next(app for app in self.req("applications") if app["codex"])
+        review = self.req("inspectApp", id=item["id"])
+        self.assertFalse(review["rows"])
+        self.assertIn("退出", review["blocked"])
+        profile = review["protected"][0]
+        self.assertEqual(profile["path"], str(self.home / ".codex"))
+        self.assertEqual(profile["amount"], inspect_tree(self.home / ".codex").amount)
+        self.req("revealInspected", inspection=review["token"], index=0, protected=True)
+        self.show.assert_called_once_with(self.home / ".codex")
+        with self.assertRaises(Unavailable):
+            self.req("previewTargets", inspection=review["token"], ids=[profile["path"]])
+        self.lib.applications.is_running = lambda _: False
+        self.lib.applications.cli_busy = lambda: True
+        self.assertFalse(self.req("inspectApp", id=item["id"])["rows"])
+        self.lib.applications.cli_busy = lambda: False
+        ready = self.req("inspectApp", id=item["id"])
+        self.assertNotEqual(ready["token"], review["token"])
+        self.assertTrue(ready["rows"])
+        token = self.preview(ready)
+        self.lib.applications.cli_busy = lambda: True
+        self.req("confirm", token=token)
+        self.assertFalse(self.moved)
+
+    def test_codex_never_grants_profile_by_name_or_unverified_identifier(self):
+        self.app = app_bundle(self.home, "Codex", "org.example.codex")
+        result = self.inspect_app()
+        self.assertEqual([row["kind"] for row in result["rows"]], ["app"])
+        self.codex_app()
+        self.lib.applications.verify_codex.return_value = False
+        result = self.inspect_app()
+        self.assertFalse(result["rows"])
+        self.assertIn("签名", result["protected"][0]["reason"])
+        with patch("App.applications.subprocess.run", side_effect=OSError):
+            self.assertFalse(verified_codex(self.app))
+            self.assertTrue(codex_cli_busy())
+
+    def test_codex_external_location_and_linked_profile_never_selected(self):
+        self.codex_app()
+        custom = self.home / "elsewhere"
+        (self.home / ".codex").rename(custom)
+        (self.home / ".codex").symlink_to(custom, target_is_directory=True)
+        self.lib.codex_home = custom
+        self.scan()
+        result = self.inspect_app()
+        self.assertNotIn("profile", [r["kind"] for r in result["rows"]])
+        self.assertTrue({str(custom), str(self.home / ".codex")} <= {r["path"] for r in result["protected"]})
+        self.req("confirm", token=self.preview(result))
+        self.assertTrue((custom / "config.toml").exists())
+        self.assertTrue((self.home / ".codex").is_symlink())
+
+    def test_custom_home_nested_in_a_known_destination_cannot_be_moved_with_it(self):
+        self.codex_app()
+        external = self.home / ".codex/custom"
+        put(external, "project.txt")
+        self.lib.codex_home = external
+        self.scan()
+        result = self.inspect_app()
+        self.assertNotIn("profile", [r["kind"] for r in result["rows"]])
+        self.assertTrue(any("重叠" in r["reason"] for r in result["protected"]))
+        self.req("confirm", token=self.preview(result))
+        self.assertTrue((external / "project.txt").exists())
+
+    def test_codex_changed_or_busy_profile_stops_even_the_bundle_move(self):
+        self.codex_app()
+        token = self.preview(self.inspect_app())
+        put(self.home, ".codex/state.sqlite-wal")
+        result = self.req("confirm", token=token)
+        self.assertGreater(result["skipped"], 0)
+        self.assertFalse(self.moved)
+        self.scan()
+        token = self.preview(self.inspect_app())
+        self.busy.add(self.home / ".codex")
+        self.req("confirm", token=token)
+        self.assertFalse(self.moved)
+
+    def test_only_verified_codex_can_include_an_abandoned_ipc_socket(self):
+        self.codex_app()
+        profile = self.home / ".codex"
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(profile / "ipc"))
+        with self.assertRaises(Unavailable):
+            inspect_tree(profile)
+        result = self.inspect_app()
+        self.assertTrue(any(r["kind"] == "profile" for r in result["rows"]))
+        os.mkfifo(profile / "unknown-pipe")
+        self.assertFalse(any(r["kind"] == "profile" for r in self.inspect_app()["rows"]))
+
+    def fail_codex_data(self):
+        self.codex_app()
+        profile = self.home / ".codex"
+        self.failures.add(profile)
+        put(self.home, ".cache/codex-runtimes/example")
+        result = self.inspect_app()
+        token = self.preview(result, "ChatGPT.app", "Codex 个人数据（~/.codex）", "Codex 桌面数据")
+        outcome = self.req("confirm", token=token)
+        self.assertEqual((outcome["moved"], outcome["failed"], outcome["skipped"]), (1, 1, 1))
+        self.assertEqual(self.moved, [self.app])
+        self.failures.clear()
+        self.scan()
+        return profile
+
+    def test_failed_codex_data_can_be_reviewed_again_only_after_the_app_moved(self):
+        profile = self.fail_codex_data()
+        retry = next(a for a in self.req("applications") if a.get("retry"))
+        self.assertEqual(retry["name"], "Codex 卸载残留")
+        with self.assertRaises(Unavailable):
+            self.req("revealApp", id=retry["id"])
+        result = self.req("inspectApp", id=retry["id"])
+        self.assertEqual(result["kind"], "codexRetry")
+        desktop = self.home / "Library/Application Support/Codex"
+        self.assertEqual([r["path"] for r in result["rows"]], [str(profile), str(desktop)])
+        token = self.preview(result, "Codex 桌面数据")
+        self.req("confirm", token=token)
+        self.assertTrue(profile.exists())
+        self.assertEqual(set(self.lib.journal.codex_leftovers()), {str(profile)})
+        self.scan()
+        retry = next(a for a in self.req("applications") if a.get("retry"))
+        result = self.req("inspectApp", id=retry["id"])
+        self.assertEqual([r["path"] for r in result["rows"]], [str(profile)])
+        self.assertEqual(self.req("confirm", token=self.preview(result))["moved"], 1)
+        self.assertEqual(self.moved, [self.app, desktop, profile])
+        self.assertFalse(self.lib.journal.codex_leftovers())
+        self.assertTrue((self.home / ".cache/codex-runtimes/example").exists())
+        self.assertTrue((self.task / "outputs/booklet.pdf").exists())
+
+    def test_remainder_refuses_changed_data_new_bundles_and_forged_paths(self):
+        profile = self.fail_codex_data()
+        put(profile, "new-credentials")
+        with self.lib.journal.db as db:
+            db.execute("UPDATE receipts SET original=? WHERE status='skipped'", (str(self.task / "outputs"),))
+        retry = next(a for a in self.req("applications") if a.get("retry"))
+        result = self.req("inspectApp", id=retry["id"])
+        self.assertFalse(result["rows"])
+        self.assertEqual([p["path"] for p in result["protected"]], [str(profile)])
+        self.assertIn("卸载时不同", result["protected"][0]["reason"])
+        self.codex_app()
+        self.assertFalse(any(a.get("retry") for a in self.req("applications")))
+
+    def test_remainder_rechecks_installation_and_ignores_pending_work(self):
+        self.fail_codex_data()
+        retry = next(a for a in self.req("applications") if a.get("retry"))
+        result = self.req("inspectApp", id=retry["id"])
+        token = self.preview(result)
+        self.codex_app()
+        self.assertEqual(self.req("confirm", token=token)["skipped"], 2)
+        self.assertEqual(self.moved, [self.app])
+        with self.lib.journal.db as db:
+            db.execute("UPDATE receipts SET status='pending' WHERE op=(SELECT max(id) FROM operations)")
+        self.assertFalse(self.lib.journal.codex_leftovers())
+
+    def test_codex_preflight_failure_never_offers_a_data_only_uninstall(self):
+        self.codex_app()
+        self.can_move = False
+        token = self.preview(self.inspect_app())
+        self.req("confirm", token=token)
+        self.assertFalse(self.lib.journal.codex_leftovers())
+        self.assertFalse(self.moved)
+
     def test_failure_to_remove_bundle_never_moves_data(self):
         self.can_move = False
         token = self.preview(self.inspect_app())
@@ -466,6 +711,7 @@ class ManagementTests(unittest.TestCase):
         db = self.lib.journal.db
         with db:
             db.execute("ALTER TABLE operations DROP COLUMN kind")
+            db.execute("ALTER TABLE receipts DROP COLUMN fingerprint")
             db.execute("INSERT INTO operations VALUES(1,?,?,?)", (time.time(), 20, 21))
             db.execute("INSERT INTO receipts(op,node,original,amount) VALUES(1,1,'old',3)")
         self.lib.close()

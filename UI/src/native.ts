@@ -1,9 +1,8 @@
-import type { Page, Scope } from './model'
+import type { Page } from './model'
 
 // This channel only carries presentation state. Never pass paths, text or records.
 type WindowState = {
   page: Page
-  scope: Scope
   count: number
   scanning: boolean
   modal: boolean

@@ -91,15 +91,11 @@ class Library:
         protected = {g.uuid for g in self.catalog.groups.values() if g.key in self.saved}
         self.active = {i: c for i, c in self.catalog.candidates.items()
                        if not c.owner or (c.owner in known and c.owner not in protected)}
-        ranges = {}
-        for source in ("all", "codex", "claude"):
-            for days in (30, 7, 1):
-                files = self.choices(days, source)
-                if files:
-                    break
-            ranges[source] = dict(days=days if files else 30, count=len(files), amount=sum(x.amount for x in files))
-        old = tasks.summary(self.catalog, 7)
-        return dict(**ranges["all"], ranges=ranges, tasks=old["amount"], taskCount=old["reviewable"])
+        # The index already excludes recent, unrecognized and empty files.
+        # Present one inventory; the user decides by impact, never by cutoff.
+        old = tasks.summary(self.catalog, tasks.AGES[0])
+        return dict(count=len(self.active), amount=sum(x.amount for x in self.active.values()),
+                    tasks=old["amount"], taskCount=old["reviewable"])
 
     def choices(self, days, source):
         require(days in RETENTION_DAYS and source in ("all", "codex", "claude"))
@@ -112,7 +108,8 @@ class Library:
         root = c.roots[item.root]
         return dict(id=c.token(item.node), name=item.kind, path=str(root.path.joinpath(*item.parts)),
                     amount=item.amount, source=root.source, modified=item.modified,
-                    impact="下次使用时可能重新下载或编译。" if "缓存" in item.kind else "可能失去历史排障线索。")
+                    rebuildable=item.rebuildable,
+                    impact="可重新生成，下次使用可能需要下载。" if item.rebuildable else "不再需要排查问题时可删除。")
 
     def request(self, op, args):
         if op == "boot":
@@ -155,13 +152,15 @@ class Library:
             self.reveal(path)
             return True
         if op == "candidates":
-            args.setdefault("days", 30)
+            args.setdefault("days", 1)
             args.setdefault("source", "all")
             fields(args, offset=int, days=int, source=str)
-            choices = sorted(self.choices(args["days"], args["source"]), key=lambda x: -x.amount)
+            choices = sorted(self.choices(args["days"], args["source"]), key=lambda x: (not x.rebuildable, -x.amount))
             shorter = self.choices(1, args["source"]) if not choices and args["days"] > 1 else []
             start = args["offset"]
             return dict(rows=[self.candidate(x) for x in choices[start:start + PAGE]],
+                        suggestedCount=sum(x.rebuildable for x in choices),
+                        suggestedAmount=sum(x.amount for x in choices if x.rebuildable),
                         shorterCount=len(shorter), shorterAmount=sum(x.amount for x in shorter),
                         count=len(choices), amount=sum(x.amount for x in choices), more=len(choices) > start + PAGE)
         if op == "adviceSummary":
@@ -173,12 +172,13 @@ class Library:
             data = {}
             for source in ("codex", "claude"):
                 group = {"占用 MiB": mib(c.sizes[source])}
-                for days in (30, 7, 1):
-                    rows = self.choices(days, source)
-                    group[f"{days} 天缓存与日志 MiB"] = mib(sum(x.amount for x in rows))
-                    group[f"{days} 天候选文件数"] = len(rows)
+                rows = self.choices(1, source)
+                for category, rebuildable in (("可重建缓存", True), ("历史日志", False)):
+                    sizes = [x.amount for x in rows if x.rebuildable == rebuildable]
+                    group[category + " MiB"] = mib(sum(sizes))
+                    group[category + "数"] = len(sizes)
                 data[LABELS[source]] = group
-            old = tasks.summary(c, 7)
+            old = tasks.summary(c, tasks.AGES[0])
             data["Codex"].update({
                 "待人工核对的旧任务数": old["reviewable"],
                 "旧任务工作区 MiB": mib(old["amount"]),
@@ -189,18 +189,20 @@ class Library:
             })
             return data
         if op == "tasks":
+            args.setdefault("days", tasks.AGES[0])
             fields(args, days=int, offset=int)
             return tasks.summary(c, **args)
         if op == "applications":
             fields(args)
             self.reset_reviews()
-            return self.applications.list()
+            return self.applications.list(self.journal.codex_leftovers())
         if op == "revealApp":
             fields(args, id=str)
             require(self.reveal)
             self.reveal(self.applications.lookup(args["id"]).path)
             return True
         if op == "inspectTask":
+            args.setdefault("days", tasks.AGES[0])
             fields(args, id=str, days=int)
             self.plan = None
             require(args["id"] in self.task_reviews or len(self.task_reviews) < PAGE)
@@ -223,7 +225,11 @@ class Library:
         if op == "inspectApp":
             fields(args, id=str)
             self.reset_reviews()
-            self.inspection = self.applications.inspect(args["id"])
+            sizes = {c.roots[r["key"]].path: r["amount"] for r in c.root_info
+                     if r["id"] and not r["state"] and r["source"] == "codex"}
+            external = c.roots.get("external")
+            self.inspection = self.applications.inspect(args["id"], sizes=sizes,
+                                                       external=external.path if external else None)
             return self.inspection.public()
         if op == "revealInspected":
             fields(args, inspection=str, protected=bool, index=int)
@@ -246,7 +252,7 @@ class Library:
             return self.prepare([(self.inspection, selected)])
         if op == "preview":
             self.plan = None
-            args.setdefault("days", 30)
+            args.setdefault("days", 1)
             args.setdefault("source", "all")
             args.setdefault("work", [])
             fields(args, ids=list, days=int, source=str, work=list)
@@ -295,20 +301,22 @@ class Library:
             operation = self.journal.begin_paths(
                 ((x.node, row["path"], row["amount"]) for x, row in zip(items, rows)), free_space(), kind)
             try:
-                def record(*result):
-                    self.journal.record(operation, *result)
+                def record(item, status, reason, destination):
+                    retain = (kind == "codexUninstall" and item.kind != "app" and status in ("failed", "skipped"))
+                    self.journal.record(operation, item, status, reason, destination,
+                                        fingerprint=item.inventory.stamp if retain else None)
                 for review, selected in batches:
                     if review:
                         self.target_mover(review, selected, record)
                     else:
                         self.mover(c, selected, record)
                 self.journal.end(operation, free_space())
+                return self.journal.outcome(operation)
             finally:
                 c.close()
                 self.catalog = None
                 self.active = {}
                 self.reset_reviews()
-            return True
         raise Unavailable("不支持的操作")
 
     def plan_rows(self, batches):

@@ -4,14 +4,15 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-export const test = base.extend({
-  page: async ({ page }, use) => {
+export const test = base.extend<{ scenario: '' | 'running' | 'first-use' | 'many' | 'partial' | 'uninstall-partial' }>({
+  scenario: ['', { option: true }],
+  page: async ({ page, scenario }, use) => {
     const file = new URL('../dist/index.html', import.meta.url)
     const html = (await readFile(file, 'utf8'))
       .replace('<div id="agentdisk-app"', '<div id="agentdisk-app" data-channel="test"')
       .replace('<head>', '<head><link rel="icon" href="data:,">')
     const child = spawn('python3', [fileURLToPath(new URL('../../Tests/browser_host.py', import.meta.url))],
-      { stdio: ['pipe', 'pipe', 'inherit'] })
+      { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, AGENTDISK_TEST_SCENARIO: scenario } })
     const lines = createInterface({ input: child.stdout })
     const pending = new Map<number, (reply: unknown) => void>()
     lines.on('line', line => {
@@ -38,7 +39,7 @@ export const test = base.extend({
       ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort())
     try {
       await page.goto('https://agentdisk.test/')
-      await page.locator('.source-row:enabled').first().waitFor()
+      await page.locator('.cleanup-plan .select-files:enabled').waitFor()
       await use(page)
     } finally {
       child.stdin.end()

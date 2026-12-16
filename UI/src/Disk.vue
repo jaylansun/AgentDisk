@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, File, Folder, FolderPlus, FolderSearch, ShieldCheck } from '@lucide/vue'
-import { distribution, size, total, when, type Entry, type Scope } from './model'
+import { distribution, size, total, when, type DiskView, type Entry, type Scope } from './model'
 import { report, reveal, scan, scanning, usePage, volume } from './library'
 import Mark from './Mark.vue'
 import Pager from './Pager.vue'
+import UsageTrends from './UsageTrends.vue'
 
-const props = defineProps<{ source: string }>()
-defineEmits<{ cleanup: [source: Scope] }>()
+const props = defineProps<{ source: string, view: DiskView }>()
+defineEmits<{ cleanup: [source: Scope], sessions: [source: Scope] }>()
 const filter = ref(props.source)
 const parent = ref('')
-const largest = ref(false)
+const view = ref(props.view)
+const largest = computed(() => view.value === 'largest')
 const descending = ref(true)
 const list = ref<HTMLElement>()
 const parts = computed(() => distribution(volume.value, report.value))
 const custom = computed(() => report.value?.roots.find(r => r.custom))
-const { data, busy, offset, load } = usePage<Entry>('items', () => ({
+const { data, busy, offset, load } = usePage<Entry>('items', () => view.value === 'trends' ? undefined : ({
   parent: parent.value, largest: largest.value, descending: descending.value, group: '',
 }))
 const rows = computed(() => data.value.rows.filter(row =>
@@ -23,9 +25,14 @@ const rows = computed(() => data.value.rows.filter(row =>
 const current = computed(() => data.value.crumbs?.at(-1))
 watch(data, () => list.value?.scrollTo(0, 0))
 
-function show(id = '', big = false) {
+function show(id = '', selected: DiskView = 'folders') {
   parent.value = id
-  largest.value = big
+  view.value = selected
+  if (selected !== 'folders') filter.value = 'all'
+}
+function inspect(key: string) {
+  show()
+  filter.value = key === 'codex' || key === 'claude' ? key : 'all'
 }
 </script>
 
@@ -46,63 +53,73 @@ function show(id = '', big = false) {
       <span v-for="part in parts.slice(0,-1)" :key="part.id"
         :style="{ width: part.amount / volume.total * 100 + '%', background: 'var(--'+part.color+')' }"/>
     </div>
-    <p class="secondary scan-tally">
-      已扫描 {{ report.files.toLocaleString() }} 个文件 · 占用 {{ size(total(report.sizes)) }}
-      · 逻辑大小 {{ size(report.logical) }} · 可用 {{ size(volume?.free) }}
-    </p>
+    <div v-if="volume" class="legend">
+      <button v-for="part in parts.slice(0, -1)" :key="part.id" @click="inspect(part.id)">
+        <i class="dot" :style="{ background: 'var(--'+part.color+')' }"></i>
+        <span>{{ part.label }}</span><strong>{{ size(part.amount) }}</strong>
+      </button>
+    </div>
     <div v-if="custom" class="notice">
       <span>本次自选目录 {{ custom.path }}</span>
       <button class="link-button" :disabled="scanning" @click="scan('forget')">移出范围</button>
     </div>
-    <details v-if="total(report.skips)" class="skip-list">
-      <summary>{{ report.complete ? '按规则排除' : '扫描不完整' }} · 跳过 {{ total(report.skips) }} 项</summary>
+    <details class="skip-list">
+      <summary>{{ report.complete ? '已扫描' : '部分未读' }} {{ report.files.toLocaleString() }} 个文件
+        <template v-if="total(report.skips)"> · 跳过 {{ total(report.skips) }} 项</template>
+      </summary>
+      <p class="secondary scan-tally">占用 {{ size(total(report.sizes)) }} · 逻辑大小 {{ size(report.logical) }}
+        · 磁盘可用 {{ size(volume?.free) }}</p>
       <span v-for="(count, reason) in report.skips" :key="reason">{{ reason }} {{ count }}</span>
     </details>
     <div class="section-heading small-heading disk-tabs">
       <div class="tab-group">
-        <button :aria-pressed="!largest" @click="show()">目录</button>
-        <button :aria-pressed="largest" @click="show('', true)">大文件</button>
+        <button :aria-pressed="view === 'folders'" @click="show()">目录</button>
+        <button :aria-pressed="largest" @click="show('', 'largest')">大文件</button>
+        <button :aria-pressed="view === 'trends'" @click="show('', 'trends')">占用趋势</button>
       </div>
-      <select v-if="!largest && !parent" v-model="filter" aria-label="目录来源">
+      <select v-if="view === 'folders' && !parent" v-model="filter" aria-label="目录来源">
         <option value="all">全部来源</option><option value="codex">Codex</option>
         <option value="claude">Claude Code</option>
       </select>
-      <button class="link-button" @click="descending = !descending">
+      <button v-if="view !== 'trends'" class="link-button" @click="descending = !descending">
         按大小<component :is="descending ? ArrowDown : ArrowUp" :size="14"/>
       </button>
     </div>
-    <div v-if="parent" class="crumbs">
-      <button class="link-button" @click="show()">扫描范围</button>
-      <template v-for="part in data.crumbs" :key="part.id">
-        <ChevronRight :size="12"/><button class="link-button" @click="show(part.id)">{{ part.name }}</button>
-      </template>
-    </div>
-    <p v-if="parent && current" class="secondary">
-      此目录共 {{ current.files.toLocaleString() }} 个文件 · 占用 {{ size(current.amount) }}
-      · 逻辑大小 {{ size(current.logical) }}
-    </p>
-    <div ref="list" class="entry-list" :aria-busy="busy">
-      <div v-for="row in rows" :key="row.key || row.id" class="entry">
-        <button class="file-row" :disabled="!row.id || busy" :title="row.path"
-          @click="row.key || row.folder ? show(row.id) : reveal(row.id)">
-          <Mark v-if="row.key" :kind="row.source"/><Folder v-else-if="row.folder" :size="19"/>
-          <File v-else :size="18"/>
-          <span class="truncate">{{ row.name }}
-            <small v-if="row.key || largest" class="truncate">{{ row.path }}</small>
-            <small v-if="row.id && !row.duplicate" class="truncate">
-              {{ row.files.toLocaleString() }} 个文件 · {{ when(row.modified) }} · 逻辑 {{ size(row.logical) }}
-            </small>
-          </span>
-          <b v-if="row.duplicate">已计入<small>查看目录</small></b>
-          <b v-else>{{ row.id ? size(row.amount) : '—' }}<small v-if="row.state">{{ row.state }}</small></b>
-          <ChevronRight v-if="row.key || row.folder" :size="14"/>
-        </button>
-        <button v-if="row.id" class="finder" title="在 Finder 中显示" :aria-label="'在 Finder 中显示 ' + row.name"
-          @click="reveal(row.id)"><FolderSearch :size="16"/></button>
+    <UsageTrends v-if="view === 'trends'" @folders="inspect('all')" @sessions="$emit('sessions', $event)"/>
+    <template v-else>
+      <div v-if="parent" class="crumbs">
+        <button class="link-button" @click="show()">扫描范围</button>
+        <template v-for="part in data.crumbs" :key="part.id">
+          <ChevronRight :size="12"/><button class="link-button" @click="show(part.id)">{{ part.name }}</button>
+        </template>
       </div>
-      <div v-if="!busy && !rows.length" class="empty">此处没有可显示的项目</div>
-    </div>
-    <Pager :offset="offset" :more="data.more" :length="rows.length" @load="load"/>
-    <p class="quiet-note"><ShieldCheck :size="15"/>按分配块估算占用，硬链接只计一次。自选目录仅供查看。</p>
+      <p v-if="parent && current" class="secondary">
+        此目录共 {{ current.files.toLocaleString() }} 个文件 · 占用 {{ size(current.amount) }}
+        · 逻辑大小 {{ size(current.logical) }}
+      </p>
+      <div ref="list" class="entry-list" :aria-busy="busy">
+        <div v-for="row in rows" :key="row.key || row.id" class="entry">
+          <button class="file-row" :disabled="!row.id || busy" :title="row.path"
+            @click="row.key || row.folder ? show(row.id) : reveal(row.id)">
+            <Mark v-if="row.key" :kind="row.source"/><Folder v-else-if="row.folder" :size="19"/>
+            <File v-else :size="18"/>
+            <span class="truncate">{{ row.name }}
+              <small v-if="row.key || largest" class="truncate">{{ row.path }}</small>
+              <small v-if="row.id && !row.duplicate" class="truncate">
+                {{ row.files.toLocaleString() }} 个文件 · {{ when(row.modified) }} · 逻辑 {{ size(row.logical) }}
+              </small>
+            </span>
+            <b v-if="row.duplicate">已计入<small>查看目录</small></b>
+            <b v-else>{{ row.id ? size(row.amount) : '—' }}<small v-if="row.state">{{ row.state }}</small></b>
+            <ChevronRight v-if="row.key || row.folder" :size="14"/>
+          </button>
+          <button v-if="row.id" class="finder" title="在 Finder 中显示" :aria-label="'在 Finder 中显示 ' + row.name"
+            @click="reveal(row.id)"><FolderSearch :size="16"/></button>
+        </div>
+        <div v-if="!busy && !rows.length" class="empty">此处没有可显示的项目</div>
+      </div>
+      <Pager :offset="offset" :more="data.more" :length="rows.length" @load="load"/>
+      <p class="quiet-note"><ShieldCheck :size="15"/>按分配块估算占用，硬链接只计一次。自选目录仅供查看。</p>
+    </template>
   </section>
 </template>

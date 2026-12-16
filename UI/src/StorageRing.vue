@@ -2,10 +2,10 @@
 import { computed, ref, useId } from 'vue'
 import { size, type Slice } from './model'
 
-const props = defineProps<{ highlight?: string, distribution: Slice[], capacity: number, used: number }>()
+const props = defineProps<{ distribution: Slice[], capacity: number, used: number }>()
 const emit = defineEmits<{ choose: [category: string] }>()
 const hover = ref<string>()
-const active = computed(() => props.distribution.find(part => part.id === (hover.value ?? props.highlight)))
+const active = computed(() => props.distribution.find(part => part.id === hover.value))
 const uid = 'ad-ring-' + useId()
 
 // Slightly rounded corners leave the segment angles proportional to storage use.

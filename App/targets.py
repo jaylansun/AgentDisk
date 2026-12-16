@@ -27,7 +27,7 @@ class Inventory:
     examples: tuple
 
 
-def inspect_tree(path, *, work=False, limit=300_000, timeout=25):
+def inspect_tree(path, *, work=False, codex_data=False, limit=300_000, timeout=25):
     """Fingerprint metadata below an anchored parent. Never open file contents."""
     digest = hashlib.sha256()
     deadline = time.monotonic() + timeout
@@ -46,6 +46,8 @@ def inspect_tree(path, *, work=False, limit=300_000, timeout=25):
             raise Unavailable("包含云端占位或其他卷，已保护")
         if depth == 0 and not (stat.S_ISREG(item.st_mode) or stat.S_ISDIR(item.st_mode)):
             raise Unavailable("链接或特殊文件不参与清理")
+        if codex_data and item.st_uid != os.getuid():
+            raise Unavailable("包含其他用户的数据，已保护")
         if work and protected_work(name, item):
             raise Unavailable("包含仓库、交付目录或其他用户的数据，已保护")
         if depth == 1 and len(examples) < 6 and name.isprintable():
@@ -70,6 +72,10 @@ def inspect_tree(path, *, work=False, limit=300_000, timeout=25):
                 linked.add(item.st_ino)
             amount += item.st_blocks * 512
             files += 1
+        elif codex_data and stat.S_ISSOCK(item.st_mode):
+            # The desktop app can leave an IPC socket after exit. Move it only
+            # inside the whole reviewed directory, never open or connect to it.
+            pass
         elif not stat.S_ISLNK(item.st_mode):
             raise Unavailable("包含特殊文件，已保护")
         # A symlink inside the directory moves as a link, never as its target.
@@ -79,6 +85,10 @@ def inspect_tree(path, *, work=False, limit=300_000, timeout=25):
         digest.update(repr((str(path), device, os.fstat(parent).st_ino)).encode())
         visit(parent, path.name, 0)
     return Inventory(digest.digest(), amount, files, modified, tuple(examples))
+
+
+def inventory(path, kind):
+    return inspect_tree(path, work=kind == "work", codex_data=kind in ("profile", "codexData"))
 
 
 @dataclass(frozen=True)
@@ -94,7 +104,7 @@ class Target:
     def public(self):
         info = self.inventory
         return dict(id=self.token, name=self.name, path=str(self.path), amount=info.amount, kind=self.kind,
-                    modified=info.modified, impact=self.impact, files=info.files, examples=info.examples)
+                    modified=info.modified, impact=self.impact, files=info.files, examples=info.examples if self.kind == "work" else ())
 
 
 @dataclass
@@ -104,9 +114,10 @@ class Inspection:
     check: Callable
     targets: list = field(default_factory=list)
     protected: list = field(default_factory=list)
+    blocked: str = ""
     token: str = field(default_factory=lambda: secrets.token_hex(16))
 
-    def add(self, path, name, impact, kind, *, cutoff=None, single_file=False):
+    def add(self, path, name, impact, kind, *, cutoff=None, single_file=False, expected_stamp=None):
         try:
             if not str(path).isprintable():
                 raise Unavailable("路径包含控制字符，已保护")
@@ -117,26 +128,29 @@ class Inspection:
             expected = stat.S_ISREG if single_file else stat.S_ISDIR
             if not expected(meta.st_mode):
                 raise Unavailable("项目类型不匹配，已保护")
-            info = inspect_tree(path, work=kind == "work")
+            info = inventory(path, kind)
+            if expected_stamp is not None and info.stamp != expected_stamp:
+                raise Unavailable("内容与卸载时不同，已保护。请在 Finder 核对。")
             if cutoff is not None and info.modified > cutoff:
                 raise Unavailable("上次扫描后有新写入，请重新扫描")
             self.targets.append(Target(len(self.targets) + 1, name, path, info, impact, kind))
         except (OSError, Unavailable) as exc:
             self.protect(path, str(exc) if isinstance(exc, Unavailable) else "没有权限或位置已变化")
 
-    def protect(self, path, reason):
-        self.protected.append(dict(path=str(path), reason=reason))
+    def protect(self, path, reason, **details):
+        self.protected.append(dict(path=str(path), reason=reason, **details))
 
     def public(self):
         return dict(token=self.token, name=self.name, kind=self.kind,
-                    rows=[t.public() for t in self.targets], protected=self.protected)
+                    rows=[t.public() for t in self.targets], protected=self.protected, blocked=self.blocked)
 
     def select(self, token, ids):
         if (token != self.token or not 1 <= len(ids) <= 50 or not all(type(i) is str for i in ids)
                 or len(set(ids)) != len(ids)):
             raise Unavailable("请展开项目并重新选择")
         selected = [t for t in self.targets if t.token in ids]
-        if len(selected) != len(ids) or (self.kind == "uninstall" and selected[0].kind != "app"):
+        requires_app = self.kind in ("uninstall", "codexUninstall")
+        if len(selected) != len(ids) or (requires_app and selected[0].kind != "app"):
             raise Unavailable("请重新选择要卸载的应用及关联数据")
         return selected
 
@@ -156,7 +170,7 @@ def idle(path):
 def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_trash):
     """Fail before moving anything on a stale selection. Move the app first."""
     def verify(item):
-        current = inspect_tree(item.path, work=item.kind == "work")
+        current = inventory(item.path, item.kind)
         if current != item.inventory:
             raise Unavailable("内容或位置已变化，请重新检查")
 

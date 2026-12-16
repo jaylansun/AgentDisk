@@ -122,7 +122,8 @@ class LibraryTests(unittest.TestCase):
         name = "Library/Logs/com.openai.codex/2026/01/02/codex-desktop-" + CLAUDE_ID + "-123-t1-i0-010203-0.log"
         put(self.home, name, days=40)
         put(self.home, name.replace("/01/02", "/99/99"), days=40)
-        self.assertEqual(self.scan()["eligible"]["count"], 4)
+        self.assertEqual(self.scan()["eligible"]["count"], 5)
+        self.assertEqual(self.request("candidates", offset=0, days=30)["count"], 4)
         self.assertTrue(self.choice(name))
 
     def test_debug_without_a_known_parent_stays_protected(self):
@@ -181,10 +182,12 @@ class LibraryTests(unittest.TestCase):
         path.rename(path.with_suffix(".safe"))
         put(self.home, DEBUG, days=50)
         with patch("App.library.free_space", return_value=12345):
-            self.assertTrue(self.request("confirm", token=token))
+            outcome = self.request("confirm", token=token)
         self.assertEqual(self.moved, [self.home / ROTATION])
         history = self.library.request("history", {"offset": 0})["rows"]
         self.assertEqual(history[0]["before"], history[0]["after"])
+        moved = next(row for row in history[0]["items"] if row["status"] == "moved")
+        self.assertEqual(outcome, dict(moved=1, skipped=2, failed=0, pending=0, amount=moved["amount"]))
         self.assertCountEqual([x["status"] for x in history[0]["items"]], ["moved", "skipped", "skipped"])
         self.assertIsNone(self.library.catalog)
         self.assertEqual(self.scan()["eligible"]["count"], 2)
@@ -195,7 +198,8 @@ class LibraryTests(unittest.TestCase):
         parent.rename(parent.with_name("renamed"))
         parent.symlink_to(parent.with_name("renamed"))
         self.busy = None
-        self.assertTrue(self.request("confirm", token=token))
+        self.assertEqual(self.request("confirm", token=token),
+                         dict(moved=0, skipped=2, failed=0, pending=0, amount=0))
         rows = self.library.request("history", {"offset": 0})["rows"][0]["items"]
         self.assertTrue(all(row["status"] == "skipped" for row in rows))
         self.assertFalse(self.moved)
