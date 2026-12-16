@@ -59,7 +59,7 @@ class Library:
         self.target_mover = target_mover
         self.applications = Applications(self.home, system=home is None)
         self.catalog = self.extra = self.plan = self.inspection = None
-        self.risk = self.quick = None
+        self.risk = self.quick = self.comparison = None
         self.hold_next_scan = set()
         self.task_reviews = {}
         self.journal = Journal(self.home)
@@ -71,7 +71,7 @@ class Library:
         self.journal.db.close()
 
     def reset_reviews(self):
-        self.plan = self.inspection = None
+        self.plan = self.inspection = self.comparison = None
         self.task_reviews.clear()
 
     def scan(self, cancel, progress, extra):
@@ -104,7 +104,8 @@ class Library:
         self.active = self.risk.active
         self.quick = safe_cleanup.CachePlan(self.catalog.roots, self.active.values())
         self.quick.inherit_startup(startup)
-        return dict(**self.risk.public(), quick=self.quick.summary)
+        return dict(**self.risk.public(), quick=self.quick.summary,
+                    insights=self.catalog.insights.summary(self.catalog, self.risk, self.saved))
 
     def invalidate(self):
         if self.catalog:
@@ -160,6 +161,23 @@ class Library:
                     risk=item.risk, rebuildable=item.rebuildable,
                     impact="可重新生成，下次使用可能需要下载。" if item.rebuildable else "不再需要排查问题时可删除。")
 
+    def compare_media(self, snapshot, cancel, progress, authorize, *, scope):
+        """Only the native bridge can authorize reading media. Accept no paths or file IDs."""
+        c = self.catalog
+        require(c and c.snapshot == snapshot)
+        require(scope in ("pairs", "all"))
+        summary = c.media.summary(self.risk if scope == "pairs" else None)
+        require(summary["count"] and not cancel.is_set())
+        if not authorize(summary) or cancel.is_set():
+            raise Cancelled()
+        self.reset_reviews()
+        result = c.media.compare(c, self.risk, cancel, progress, focused=scope == "pairs")
+        if cancel.is_set():
+            raise Cancelled()
+        self.comparison = result
+        self.inspection = result.inspection
+        return result.page()
+
     def request(self, op, args):
         if op == "boot":
             fields(args)
@@ -181,12 +199,17 @@ class Library:
             raise Unavailable("扫描结果已更新，请重新选择")
         args = {k: v for k, v in args.items() if k != "snapshot"}
         if op == "items":
-            fields(args, parent=str, group=str, largest=bool, descending=bool, offset=int)
-            require(sum(bool(args[k]) for k in ("parent", "group", "largest")) <= 1)
+            args.setdefault("category", "")
+            fields(args, parent=str, group=str, largest=bool, descending=bool, offset=int, category=str)
+            require(sum(bool(args[k]) for k in ("parent", "group", "largest", "category")) <= 1)
+            if args["category"]:
+                require(tuple(args["category"].split("/")) in c.insights.totals)
             return c.items(**args, classify=self.risk.level)
         if op == "sessions":
             args.setdefault("anchor", "")
-            fields(args, scope=str, order=str, query=str, minimum=int, offset=int, anchor=str)
+            args.setdefault("subset", "")
+            fields(args, scope=str, order=str, query=str, minimum=int, offset=int, anchor=str, subset=str)
+            require(args["subset"] in ("", "inactive", "archived"))
             require(args["scope"] in (*LABELS, "saved", "all", "search") and args["order"] in ("recent", "size"))
             require(args["minimum"] in (0, 1, 10, 100, 1024))
             args["minimum"] *= 1024 * 1024
@@ -230,6 +253,7 @@ class Library:
             def mib(amount):
                 return round(amount / 1048576, 3)
             data = {}
+            sessions = c.insights.summary(c, self.risk, self.saved)["sessions"]
             for source in ("codex", "claude"):
                 group = {"占用 MiB": mib(c.sizes[source])}
                 rows = self.choices(1, source)
@@ -237,6 +261,8 @@ class Library:
                     sizes = [x.amount for x in rows if x.rebuildable == rebuildable]
                     group[category + " MiB"] = mib(sum(sizes))
                     group[category + "数"] = len(sizes)
+                group.update(c.insights.stats(source))
+                group["待核对会话数"] = sessions[source]["inactiveCount"] + sessions[source]["archivedCount"]
                 data[LABELS[source]] = group
             old = self.risk.task_page()
             data["Codex"].update({
@@ -246,8 +272,36 @@ class Library:
                 "受保护工作区 MiB": mib(old["held"]),
                 "近期任务数": old["recentCount"],
                 "近期工作区 MiB": mib(old["recent"]),
+                "未比对的同大小媒体数": c.media.summary()["count"],
             })
             return data
+        if op in ("mediaPage", "mediaMembers"):
+            fields(args, inspection=str, offset=int, **({"group": int} if op == "mediaMembers" else {}))
+            require(self.comparison and self.inspection is self.comparison.inspection
+                    and self.inspection.token == args["inspection"])
+            if op == "mediaMembers":
+                return self.comparison.members(args["group"], args["offset"])
+            return self.comparison.page(args["offset"])
+        if op == "releaseMedia":
+            fields(args, inspection=str)
+            if self.comparison and self.comparison.inspection.token == args["inspection"]:
+                if self.inspection is self.comparison.inspection:
+                    self.inspection = self.plan = None
+                self.comparison = None
+            return True
+        if op == "timeline":
+            fields(args, offset=int)
+            return tasks.timeline(c, self.risk.timeline, args["offset"])
+        if op == "pinTask":
+            fields(args, id=str, saved=bool)
+            number = c.decode(args["id"])
+            row = next((r for r in self.risk.timeline if r["number"] == number), None)
+            require(row)
+            c.reveal(args["id"])
+            self.journal.update(row["key"], args["saved"], "")
+            self.saved, self.aliases = self.journal.preferences()
+            self.reset_reviews()
+            return self.eligible()
         if op == "tasks":
             args.setdefault("days", tasks.AGES[0])
             fields(args, days=int, offset=int)

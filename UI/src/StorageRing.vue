@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
+import { GlassCard } from '@thegw/liquidglass-vue'
 import { size, type Slice } from './model'
 
-const props = defineProps<{ distribution: Slice[], capacity: number, used: number }>()
+const props = defineProps<{ distribution: Slice[], capacity: number, used: number, glass?: boolean }>()
 const emit = defineEmits<{ choose: [category: string] }>()
 const hover = ref<string>()
 const active = computed(() => props.distribution.find(part => part.id === hover.value))
@@ -46,7 +47,9 @@ const slices = computed(() => {
         :class="{ faded: active && active.id !== slice.id, chosen: active?.id === slice.id, interactive: slice.id !== 'free' }"
         @mouseenter="hover = slice.id" @click="slice.id !== 'free' && emit('choose', slice.id)"/>
     </svg>
-    <div class="ring-label">
+    <GlassCard v-if="glass" class="capacity-glass rounded-full" aria-hidden="true" :live="false"
+      :swell="false" :tint="0.13" :blur="1.8" :optics="{ refraction: 1.7, dispersion: .2, cursorLight: false }"/>
+    <div class="ring-label" data-glass-skip>
       <strong v-if="active" class="amount">{{ size(active.amount) }}</strong>
       <strong v-else>{{ Math.round(used / capacity * 100) }}<small>%</small></strong>
       <span>{{ active?.label ?? '已使用' }}</span>

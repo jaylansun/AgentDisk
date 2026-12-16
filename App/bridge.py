@@ -92,6 +92,8 @@ class DataBridge(NS.NSObject):
         warning = "不会清空废纸篓，磁盘可用空间可能不变。"
         if any(row.get("kind") == "work" for row in rows):
             warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。" + warning
+        if rows[0].get("kind") == "duplicate":
+            warning = "保留同任务的 outputs 副本。工作文件被移走后，脚本中的原路径可能失效。" + warning
         if rows[0].get("kind") == "app":
             title = f"卸载 {rows[0]['name']} 并移走所选数据？"
             warning = "关联数据可能含偏好和个人内容。不会取消订阅或清空废纸篓。"
@@ -254,6 +256,21 @@ class DataBridge(NS.NSObject):
                     value = args["provider"]
                 self.agent_worker.submit(self.run_agent, request, op, value, event)
                 return
+            elif op == "compareMedia":
+                def authorize(summary):
+                    title = ("核对工作副本和同任务的交付物？" if args["scope"] == "pairs"
+                             else "比对全部同大小的 Codex 媒体？")
+                    return self.ask(title,
+                                    f"读取 {summary['count']} 个同大小的媒体文件，共约 "
+                                    f"{readable_size(summary['logical'])}。仅在本机计算 SHA-256，不上传，"
+                                    "不保存指纹，不移动文件。比对期间可以停止。",
+                                    "开始比对", time.monotonic() + 180, cancel=event)
+
+                def comparing(value):
+                    AppHelper.callAfter(self.send, dict(comparing=value))
+
+                result = self.library.compare_media(args["snapshot"], event, comparing, authorize,
+                                                    scope=args["scope"])
             elif event:
                 if op == "scan":
                     folder = self.library.extra
@@ -320,6 +337,10 @@ class DataBridge(NS.NSObject):
             if op in AGENT_ACTIONS:
                 require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()
+            if op == "compareMedia":
+                fields(args, snapshot=str, scope=str)
+                require(self.cancel is None)
+                event = self.cancel = threading.Event()
             if op in ("scan", "choose", "forget"):
                 fields(args)
                 require(self.cancel is None)

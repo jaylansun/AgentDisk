@@ -9,6 +9,10 @@ analysis = Analysis(
     datas=[
         (str(root / "UI" / "dist" / "index.html"), "UI/dist"),
         (str(root / ".build" / "AgentDisk.icns"), "."),
+        *[(str(root / "UI" / "node_modules" / package / notice), "Licenses/" + package)
+          for package, notice in (("@thegw/liquidglass-vue", "LICENSE"),
+                                  ("@thegw/liquidglass-vue", "LICENSE.upstream"),
+                                  ("@ui-sdk/core", "LICENSE"), ("@ui-sdk/vue", "LICENSE"))],
     ],
     hiddenimports=["webview.platforms.cocoa"],
 )
@@ -24,6 +28,6 @@ app = BUNDLE(
     # on macOS 26 without modifying Mach-O headers or the user's preferences.
     info_plist={
         "UIDesignRequiresCompatibility": False,
-        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和你选择的文件夹大小，不读取聊天正文。",
+        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和所选文件夹大小。经你确认后可在本机比对任务媒体，不读取聊天正文。",
     },
 )

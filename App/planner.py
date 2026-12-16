@@ -24,7 +24,7 @@ MODES = ("local", *PROVIDERS, *(f"{name}-acp" for name in PROVIDERS))
 SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
-        "focus": {"type": "string", "enum": ["files", "tasks"]},
+        "focus": {"type": "string", "enum": ["files", "tasks", "media", "sessions"]},
         "reason": {"type": "string"},
     },
     "required": ["focus", "reason"],
@@ -32,7 +32,8 @@ SCHEMA = {
 INSTRUCTION = (
     '你负责 AgentDisk 的磁盘清理建议。只根据末尾分类统计输出单个 JSON 对象，'
     '例如 {"focus":"tasks","reason":"工作文件占用较多，请先核对并备份需要保留的源码。"}。'
-    'focus 只能为 files（缓存与日志）或 tasks（待人工核对的旧任务），选择有候选项且最值得先看的类别。'
+    'focus 只能为 files（缓存与日志）、tasks（待核对的旧任务）、media（同大小媒体）或 sessions（归档或长期未写入会话）。'
+    '同大小媒体只能建议本机比对，不能断言重复。会话只能建议在原应用中核对，不可删除。'
     '可重建缓存和历史日志分开统计。受保护和近期工作区不可选。'
     '只推荐清理可重建缓存，日志和工作文件需要用户按需核对，不要求用户选择保留天数。'
     'reason 用一句简短中文说明为什么以及如何核对，限 60 字。不要复述数字或路径。'
@@ -190,6 +191,10 @@ class Planner:
             choices.add("files")
         if summary["Codex"]["待人工核对的旧任务数"]:
             choices.add("tasks")
+        if summary["Codex"].get("未比对的同大小媒体数"):
+            choices.add("media")
+        if any(group.get("待核对会话数") for group in summary.values()):
+            choices.add("sessions")
         mode = self.mode()
         if not choices or mode == "local":
             return dict(status="local")

@@ -5,18 +5,18 @@ import os
 
 if __package__:
     from .catalog import PAGE
-    from .storage import Unavailable, open_directory, identity
+    from .storage import Unavailable, digest, open_directory, identity
     from .targets import Inspection
 else:
     from catalog import PAGE
-    from storage import Unavailable, open_directory, identity
+    from storage import Unavailable, digest, open_directory, identity
     from targets import Inspection
 
 
 AGES = (7, 30, 90)
 
 
-def partition(catalog, days):
+def collect(catalog, days):
     if days not in AGES:
         raise Unavailable("请重新选择任务时间")
     cutoff = catalog.started - days * 86400
@@ -24,7 +24,7 @@ def partition(catalog, days):
     # outputs directory qualify. Never infer a task from a custom scan root.
     before = date.fromtimestamp(cutoff)
     cursor = catalog.db.execute("""
-        SELECT t.rowid AS number, t.name, d.name AS day, t.modified, o.amount AS kept,
+        SELECT t.rowid AS number, t.fid, t.name, d.name AS day, t.modified, o.amount AS kept,
                w.name AS child, w.amount, w.files, o.fid AS outputs
         FROM nodes r JOIN nodes d ON d.parent=r.rowid AND d.folder=1
         JOIN nodes t ON t.parent=d.rowid AND t.folder=1
@@ -43,26 +43,37 @@ def partition(catalog, days):
                 continue
             if day.isoformat() != row["day"] or not row["name"].isprintable():
                 continue
+            key = digest("task", row["day"], row["name"], row["fid"])
+            composition = catalog.insights.composition.get((row["day"], row["name"]), {})
             items[number] = dict(number=number, name=row["name"], day=row["day"], modified=row["modified"],
+                                 key=key, pinned=key in catalog.saved_tasks, composition=dict(composition),
                                  kept=row["kept"], outputs=row["outputs"], recent=day > before or row["modified"] > cutoff,
                                  amount=0, held=0, files=0, blocked=0, children=[])
         item = items[number]
-        if (row["day"], row["name"], row["child"]) in catalog.protected_work:
+        if item["pinned"] or (row["day"], row["name"], row["child"]) in catalog.protected_work:
             item["held"] += row["amount"]
             item["blocked"] += 1
         else:
             item["children"].append((row["child"], row["files"], row["amount"]))
             item["amount"] += row["amount"]
             item["files"] += row["files"]
+    return list(items.values())
+
+
+def partition(catalog, days, *, rows=None):
     old = []
     recent = count = 0
-    for item in items.values():
+    if rows is None:
+        rows = collect(catalog, days)
+    for item in rows:
         if item["recent"]:
             recent += item["amount"] + item["held"]
             count += 1
         else:
             old.append(item)
-    old.sort(key=lambda r: (-r["amount"], -r["files"], -r["held"]))
+    # Show independently delivered work before tasks with an empty outputs
+    # directory. Neither signal implies the user is finished with a task.
+    old.sort(key=lambda r: (not r["files"], not r["kept"], -r["amount"], -r["files"], -r["held"]))
     return old, recent, count
 
 
@@ -70,26 +81,37 @@ def summary(catalog, days, offset=0):
     return page(catalog, *partition(catalog, days), offset)
 
 
+def public(catalog, r):
+    return dict(id=catalog.token(r["number"]), name=r["name"], date=r["day"],
+                modified=r["modified"], kept=r["kept"], amount=r["amount"], files=r["files"],
+                held=r["held"], blocked=r["blocked"], recent=r["recent"], pinned=r["pinned"],
+                composition=r["composition"])
+
+
+def timeline(catalog, tasks, offset):
+    ordered = sorted(tasks, key=lambda r: -(r["amount"] + r["held"]))
+    return dict(count=len(ordered), more=len(ordered) > offset + PAGE,
+                rows=[public(catalog, r) for r in ordered[offset:offset + PAGE]])
+
+
 def page(catalog, rows, recent, count, offset):
     return dict(count=len(rows), reviewable=sum(row["files"] > 0 for row in rows),
                 amount=sum(row["amount"] for row in rows), held=sum(row["held"] for row in rows),
                 blocked=sum(row["blocked"] for row in rows),
                 recent=recent, recentCount=count, more=len(rows) > offset + PAGE,
-                rows=[dict(id=catalog.token(r["number"]), name=r["name"], date=r["day"],
-                           modified=r["modified"], kept=r["kept"], amount=r["amount"], files=r["files"],
-                           held=r["held"], blocked=r["blocked"]) for r in rows[offset:offset + PAGE]])
+                rows=[public(catalog, r) for r in rows[offset:offset + PAGE]])
 
 
 def inspect_task(catalog, token, days):
     n = catalog.decode(token)
     row = next((r for r in partition(catalog, days)[0] if r["number"] == n), None)
-    if row is None:
+    if row is None or row["pinned"]:
         raise Unavailable("任务已失效，请重新扫描")
     folder = catalog.reveal(token)
     out = folder / "outputs"
 
     def check():
-        if catalog.reveal(token) != folder:
+        if row["key"] in catalog.saved_tasks or catalog.reveal(token) != folder:
             raise Unavailable("任务路径已变化")
         with open_directory(out) as output:
             meta = os.fstat(output)

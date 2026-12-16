@@ -14,7 +14,7 @@ from App.cleanup import execute
 from App.library import Library
 from App.storage import Unavailable
 from App.targets import execute_targets
-from sample_data import CLAUDE_RECORD, app_bundle, app_data, install_peers, old_task, populate, put
+from sample_data import CLAUDE_RECORD, RECORD, age_tree, app_bundle, app_data, install_peers, old_task, populate, put
 
 
 class Preferences:
@@ -61,8 +61,18 @@ def main(home):
     if scenario == "first-use":
         preferences.mode = "ask"
     agent = planner.Planner(home, preferences, lambda *args: "auto")
-    old_task(home)
+    earlier = old_task(home)
     old_task(home, "最近的任务", days=1)
+    if scenario == "discovery":
+        sample = b"v" * (1024 * 1024)
+        put(earlier, "work/render.mp4", sample)
+        put(earlier, "outputs/final.mp4", sample)
+        put(earlier, "tmp/other.mp4", sample[:-1] + b"b")
+        put(home, ".codex/generated_images/12345678-1234-1234-1234-aaaa12345678/extra.png", sample)
+        age_tree(earlier, 19)
+        put(home, RECORD.replace("sessions/2026/01/02", "archived_sessions").replace("12345678", "98765432"), days=40)
+        put(home, ".claude/projects/test/id/tool-results/data.txt")
+        put(home, ".codex/thread_history_1.sqlite-wal")
     app_bundle(home)
     chatgpt = app_bundle(home, "ChatGPT", "com.openai.codex")
     put(home, "Library/Preferences/com.openai.codex.plist")
@@ -98,6 +108,10 @@ def main(home):
                     if extra:
                         put(home, "chosen/extra.txt")
                     result = library.scan(Event(), lambda _: None, extra)
+                elif op == "compareMedia":
+                    assert scenario == "discovery" and set(request["args"]) == {"snapshot", "scope"}
+                    result = library.compare_media(request["args"]["snapshot"], Event(), lambda _: None,
+                                                   lambda _: True, scope=request["args"]["scope"])
                 elif op == "cleanSafe":
                     args = request["args"]
                     assert set(args) == {"ticket", "grant"} and args["grant"] == ""

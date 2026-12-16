@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-export const test = base.extend<{ scenario: '' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
+export const test = base.extend<{ scenario: '' | 'discovery' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
   scenario: ['', { option: true }],
   page: async ({ page, scenario }, use) => {
     const file = new URL('../dist/index.html', import.meta.url)
@@ -48,7 +48,7 @@ export const test = base.extend<{ scenario: '' | 'running' | 'first-use' | 'many
       ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort())
     try {
       await page.goto('https://agentdisk.test/')
-      await page.locator(scenario === 'startup' ? '.quick-clean:enabled' : '.tier-safe .risk-header').waitFor()
+      await page.locator(scenario === 'startup' ? '.quick-clean:enabled' : '.plan-tabs').waitFor()
       await use(page)
     } finally {
       child.stdin.end()

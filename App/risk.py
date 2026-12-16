@@ -38,7 +38,10 @@ class RiskIndex:
         self.folders = defaultdict(dict)
         self.active = {}
         self.catalog = catalog
-        self.tasks = tasks.partition(catalog, tasks.AGES[0])
+        catalog.saved_tasks = saved
+        self.work_cutoff = catalog.started - tasks.AGES[0] * 86400
+        self.timeline = tasks.collect(catalog, tasks.AGES[0])
+        self.tasks = tasks.partition(catalog, tasks.AGES[0], rows=self.timeline)
         known = {g.uuid for g in catalog.groups.values() if g.source == "claude"}
         held = {g.uuid for g in catalog.groups.values() if g.key in saved}
         measured = {r["key"]: r for r in catalog.root_info if r["id"] and not r.get("duplicate")}

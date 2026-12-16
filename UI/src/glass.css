@@ -233,7 +233,7 @@
 .ad-stage .capacity { color: var(--sub); font-size: 13px; gap: 3px; margin-top: 3px }
 .ad-stage .capacity:enabled:hover { color: var(--accent) }
 .ad-stage .capacity:disabled { opacity: 1 }
-.ad-stage .ring { display: grid; place-items: center; position: relative; width: 99px; flex: none; aspect-ratio: 1 }
+.ad-stage .ring { box-shadow: none; display: grid; place-items: center; position: relative; width: 99px; flex: none; aspect-ratio: 1 }
 .ad-stage .ring svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 5px 6px #2e6eff0d) }
 .ad-stage .ring path { transform-origin: center; transition: transform .24s, opacity .24s }
 .ad-stage .ring path.chosen { transform: scale(1.045) }

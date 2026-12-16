@@ -4,8 +4,8 @@ import {
   AppWindow, BrushCleaning, ChartPie, ChevronRight, CircleCheck, History,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
-import { size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session } from './model'
-import { analyzing, connected, moving, notice, progress, quick, refreshVolume, report, scan,
+import { size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
+import { analyzing, comparing, cancelComparison, connected, moving, notice, progress, quick, refreshVolume, report, scan,
          scanning, start, usePage } from './library'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
@@ -38,6 +38,10 @@ const themes = [
 ] as const
 const theme = ref<typeof themes[number]['key']>('auto')
 const opaque = ref(false)
+const solidPreference = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)')
+const solid = ref(solidPreference.matches)
+function updateMaterial() { solid.value = solidPreference.matches }
+const glass = computed(() => !solid.value && !opaque.value && material.value !== 'solid')
 const compact = ref(false)
 const page = ref<Page>('plan')
 const review = ref<InstanceType<typeof Review>>()
@@ -47,6 +51,11 @@ const tabIndex = computed(() => pages.findIndex(p => p.key === page.value))
 const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
 const focus = ref<Session>()
+const subset = ref<Subset>()
+function viewSessions(source: Scope, group: Subset) {
+  go('sessions', source)
+  subset.value = group
+}
 const diskSource = ref('all')
 const cleanupCount = computed(() => quick.value?.all?.count ?? 0)
 const cleanupSource = ref<Scope>('all')
@@ -91,6 +100,7 @@ function go(target: Page, source: Scope = 'all', view: DiskView = 'folders') {
   if (target === 'sessions') {
     scope.value = source
     focus.value = undefined
+    subset.value = undefined
   }
   if (target === 'disk') {
     diskView.value = view
@@ -114,7 +124,7 @@ if (props.desktop) {
   const stop = listenToMac(command => {
     if (modal.value || moving.value) return
     if (command === 'settings' || command === 'search') return openModal(command)
-    if (command === 'scan') return scan()
+    if (command === 'scan') return comparing.value ? cancelComparison() : scan()
     const target = pages.find(p => p.key === command)
     if (target) go(target.key)
   }, value => { material.value = value }, options => { menu.value = options }, (ticket, grant) => {
@@ -123,11 +133,12 @@ if (props.desktop) {
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
     page: page.value, quick: review.value?.ticket ?? '', count: Math.min(9999, cleanupCount.value),
-    scanning: scanning.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
+    scanning: scanning.value || !!comparing.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
 let timer: number | undefined
 onMounted(() => {
+  solidPreference.addEventListener('change', updateMaterial)
   window.addEventListener('keydown', handleKeys)
   if (!connected) return
   void start()
@@ -137,6 +148,7 @@ onMounted(() => {
   }, 15000)
 })
 onBeforeUnmount(() => {
+  solidPreference.removeEventListener('change', updateMaterial)
   window.clearInterval(timer)
   window.removeEventListener('focus', refreshVolume)
   window.removeEventListener('keydown', handleKeys)
@@ -172,10 +184,10 @@ onBeforeUnmount(() => {
               <button class="round" aria-label="搜索会话" title="搜索会话 ⌘F" @click="openModal('search', $event)">
                 <Search :size="18"/>
               </button>
-              <button class="pill primary scan" :class="{ scanning }" :aria-label="progress ? '取消扫描' : '快速扫描'"
-                :disabled="!connected" @click="scan()">
-                <X v-if="progress" :size="16"/><ScanLine v-else :size="17"/>
-                <span>{{ progress ? '取消扫描' : '快速扫描' }}</span>
+              <button class="pill primary scan" :class="{ scanning: scanning || !!comparing }"
+                :disabled="!connected" @click="comparing ? cancelComparison() : scan()">
+                <X v-if="progress || comparing" :size="16"/><ScanLine v-else :size="17"/>
+                <span>{{ comparing ? '停止比对' : progress ? '取消扫描' : '快速扫描' }}</span>
               </button>
             </div>
           </header>
@@ -186,6 +198,7 @@ onBeforeUnmount(() => {
             <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
             <ActivityLog v-else-if="page === 'history'"/>
             <Review v-else-if="page === 'plan'" ref="review" :source="cleanupSource"
+              :glass="glass" @sessions="viewSessions"
               @reviewed="cleaned" @disk="(scope, view) => go('disk', scope, view)">
               <div v-if="notice" role="alert" class="notice">
                 <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
@@ -198,7 +211,7 @@ onBeforeUnmount(() => {
             </div>
             <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource" :view="diskView"
               @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"/>
-            <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '')"
+            <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '') + subset" :subset="subset"
               v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"/>
             <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
@@ -216,7 +229,7 @@ onBeforeUnmount(() => {
           </footer>
         </main>
       </div>
-      <SheetLens v-if="modal && sheet && !opaque && material !== 'solid'" :sheet="sheet"/>
+      <SheetLens v-if="modal && sheet && glass" :sheet="sheet"/>
       <div v-if="modal" class="shade" @click.self="closeModal">
         <section ref="sheet" class="sheet" :class="{ 'settings-sheet': modal === 'settings' }" role="dialog" aria-modal="true"
           :aria-label="modal === 'settings' ? '设置' : '搜索会话'">

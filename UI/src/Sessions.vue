@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { risk } from './risk'
+import { purposes } from './insights'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, Bookmark, BookmarkCheck, FolderSearch, Inbox, Pencil, ShieldCheck } from '@lucide/vue'
-import { size, sources, when, type Eligible, type Entry, type Scope, type Session } from './model'
+import { size, sources, when, type Eligible, type Entry, type Scope, type Session, type Subset } from './model'
 import { call, updateEligible, report, reveal, scanning, snapshot, usePage } from './library'
 import Mark from './Mark.vue'
 import Pager from './Pager.vue'
 
 const scope = defineModel<Scope>('scope', { required: true })
-const props = defineProps<{ focus?: Session }>()
+const props = defineProps<{ focus?: Session, subset?: Subset }>()
 defineEmits<{ disk: [scope: Scope], cleanup: [scope: Scope] }>()
 const origin = computed(() => scope.value === 'codex' || scope.value === 'claude' ? scope.value : undefined)
-const order = ref('recent')
+const order = ref(props.subset === undefined ? 'recent' : 'size')
+const subset = ref<Subset>(props.subset ?? '')
+watch(scope, () => { subset.value = '' })
 const minimum = ref(0)
 const selected = ref(props.focus?.id)
 const detailsOpen = ref(!!props.focus)
@@ -21,7 +24,7 @@ const alias = ref('')
 const saving = ref(false)
 let lastScroll = 0
 const { data, offset, busy, load } = usePage<Session>('sessions', () => ({
-  scope: scope.value, order: order.value, query: '', minimum: minimum.value,
+  scope: scope.value, order: order.value, query: '', minimum: minimum.value, subset: subset.value,
   anchor: props.focus?.source === scope.value && order.value === 'recent' && !minimum.value ? props.focus.id : '',
 }))
 const active = computed(() => data.value.rows.find(s => s.id === selected.value) ?? data.value.rows[0])
@@ -29,7 +32,7 @@ const members = usePage<Entry>('items', () => active.value
   ? { group: active.value.id, parent: '', largest: false, descending: true } : undefined)
 const files = members.data
 
-watch([scope, order, minimum], () => {
+watch([scope, order, minimum, subset], () => {
   selected.value = undefined
   detailsOpen.value = false
 })
@@ -91,6 +94,10 @@ async function edit(saved: boolean, name: string) {
       <span class="secondary">{{ data.count ?? 0 }} 项</span>
       <button class="link-button" @click="$emit('cleanup', origin ?? 'all')">清理空间</button>
     </div>
+    <div v-if="subset" class="session-filter">
+      <span>{{ subset === 'archived' ? '含归档文件的会话' : '30 天未写入的会话' }} · 已排除保留项</span>
+      <button class="link-button" @click="subset = ''">显示全部会话</button>
+    </div>
     <div v-if="origin && report" class="session-allocation">
       <span>{{ sources[origin].label }} 会话记录 {{ size(report.attributed[origin]) }}</span>
       <button class="link-button" @click="$emit('disk', origin)">
@@ -120,6 +127,7 @@ async function edit(saved: boolean, name: string) {
           </button>
         </div>
         <p class="secondary">{{ sources[active.source].label }} · {{ when(active.modified, true) }} 写入</p>
+        <p v-if="active.archived" class="secondary">含归档记录 {{ size(active.archived) }}，会话与索引请在原应用管理。</p>
         <div v-if="active.uuid">
           <form v-if="editing" class="alias" @submit.prevent="edit(active.saved, alias)">
             <input v-model="alias" aria-label="本地别名" maxlength="64" placeholder="留空恢复默认名称">
@@ -145,6 +153,15 @@ async function edit(saved: boolean, name: string) {
           </template>
           <p v-else class="secondary">这里汇总缺少明确会话标识的文件和共享文件，已计入扫描总量，不重复分配。</p>
         </details>
+        <div v-if="active.related?.length" class="related-files">
+          <h3>同一 ID 的其他文件</h3>
+          <p class="secondary">按目录标识关联，未重复计入会话记录。</p>
+          <button v-for="entry in active.related" :key="entry.id" class="file-row"
+            :aria-label="'在 Finder 中显示' + purposes[entry.family][0]" @click="reveal(entry.id)">
+            <span>{{ purposes[entry.family][0] }}<small>{{ entry.count.toLocaleString() }} 个文件</small></span>
+            <b>{{ size(entry.amount) }}</b><FolderSearch :size="15"/>
+          </button>
+        </div>
         <h3>{{ active.uuid ? '会话文件' : '相关文件' }}</h3>
         <div v-if="!members.busy.value" class="member-list">
           <button v-for="file in files.rows" :key="file.id" class="file-row" :title="file.path"
@@ -159,7 +176,7 @@ async function edit(saved: boolean, name: string) {
       </section>
     </div>
     <div v-else class="empty"><Inbox/>{{ busy ? '正在读取索引' : scope === 'saved' ? '暂无已保留会话' : '没有符合筛选条件的记录' }}
-      <button class="link-button" @click="scope = 'all'; minimum = 0">查看全部会话</button>
+      <button class="link-button" @click="scope = 'all'; minimum = 0; subset = ''">查看全部会话</button>
       <button v-if="scope !== 'shared'" class="link-button" @click="scope = 'shared'; minimum = 0">查看共享与未归属</button>
     </div>
   </section>

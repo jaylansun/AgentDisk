@@ -17,8 +17,9 @@ from PyObjCTools import AppHelper
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
 from App.cleanup import execute
+from App.targets import execute_targets
 from App.chrome import PAGES
-from sample_data import install_peers, CACHE, ROTATION, app_bundle, app_data, old_task, populate
+from sample_data import install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task, populate
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -189,13 +190,19 @@ def check_search_surface(window):
         js("document.querySelector('#text-probe')?.remove()")
 
 
-def main(*, startup=False):
+def main(*, startup=False, media=False):
     suite = "app.agentdisk.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
     temp = tempfile.TemporaryDirectory()
     home = Path(temp.name).resolve()
     populate(home)
     task = old_task(home)
+    if media:
+        preferences.setObject_forKey_("local", "cleanupAnalyzer")
+        sample = b"media" * 220000
+        copy = put(task, "work/film.mp4", sample)
+        original = put(task, "outputs/final.mp4", sample)
+        age_tree(task, 14)
     app = app_bundle(home)
     app_data(home)
     calls = install_peers(home)
@@ -352,7 +359,7 @@ def main(*, startup=False):
                c.selected == "plan" and c.window.attachedSheet() is None and len(PAGES) == 5)
         expect("ready to act before AI", lambda: js("""
           !!document.querySelector('.ask-analysis') && document.querySelectorAll('.risk-header').length === 4 &&
-          !document.querySelector('.cleanup-plan input:checked, .cleanup-filters')
+          !document.querySelector('.cleanup-plan input[type=checkbox]:checked, .cleanup-filters')
         """))
         native("native safe action", lambda c: not c.buttons["quick"].isHidden() and c.buttons["quick"].isEnabled())
         expect("safe action aligned", quick_aligned)
@@ -365,13 +372,22 @@ def main(*, startup=False):
                and js("!!document.querySelector('.analysis-line.done')"))
         assert not preferences.stringForKey_("cleanupAnalyzer")
         click("plan")
+        expect("suggestions before risk details", lambda: js("""
+          !!document.querySelector('.suggestions [data-action=tasks] button') &&
+          !!document.querySelector('.suggestions [data-action=logs] button') &&
+          !!document.querySelector('.plan-tabs') && !document.querySelector('.risk-list').offsetHeight
+        """))
         expect("agent result before user interaction", lambda: js("""
           document.querySelector('.analysis-line.done')?.innerText.includes('Codex 已分析') &&
           document.querySelector('.tier-safe')?.innerText.includes('可重建缓存') &&
           document.querySelector('.tier-caution')?.innerText.includes('历史日志') &&
-          !document.querySelector('.cleanup-plan input:checked')
+          !document.querySelector('.cleanup-plan input[type=checkbox]:checked')
         """))
-        js("document.querySelector('.tier-danger .risk-header').click()")
+        js("document.querySelector('.suggestions [data-action=tasks] button').click()")
+        expect("work suggestion opens high-risk review", lambda: js("""
+          document.querySelector('.tier-danger .risk-header').getAttribute('aria-expanded') === 'true' &&
+          document.querySelector('.risk-list').offsetHeight > 0
+        """))
         expect("lazy task list", lambda: js("!!document.querySelector('.task-row .file-row')"))
         click("settings")
         native("no safe action over sheets", lambda c: c.buttons["quick"].isHidden())
@@ -532,7 +548,10 @@ def main(*, startup=False):
         expect("preserved session", lambda: js("document.querySelector('.inspector button.pill').innerText.includes('已保留')"))
         native("badge counts only safe files", lambda c: c.badge.stringValue() == "1")
         click("plan")
-        expect("collapsed risk tiers", lambda: js("document.querySelectorAll('.risk-header').length") == 4)
+        js("document.querySelectorAll('.plan-tabs [role=radio], .plan-tabs button')[2].click()")
+        expect("collapsed risk tiers", lambda: js("""
+          document.querySelector('.risk-list').offsetHeight > 0 && document.querySelectorAll('.risk-header').length === 4
+        """))
         js("document.querySelectorAll('.risk-header:enabled:not([data-level=protected])').forEach(b => b.click())")
         expect("protected debug log", lambda: js("""
           document.querySelectorAll('.plan-item input').length === 2 &&
@@ -583,7 +602,7 @@ def main(*, startup=False):
         expect("work rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
         assert (task / "work/notes.md").exists() and (task / "outputs/booklet.pdf").exists()
         js("document.querySelector('.notice button').click()")
-        expect("two checks retained", lambda: js("document.querySelectorAll('.cleanup-plan input:checked').length") == 2)
+        expect("two checks retained", lambda: js("document.querySelectorAll('.cleanup-plan input[type=checkbox]:checked').length") == 2)
         js("document.querySelector('.task-row .file-row').click()")
         expect("collapsing clears directory only", lambda: js("""
           document.querySelector('.review-buttons')?.innerText.includes('已选 1 项') &&
@@ -703,7 +722,20 @@ def main(*, startup=False):
                 return area.scrollWidth <= area.clientWidth &&
                   Array.from(area.querySelectorAll('button,select,.status,h2')).every(el => {
                     const r = el.getBoundingClientRect()
-                    return !r.width || (r.left >= 0 && r.right <= innerWidth + .5 && el.scrollWidth <= el.clientWidth + 2)
+                    if (!r.width) return true
+                    if (r.left < 0 || r.right > innerWidth + .5) return false
+                    const shadow = el.querySelector(':scope > canvas[aria-hidden=true]')
+                    if (!shadow || !el.matches('button[data-glass-host]')) return el.scrollWidth <= el.clientWidth + 2
+                    // The glass canvas includes the shadow outside the button.
+                    // Check every visible label and icon against the hit area.
+                    if (getComputedStyle(shadow).pointerEvents !== 'none') return false
+                    const range = document.createRange()
+                    return [...el.childNodes].every(node => {
+                      if (node === shadow || node.nodeType === Node.COMMENT_NODE) return true
+                      range.selectNodeContents(node)
+                      const boxes = node instanceof Element ? [node.getBoundingClientRect()] : [...range.getClientRects()]
+                      return boxes.every(b => !b.width || (b.left >= r.left - .5 && b.right <= r.right + .5))
+                    })
                   })
               })()
             """))
@@ -714,6 +746,8 @@ def main(*, startup=False):
         click("plan")
         native("one click available again", lambda c: c.buttons["quick"].isEnabled())
         expect("minimum window alignment", quick_aligned)
+        js("document.querySelectorAll('.plan-tabs [role=radio], .plan-tabs button')[2].click()")
+        expect("visible risk review", lambda: js("document.querySelector('.risk-list').offsetHeight > 0"))
         js("document.querySelector('.tier-protected .risk-header').click()")
         expect("read-only retained files", lambda: js("!!document.querySelector('.retained-row')"))
         js("document.querySelector('.workspace').scrollTop = 190")
@@ -784,9 +818,65 @@ def main(*, startup=False):
         assert scans[0].cancel.is_set() and not calls.exists()
         print("cold start", len(checks), "checks passed")
 
+    def verify_media():
+        def answer(code):
+            on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), code))
+
+        def move(path, _):
+            assert path == copy and original.is_file()
+            destination = home / "test-media-trash"
+            path.rename(destination)
+            return "moved", "已核对", str(destination)
+
+        def mover(review, selected, record):
+            assert review.kind == "duplicates" and len(selected) == 1
+            execute_targets(review, selected, record, check_idle=lambda path: path == copy, move=move)
+
+        expect("metadata first", lambda: js("!!document.querySelector('[data-action=media] button')"))
+        window.data_bridge.library.target_mover = mover
+        native("no automatic content access", lambda c: c.window.attachedSheet() is None)
+        js("document.querySelector('[data-action=media] button').click()")
+        native("separate consent before reading", lambda c: c.window.attachedSheet() is not None and
+               c.buttons["quick"].isHidden())
+        answer(NS.NSAlertFirstButtonReturn)
+        expect("declining does not compare", lambda: js("""
+          !document.querySelector('.media-group') && !!document.querySelector('.compare-progress .inspect-button')
+        """))
+        assert window.data_bridge.library.comparison is None
+        js("document.querySelector('.compare-progress .inspect-button').click()")
+        native("retry asks again", lambda c: c.window.attachedSheet() is not None)
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("one group", lambda: js("document.querySelectorAll('.media-group').length") == 1)
+        js("document.querySelector('.media-group summary').click()")
+        expect("only one selectable working file", lambda: js("""
+          document.querySelectorAll('.media-file input').length === 1 &&
+          !document.querySelector('.media-file input:checked') &&
+          document.querySelector('.media-file').innerText.includes('outputs/final.mp4') &&
+          document.querySelector('.media-file input')?.closest('label').querySelector('small').innerText.includes('work/film.mp4')
+        """))
+        js("document.querySelector('.media-file input').click()")
+        expect("selected one", lambda: js("!!document.querySelector('.review-buttons .primary')"))
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("separate approval before moving", lambda c: c.window.attachedSheet() is not None)
+        assert copy.is_file() and original.is_file()
+        answer(NS.NSAlertFirstButtonReturn)
+        expect("declining retains the copy", lambda: js("!!document.querySelector('.notice')"))
+        assert copy.is_file() and original.is_file()
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("second approval", lambda c: c.window.attachedSheet() is not None)
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("one synthetic move", lambda: js("document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 1 项')"))
+        assert original.is_file() and not copy.exists() and (home / "test-media-trash").is_file()
+        assert (home / CACHE).exists() and not calls.exists()
+        print("media review", len(checks), "checks passed")
+
     def tests():
         try:
-            if startup:
+            if media:
+                if not window.events.loaded.wait(20):
+                    raise RuntimeError("Preview did not load")
+                verify_media()
+            elif startup:
                 if not window.events.loaded.wait(20):
                     raise RuntimeError("Preview did not load")
                 verify_startup()
@@ -824,4 +914,4 @@ def main(*, startup=False):
 
 
 if __name__ == "__main__":
-    main(startup="--startup" in sys.argv)
+    main(startup="--startup" in sys.argv, media="--media" in sys.argv)

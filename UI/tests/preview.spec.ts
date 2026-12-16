@@ -3,7 +3,13 @@ import { test } from './host'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
+async function risks(page: Page) {
+  if (!await page.locator('.risk-list').isVisible()) await page.locator('.plan-tabs').getByText('风险分级').click()
+  await expect(page.locator('.risk-list')).toBeVisible()
+}
+
 async function expand(page: Page, ...levels: string[]) {
+  await risks(page)
   for (const level of levels) {
     const control = page.locator('.risk-header[data-level="' + level + '"]')
     if (await control.getAttribute('aria-expanded') === 'false') await control.click()
@@ -156,7 +162,22 @@ test('all screens fit from the narrowest preview to desktop', async ({ page }) =
         const frame = document.querySelector('.ad-window')!.getBoundingClientRect()
         return Array.from(document.querySelectorAll('button, select, .status, h2, .ring, .panel')).filter(el => {
           const r = el.getBoundingClientRect()
-          return r.width && (r.right > frame.right + .5 || r.left < frame.left - .5 || el.scrollWidth > el.clientWidth + 2)
+          if (!r.width) return false
+          if (r.right > frame.right + .5 || r.left < frame.left - .5) return true
+          // GlassButton draws its shadow on an oversized, non-interactive canvas.
+          // Check the actual text boxes and icon against the hit area at every width.
+          const shadow = el.querySelector(':scope > canvas[aria-hidden=true]')
+          if (shadow && el.matches('button[data-glass-host]')) {
+            if (getComputedStyle(shadow).pointerEvents !== 'none') return true
+            const text = document.createRange()
+            const content = Array.from(el.childNodes).filter(n => n !== shadow && n.nodeType !== Node.COMMENT_NODE)
+            return content.some(node => {
+              text.selectNodeContents(node)
+              const boxes = node instanceof Element ? [node.getBoundingClientRect()] : [...text.getClientRects()]
+              return boxes.some(b => b.width && (b.left < r.left - .5 || b.right > r.right + .5))
+            })
+          }
+          return el.scrollWidth > el.clientWidth + 2
         }).map(el => el.className + ' ' + el.textContent?.trim().slice(0, 12))
       })
       expect.soft(overflow, title + ' at ' + width).toEqual([])
@@ -181,6 +202,7 @@ test('system accessibility preferences take priority over materials and animatio
   await expect(page.locator('.side')).toHaveCSS('backdrop-filter', 'none')
   await expect(page.locator('.ad-window')).toHaveCSS('backdrop-filter', 'none')
   await expect(page.locator('.ring path').first()).toHaveCSS('transition-duration', '0s')
+  await expect(page.locator('.cleanup-plan [data-glass-host]')).toHaveCount(0)
   await button(page, '设置').click()
   await expect(page.getByRole('dialog')).toHaveCSS('animation-name', 'none')
   await expect(page.locator('.sheet-lens')).toHaveCount(0)
@@ -321,7 +343,7 @@ test('home cleans only rebuildable data in one click with no model or selection 
   await expect(page.locator('.cleanup-plan')).not.toContainText(/7 天前|30 天前|90 天前/)
   await expect(page.locator('.cleanup-plan select')).toHaveCount(1)
   await expect(page.locator('.risk-header .risk-label')).toHaveText(['安全', '谨慎', '高风险', '已保护'])
-  await expect(page.locator('.risk-detail, .cleanup-plan input')).toHaveCount(0)
+  await expect(page.locator('.risk-detail, .cleanup-plan input[type=checkbox]')).toHaveCount(0)
   await expect(page.locator('.summary-title')).toContainText('可安全清理')
   expect(await operations(page)).not.toContain('candidates')
   await button(page, '一键清理').click()
@@ -477,7 +499,7 @@ test.describe('large batches', () => {
     await files.check()
     await expect(page.locator('.review-buttons')).toContainText('已选 50 项')
     await button(page, '下一页').click()
-    await expect(page.locator('.cleanup-plan input:checked')).toHaveCount(0)
+    await expect(page.locator('.cleanup-plan input[type=checkbox]:checked')).toHaveCount(0)
     await files.check()
     await expect(page.locator('.review-buttons')).toContainText('已选 13 项')
     await button(page, '移入废纸篓…').click()
@@ -543,7 +565,7 @@ test('analysis starts on the cleanup homepage and survives navigation without a 
   await expect(page.locator('.analysis-line')).toContainText('Codex 已分析')
   await expect(page.locator('.analysis-line')).toContainText('建议先核对工作目录')
   await expect(page.locator('.tier-danger .risk-header')).toContainText('工作文件')
-  await expect(page.locator('.cleanup-tabs, .cleanup-plan input:checked')).toHaveCount(0)
+  await expect(page.locator('.cleanup-tabs, .cleanup-plan input[type=checkbox]:checked')).toHaveCount(0)
   await expect(page.locator('.review-buttons')).toHaveCount(1)
   await expect(button(page, '预览所选')).toHaveCount(0)
   await expect(button(page, '发送摘要并分析')).toHaveCount(0)
@@ -578,6 +600,7 @@ test('one approval covers files and individually reviewed work without automatic
   await expect(page.locator('.receipt').first()).toContainText('/debug/')
   await expect(page.locator('.receipt').last()).toContainText('/work')
   await button(page, '空间清理').click()
+  await risks(page)
   await expect(page.locator('.tier-safe .risk-header')).toBeVisible()
   expect((await operations(page)).filter(op => op === 'agentAnalyze')).toHaveLength(1)
   expect((await operations(page)).filter(op => op === 'confirm')).toHaveLength(1)
@@ -596,7 +619,7 @@ test('group selection is scoped, exposes details and can be cleared', async ({ p
   await expect(page.locator('.review-buttons')).toContainText('已选 1 项')
   await button(page, '清空选择').click()
   await expect(button(page, '移入废纸篓…')).toHaveCount(0)
-  await expect(page.locator('input:checked')).toHaveCount(0)
+  await expect(page.locator('input[type=checkbox]:checked')).toHaveCount(0)
 })
 
 test('CLI is primary and optional ACP stays in settings', async ({ page }) => {
@@ -618,7 +641,7 @@ test('CLI is primary and optional ACP stays in settings', async ({ page }) => {
   await expect(page.locator('.analysis-line')).toHaveCount(0)
   await expect(page.locator('.tier-safe')).toContainText('可重建缓存')
   await expect(page.locator('.tier-caution')).toContainText('历史日志')
-  await expect(page.locator('.cleanup-plan input:checked')).toHaveCount(0)
+  await expect(page.locator('.cleanup-plan input[type=checkbox]:checked')).toHaveCount(0)
 })
 
 test('a stopped analysis cannot overwrite the current plan or disable manual choices', async ({ page }) => {

@@ -116,6 +116,8 @@ class Inspection:
     protected: list = field(default_factory=list)
     blocked: str = ""
     token: str = field(default_factory=lambda: secrets.token_hex(16))
+    verify_target: Callable | None = None
+    verify_batch: Callable | None = None
 
     def add(self, path, name, impact, kind, *, cutoff=None, single_file=False, expected_stamp=None):
         try:
@@ -170,12 +172,16 @@ def idle(path):
 def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_trash):
     """Fail before moving anything on a stale selection. Move the app first."""
     def verify(item):
+        if inspection.verify_target:
+            inspection.verify_target(item)
         current = inventory(item.path, item.kind)
         if current != item.inventory:
             raise Unavailable("内容或位置已变化，请重新检查")
 
     try:
         inspection.check()
+        if inspection.verify_batch:
+            inspection.verify_batch(selected)
         for item in selected:
             verify(item)
             if not check_idle(item.path):

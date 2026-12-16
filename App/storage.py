@@ -16,7 +16,8 @@ DATA_VOLUME = Path("/System/Volumes/Data")
 DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 UUID = r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
-ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(" + UUID + r")\.jsonl(?:\.zst)?")
+# A rollout can carry a second UUID after an underscore. The first is the thread.
+ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(" + UUID + r")(?:_" + UUID + r")?\.jsonl(?:\.zst)?")
 CLAUDE = re.compile(r"(" + UUID + r")\.jsonl(?:\.zst)?")
 SUBAGENT = re.compile(r"agent-[0-9a-fA-F]+\.jsonl(?:\.zst)?")
 DESKTOP_LOG = re.compile(r"codex-desktop-" + UUID + r"-\d+-t\d+-i\d+-\d{6}-\d+\.log")

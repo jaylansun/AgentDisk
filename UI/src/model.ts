@@ -15,13 +15,32 @@ export type Risk = RiskLevel | 'mixed'
 export type Amount = { count: number, amount: number }
 export type QuickOffers = Partial<Record<CleanupSource, Amount & { token: string }>>
 export type Retained = Amount & { name: string, id: string, key: string, source: Source, path: string }
+export type Purpose = Amount & { source: Source, family: string, old: number }
+export type Subset = '' | 'archived' | 'inactive'
+export type SessionUsage = Amount & {
+  inactive: number, inactiveCount: number, archived: number, archivedCount: number, largest: number, saved: number,
+}
+export type MediaSummary = Amount & { groups: number, limited: boolean, logical: number, copies: number, working: number }
+export type ComparedFile = { id: string, path: string, note: string, role: string, target: string, amount: number }
+export type MatchGroup = { index: number, name: string, size: number, count: number, selectable: number }
+export type Comparison = Amount & {
+  token: string, copies: number, inspected: number, skipped: number, selectable: number, more: boolean,
+  rows: MatchGroup[],
+}
+export type Insights = {
+  breakdown: Purpose[], sessions: Record<'codex' | 'claude', SessionUsage>, media: MediaSummary, pairs: MediaSummary,
+  tasks: Amount & {
+    outputs: number, delivered: number, deliveredAmount: number, recent: number, recentCount: number, held: number, pinned: number, pinnedAmount: number,
+  },
+}
 export type Eligible = Amount & {
+  insights?: Insights,
   tasks?: number, taskCount?: number, quick?: QuickOffers, retained?: Retained[],
   levels?: Record<CleanupSource, Record<RiskLevel, Amount>>,
 }
 export type Analysis = {
   status: 'local' | 'available' | 'pending' | 'stopped' | 'done' | 'error', provider?: 'codex' | 'claude',
-  focus?: 'files' | 'tasks', reason?: string, error?: string,
+  focus?: 'files' | 'tasks' | 'media' | 'sessions', reason?: string, error?: string,
 }
 export type Sample = { when: number, sizes: Record<Source, number> }
 export type Summary = Sample & {
@@ -43,14 +62,15 @@ export type Entry = {
 }
 export type Session = {
   id: string, name: string, source: Source, uuid: string, project: string, logical: number,
-  modified: number, files: number, amount: number, saved: boolean, alias: string,
+  modified: number, files: number, amount: number, saved: boolean, alias: string, archived?: number,
+  related?: (Amount & { id: string, family: string })[],
 }
 export type Candidate = {
   id: string, name: string, amount: number, modified: number,
-  path: string, source?: Source, impact: string, risk?: RiskLevel, rebuildable?: boolean, kind?: 'work' | 'app' | 'data' | 'profile' | 'codexData',
+  path: string, source?: Source, impact: string, risk?: RiskLevel, rebuildable?: boolean, kind?: 'duplicate' | 'work' | 'app' | 'data' | 'profile' | 'codexData',
   files?: number, examples?: string[],
 }
-type InspectionKind = 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task'
+type InspectionKind = 'duplicates' | 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task'
 export type Inspection = {
   token: string, kind: InspectionKind, name: string, rows: Candidate[],
   blocked?: string, protected: { path: string, reason: string, name?: string, amount?: number, revealable?: boolean }[],
@@ -61,7 +81,7 @@ export type Application = {
 }
 export type OldTask = {
   id: string, name: string, date: string, files: number, amount: number, modified: number, kept: number,
-  held: number, blocked: number,
+  held: number, blocked: number, pinned: boolean, recent: boolean, composition: Record<string, number>,
 }
 export type Receipt = {
   original: string, destination: string, amount: number, reason: string,

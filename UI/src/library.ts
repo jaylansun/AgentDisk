@@ -5,7 +5,7 @@ type Sender = { postMessage: (body: string) => void }
 type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
 type Progress = { files: number, label: string, bytes: number }
 type Cleaning = { done: number, count: number }
-type Reply = { request: number, progress?: Progress, cleaning?: Cleaning, result?: unknown, error?: string, cancelled?: boolean }
+type Reply = { request: number, comparing?: { done: number, total: number }, progress?: Progress, cleaning?: Cleaning, result?: unknown, error?: string, cancelled?: boolean }
 type Scan = { volume: Volume, report: Report, eligible: Eligible }
 type Params = Record<string, unknown>
 const channel = (window as Host).webkit?.messageHandlers?.agentDiskData
@@ -21,6 +21,7 @@ export const last = shallowRef<Summary>()
 export const report = shallowRef<Report>()
 export const eligible = ref<Eligible>({ count: 0, amount: 0 })
 export const moving = ref(false)
+export const comparing = ref<Reply['comparing']>()
 export const cleaning = ref<Cleaning>()
 export const quick = shallowRef<QuickOffers>()
 export const analysis = shallowRef<Analysis>({ status: 'local' })
@@ -32,6 +33,10 @@ export const snapshot = computed(() => report.value?.snapshot)
 
 window.addEventListener('agentdisk:data', event => {
   const data = (event as CustomEvent<Reply>).detail
+  if (data.comparing) {
+    if (comparing.value) comparing.value = data.comparing
+    return
+  }
   if (data.cleaning) {
     if (cleaning.value) cleaning.value = data.cleaning
     return
@@ -56,6 +61,10 @@ export function call<T>(op: string, args: Params = {}): Promise<T | undefined> {
   })
 }
 
+export function cancelComparison() {
+  if (comparing.value) return call('cancel')
+}
+
 export function stopAnalysis() {
   if (!analyzing.value) return
   analysisRevision++
@@ -66,7 +75,9 @@ export function stopAnalysis() {
 // The result belongs to the current scan, not the lifetime of a menu.
 export async function analyze(prompt = false) {
   if (!snapshot.value || scanning.value || moving.value || analyzing.value) return
-  if (!eligible.value.count && !eligible.value.taskCount) {
+  const insights = eligible.value.insights
+  if (!eligible.value.count && !eligible.value.taskCount && !insights?.media.count &&
+      !insights?.sessions.claude.inactiveCount && !insights?.sessions.codex.inactiveCount && !insights?.sessions.codex.archivedCount) {
     analysis.value = { status: 'local' }
     return
   }
@@ -133,7 +144,7 @@ async function refreshAfterMove(confirmed: MoveOutcome, reviewed: (result: MoveO
 }
 
 export async function scan(op: 'scan' | 'choose' | 'forget' = 'scan', autoAnalyze = true) {
-  if (!connected || moving.value) return
+  if (!connected || moving.value || comparing.value) return
   if (scanning.value) {
     if (op === 'scan') await call('cancel')
     return
@@ -167,7 +178,7 @@ export async function start() {
 }
 
 export async function refreshVolume() {
-  if (scanning.value || moving.value || document.hidden) return
+  if (scanning.value || moving.value || comparing.value || document.hidden) return
   const reading = await call<Volume>('volume')
   if (reading !== undefined) volume.value = reading
 }

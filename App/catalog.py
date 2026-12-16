@@ -11,10 +11,14 @@ from hashlib import blake2s
 
 if __package__:
     from .entries import entries as directory_entries
+    from .insights import Insights, family_for
+    from .media import MediaIndex
     from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
                           digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 else:
     from entries import entries as directory_entries
+    from insights import Insights, family_for
+    from media import MediaIndex
     from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
                          digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 
@@ -39,6 +43,8 @@ class Group:
     amount: int = 0
     logical: int = 0
     modified: float = 0
+    archived: int = 0
+    record_root: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +95,9 @@ class Catalog:
         self.sizes = {s: 0 for s in LABELS}
         self.files = self.entries = self.logical = 0
         self.started = time.time()
+        self.insights = Insights(self.started)
+        self.media = MediaIndex()
+        self.saved_tasks = set()
         self.start_clock = time.monotonic()
         self.next_update = 0
         # An empty SQLite filename creates a private, automatically removed
@@ -101,7 +110,7 @@ class Catalog:
             PRAGMA synchronous = OFF;
             CREATE TABLE nodes(parent INTEGER, root TEXT, name TEXT, folder INTEGER,
                 amount INTEGER, logical INTEGER, modified REAL, files INTEGER,
-                fid TEXT, grp INTEGER, kind TEXT);
+                fid TEXT, grp INTEGER, kind TEXT, category TEXT);
         """)
 
     def close(self):
@@ -189,6 +198,7 @@ class Catalog:
             raise
         finally:
             self.db.set_progress_handler(None, 0)
+        self.insights.link(self)
         self.finished = time.time()
         self.complete = not (BLOCKING & self.skips.keys())
         self.scope = digest(POLICY, self.device, [(r["key"], str(self.roots[r["key"]].path))
@@ -198,7 +208,7 @@ class Catalog:
     def walk(self, root, fd, info, parent, parts, chain):
         name = parts[-1] if parts else root.label
         directory = self.db.execute(
-            "INSERT INTO nodes VALUES(?,?,?,1,0,0,0,0,?,0,'')",
+            "INSERT INTO nodes VALUES(?,?,?,1,0,0,0,0,?,0,'','')",
             (parent, root.key, name, identity(info))).lastrowid
         amount = logical = files = 0
         modified = info.st_mtime
@@ -280,6 +290,7 @@ class Catalog:
             self.protected_work.add(work)
         self.db.execute("UPDATE nodes SET amount=?,logical=?,files=?,modified=? WHERE rowid=?",
                         (amount, logical, files, modified, directory))
+        self.insights.directory(root.key, parts, directory, files, amount)
         return directory, amount, logical, files, modified
 
     def work_errors(self):
@@ -310,10 +321,24 @@ class Catalog:
         group.logical += item.st_size
         group.files += 1
         group.modified = max(group.modified, item.st_mtime)
+        if meta:
+            if group.record_root is None:
+                group.record_root = root.key
+            elif group.record_root != root.key:
+                group.record_root = ""  # A matching ID in two roots is ambiguous.
+        if kind == "归档记录":
+            group.archived += amount
+        family = family_for(root.key, parts, kind)
+        ext = ""
+        if family in ("working", "outputs", "generated") and "." in parts[-1]:
+            ext = parts[-1].rpartition(".")[2].lower()
+        self.insights.observe(family, source, parts, amount, item.st_mtime, ext)
         node = self.db.execute(
-            "INSERT INTO nodes VALUES(?,?,?,0,?,?,?,1,?,?,?)",
+            "INSERT INTO nodes VALUES(?,?,?,0,?,?,?,1,?,?,?,?)",
             (directory, root.key, parts[-1], amount, item.st_size, item.st_mtime,
-             identity(item), group.number, kind)).lastrowid
+             identity(item), group.number, kind, source + "/" + family)).lastrowid
+        if ext:
+            self.media.observe(self, root, parts, node, item, ext, amount)
         # Recheck the age and allowlist both at review and at execution.
         candidate = allowed_kind(root.key, parts, item, self.started, days=1)
         # Empty log placeholders still belong to the usage index but
@@ -365,10 +390,12 @@ class Catalog:
                 raise Unavailable("位置已改变，请重新扫描")
         return path
 
-    def items(self, parent="", group="", largest=False, descending=True, offset=0, *, classify=None):
+    def items(self, parent="", group="", largest=False, descending=True, offset=0, *, classify=None, category=""):
         crumbs = []
         if group:
             where, args = "grp=?", (self.decode(group, "g"),)
+        elif category:
+            where, args = "folder=0 AND category=?", (category,)
         elif largest:
             where, args = "folder=0", ()
         elif parent:
@@ -396,7 +423,7 @@ class Catalog:
         return dict(rows=rows, crumbs=crumbs, more=len(results) > PAGE)
 
     def sessions(self, saved, aliases, scope="all", order="recent", query="", minimum=0, offset=0,
-                 anchor=""):
+                 anchor="", subset=""):
         matches = []
         query = query.strip().casefold()
         for group in self.groups.values():
@@ -405,6 +432,12 @@ class Catalog:
             if scope == "all" and group.source == "shared":
                 continue
             if scope in LABELS and group.source != scope:
+                continue
+            if subset and (not group.uuid or group.key in saved):
+                continue
+            if subset == "archived" and not group.archived:
+                continue
+            if subset == "inactive" and (group.archived or group.modified > self.insights.cutoff):
                 continue
             if group.amount < minimum:
                 continue
@@ -421,5 +454,6 @@ class Catalog:
         for g in matches[offset:offset + PAGE]:
             rows.append(dict(id=self.token(g.number, "g"), name=aliases.get(g.key, g.title), source=g.source,
                              uuid=g.uuid, project=g.project, files=g.files, amount=g.amount, logical=g.logical,
-                             modified=g.modified, saved=g.key in saved, alias=aliases.get(g.key, "")))
+                             archived=g.archived, modified=g.modified, saved=g.key in saved, alias=aliases.get(g.key, ""),
+                             related=self.insights.related.get(g.number, [])))
         return dict(rows=rows, count=len(matches), offset=offset, more=len(matches) > offset + PAGE)
