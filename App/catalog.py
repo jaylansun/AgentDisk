@@ -11,12 +11,12 @@ from hashlib import blake2s
 
 if __package__:
     from .entries import entries as directory_entries
-    from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind,
-                          digest, identity, offline, open_directory, protected_work, session_info, version)
+    from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
+                          digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 else:
     from entries import entries as directory_entries
-    from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind,
-                         digest, identity, offline, open_directory, protected_work, session_info, version)
+    from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
+                         digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 
 
 PAGE = 50
@@ -52,12 +52,15 @@ class Candidate:
     owner: str
     amount: int
     modified: float
-    days: int = 30
+    days: int = 1
 
     @property
     def rebuildable(self):
-        # Only the two allowlisted cache families support bulk selection.
-        return (self.root, self.kind) in (("cache", "Codex 网络缓存"), ("desktop", "Codex 可重建缓存"))
+        return self.kind is not None and self.kind == cache_kind(self.root, self.parts)
+
+    @property
+    def risk(self):
+        return "safe" if self.rebuildable else "caution"
 
 
 class Limit(Exception):
@@ -77,6 +80,7 @@ class Catalog:
         self.device = os.stat(home).st_dev
         self.groups = {}
         self.by_key = {}
+        self.linked = {}
         self.candidates = {}
         self.protected_work = set()
         self.seen = set()
@@ -203,7 +207,8 @@ class Catalog:
         work = parts[:3] if root.key == "work" and len(parts) >= 3 and parts[2] in ("work", "tmp") else None
         if work and len(parts) == 3:
             errors = self.work_errors()
-            if protected_work(name, info):
+            external = self.roots.get("external")
+            if protected_work(name, info) or (external and overlaps(root.path.joinpath(*work), external.path)):
                 self.protected_work.add(work)
         chain += (identity(info),)
         try:
@@ -215,7 +220,7 @@ class Catalog:
                         entry.name.encode("utf-8")
                         item = entry.stat(follow_symlinks=False)
                         mode = item.st_mode
-                        if work and protected_work(entry.name, item):
+                        if work and (protected_work(entry.name, item) or (stat.S_ISREG(mode) and item.st_nlink > 1)):
                             self.protected_work.add(work)
                         if offline(item):
                             self.skips["云端占位"] += 1
@@ -299,6 +304,8 @@ class Catalog:
                 title = f"{LABELS[source]} · {uuid[-8:]}"
             group = Group(len(self.groups) + 1, digest(*key), key[0], title, uuid, project)
             self.groups[group.number] = self.by_key[key] = group
+        if item.st_nlink > 1:
+            self.linked[root.key] = group
         group.amount += amount
         group.logical += item.st_size
         group.files += 1
@@ -358,7 +365,7 @@ class Catalog:
                 raise Unavailable("位置已改变，请重新扫描")
         return path
 
-    def items(self, parent="", group="", largest=False, descending=True, offset=0):
+    def items(self, parent="", group="", largest=False, descending=True, offset=0, *, classify=None):
         crumbs = []
         if group:
             where, args = "grp=?", (self.decode(group, "g"),)
@@ -379,8 +386,12 @@ class Catalog:
         rows = []
         for row in results[:PAGE]:
             item = {k: row[k] for k in ("name", "amount", "logical", "files", "modified", "kind")}
+            root = self.roots[row["root"]]
+            path = self.path(row["rowid"])
             item.update(id=self.token(row["rowid"]), folder=bool(row["folder"]),
-                        source=self.roots[row["root"]].source, path=self.display(self.path(row["rowid"])))
+                        source=root.source, path=self.display(path))
+            if classify:
+                item["risk"] = classify(root.key, path.relative_to(root.path).parts, row)
             rows.append(item)
         return dict(rows=rows, crumbs=crumbs, more=len(results) > PAGE)
 

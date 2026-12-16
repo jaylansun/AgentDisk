@@ -44,7 +44,7 @@ function select(detail: Inspection, ids: string[]) {
 function checked(detail: Inspection) {
   return selected.value.find(group => group.inspection === detail.token)?.rows.map(row => row.id) ?? []
 }
-async function toggle(id: string, shortcut = false) {
+async function toggle(id: string) {
   if (disabled.value) return
   const current = expanded.get(id)
   if (current) {
@@ -66,15 +66,8 @@ async function toggle(id: string, shortcut = false) {
     await nextTick()
     const row = document.getElementById('task-' + id)
     row?.scrollIntoView({ block: 'nearest' })
-    if (shortcut) row?.querySelector<HTMLInputElement>('input:enabled')?.focus({ preventScroll: true })
   }
 }
-const largest = computed(() => available.value[0])
-const canInspect = computed(() => !!largest.value && !expanded.has(largest.value.id) && !disabled.value)
-function inspectLargest() {
-  if (canInspect.value) void toggle(largest.value.id, true)
-}
-defineExpose({ inspectLargest, canInspect })
 function page(start: number) {
   if (disabled.value) return
   reset()
@@ -86,13 +79,9 @@ onBeforeUnmount(reset)
 
 <template>
   <section class="old-tasks" aria-label="Codex 旧任务">
-    <template v-if="available.length">
-      <div class="section-heading review-heading">
-        <h2>需核对的工作文件<span>{{ data.reviewable }} 个 · {{ size(data.amount) }}</span></h2>
-      </div>
-    </template>
+    <p v-if="busy" class="secondary" role="status">正在读取工作文件…</p>
     <p v-if="available.length || data.recentCount" class="task-note">
-      <span v-if="available.length">请展开后手动勾选，保留交付物（outputs）。</span>
+      <span v-if="available.length">{{ data.reviewable }} 个旧任务，请展开后手动勾选。保留交付物（outputs）。</span>
       <span v-if="data.recentCount">{{ data.recentCount }} 个近期任务可能仍在使用，已保留 {{ size(data.recent) }}。</span>
     </p>
     <template v-if="available.length">
@@ -122,7 +111,7 @@ onBeforeUnmount(reset)
     </template>
     <details v-if="data.blocked" class="held-stats">
       <summary><ShieldCheck :size="15"/>另有 {{ data.blocked }} 个受保护目录 · {{ size(data.held) }}<ChevronRight :size="13" class="disclosure"/></summary>
-      <p>含仓库、交付物或无法完整核对的内容。</p>
+      <p>含仓库、交付物、共享或自定义数据，或无法完整核对的内容。</p>
       <button v-for="task in protectedTasks" :key="task.id" class="link-button" @click="reveal(task.id)">
         <FolderSearch :size="15"/>{{ task.name }} · {{ size(task.held) }}
       </button>

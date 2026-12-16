@@ -41,6 +41,7 @@ class DataBridge(NS.NSObject):
     def install(self, window):
         self.window = window.native
         self.web = window.chrome.web
+        self.chrome = window.chrome
         self.secret = window.channel_secret
         self.home = window.data_home
         self.library = None
@@ -231,7 +232,11 @@ class DataBridge(NS.NSObject):
         try:
             if self.library is None:
                 self.library = Library(self.home, confirm=self.confirm, reveal=self.reveal)
-            if op == "agentStatus":
+            if op == "cleanSafe":
+                def moving(done, count):
+                    AppHelper.callAfter(self.send, dict(cleaning=dict(done=done, count=count)))
+                result = self.library.clean_safe(args["ticket"], moving)
+            elif op == "agentStatus":
                 fields(args)
                 result = self.planner.status()
             elif op in AGENT_ACTIONS:
@@ -305,6 +310,13 @@ class DataBridge(NS.NSObject):
                 self.send(dict(request=request, result=True))
                 return
             require(self.pending <= 24)
+            if op == "cleanSafe":
+                fields(args, ticket=str, grant=str)
+                require(self.chrome.redeem(args["ticket"], args["grant"]))
+                if self.cancel:
+                    self.cancel.set()
+                if self.agent_job:
+                    self.agent_job.set()
             if op in AGENT_ACTIONS:
                 require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()

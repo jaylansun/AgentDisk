@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-export const test = base.extend<{ scenario: '' | 'running' | 'first-use' | 'many' | 'partial' | 'uninstall-partial' }>({
+export const test = base.extend<{ scenario: '' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
   scenario: ['', { option: true }],
   page: async ({ page, scenario }, use) => {
     const file = new URL('../dist/index.html', import.meta.url)
@@ -24,22 +24,31 @@ export const test = base.extend<{ scenario: '' | 'running' | 'first-use' | 'many
       pending.set(JSON.parse(message).request, resolve)
       child.stdin.write(message + '\n')
     }))
-    await page.addInitScript(() => {
+    await page.addInitScript(mode => {
       const host = window as Window & { localTestHost: (msg: string) => Promise<unknown> }
       const operations: string[] = []
       Object.defineProperty(window, 'testOperations', { value: operations })
       const postMessage = async (message: string) => {
         operations.push(JSON.parse(message).op)
+        if (mode === 'startup' && operations.at(-1) === 'scan' && !operations.includes('cleanSafe')) {
+          // Hold the first scan until the user has already started the one-click action.
+          Object.defineProperty(window, 'resumeScan', { value: () =>
+            window.dispatchEvent(new CustomEvent('agentdisk:data', {
+              detail: { request: JSON.parse(message).request, result: false },
+            })),
+          })
+          return
+        }
         const detail = await host.localTestHost(message)
         window.dispatchEvent(new CustomEvent('agentdisk:data', { detail }))
       }
       Object.defineProperty(window, 'webkit', { value: { messageHandlers: { agentDiskData: { postMessage } } } })
-    })
+    }, scenario)
     await page.route('**/*', route => route.request().url() === 'https://agentdisk.test/'
       ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort())
     try {
       await page.goto('https://agentdisk.test/')
-      await page.locator('.cleanup-plan .select-files:enabled').waitFor()
+      await page.locator(scenario === 'startup' ? '.quick-clean:enabled' : '.tier-safe .risk-header').waitFor()
       await use(page)
     } finally {
       child.stdin.end()

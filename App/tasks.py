@@ -45,12 +45,13 @@ def partition(catalog, days):
                 continue
             items[number] = dict(number=number, name=row["name"], day=row["day"], modified=row["modified"],
                                  kept=row["kept"], outputs=row["outputs"], recent=day > before or row["modified"] > cutoff,
-                                 amount=0, held=0, files=0, blocked=0)
+                                 amount=0, held=0, files=0, blocked=0, children=[])
         item = items[number]
         if (row["day"], row["name"], row["child"]) in catalog.protected_work:
             item["held"] += row["amount"]
             item["blocked"] += 1
         else:
+            item["children"].append((row["child"], row["files"], row["amount"]))
             item["amount"] += row["amount"]
             item["files"] += row["files"]
     old = []
@@ -66,7 +67,10 @@ def partition(catalog, days):
 
 
 def summary(catalog, days, offset=0):
-    rows, recent, count = partition(catalog, days)
+    return page(catalog, *partition(catalog, days), offset)
+
+
+def page(catalog, rows, recent, count, offset):
     return dict(count=len(rows), reviewable=sum(row["files"] > 0 for row in rows),
                 amount=sum(row["amount"] for row in rows), held=sum(row["held"] for row in rows),
                 blocked=sum(row["blocked"] for row in rows),
@@ -101,7 +105,7 @@ def inspect_task(catalog, token, days):
     """, (n,)):
         path = catalog.reveal(catalog.token(child["rowid"]))
         if (row["day"], row["name"], child["name"]) in catalog.protected_work:
-            review.protect(path, "包含仓库、交付目录、其他用户的数据或未能完整读取，已保护")
+            review.protect(path, "包含仓库、交付物、共享或自定义数据，或未能完整读取，已保护")
             continue
         review.add(path, child["name"], "可能包含源码、原始素材或中间结果，移走后可能无法继续任务。", "work",
                    cutoff=catalog.started - days * 86400)

@@ -114,6 +114,14 @@ class Journal:
                 UPDATE receipts SET status=?, reason=?, destination=?, fingerprint=? WHERE op=? AND node=?
             """, (status, reason, destination, fingerprint, op, item.node))
 
+    def record_cache_batch(self, op, results):
+        # All intentions already exist as pending. If the app is interrupted
+        # before committing this batch, the receipts stay explicitly pending.
+        with self.db:
+            self.db.executemany("""
+                UPDATE receipts SET status=?, reason=?, destination=? WHERE op=? AND node=?
+            """, ((status, reason, destination, op, item.node) for item, status, reason, destination in results))
+
     def codex_leftovers(self):
         """Only failed/skipped data after a verified bundle move. Never replay pending work."""
         last = self.db.execute("""
@@ -157,6 +165,13 @@ class Journal:
                 result["amount"] = row["bytes"]
         return result
 
+    def receipts(self, op, offset=0):
+        rows = self.db.execute("""
+            SELECT original,destination,amount,status,reason FROM receipts
+            WHERE op=? ORDER BY rowid LIMIT 51 OFFSET ?
+        """, (op, offset)).fetchall()
+        return dict(rows=[dict(item) for item in rows[:50]], more=len(rows) > 50, offset=offset)
+
     def history(self, offset):
         page = self.db.execute("""
             SELECT ts, summary, NULL AS op, NULL AS free0, NULL AS free1, NULL AS kind FROM scans
@@ -168,8 +183,7 @@ class Journal:
             if row["summary"]:
                 rows.append(dict(type="scan", **json.loads(row["summary"])))
             else:
-                results = self.db.execute(
-                    "SELECT original,destination,amount,status,reason FROM receipts WHERE op=? ORDER BY rowid", (row["op"],))
+                results = self.receipts(row["op"])
                 rows.append(dict(type="move", kind=row["kind"], when=row["ts"], before=row["free0"], after=row["free1"],
-                                 items=[dict(item) for item in results]))
+                                 items=results["rows"], op=row["op"], more=results["more"], outcome=self.outcome(row["op"])))
         return dict(rows=rows, more=len(page) > 30)

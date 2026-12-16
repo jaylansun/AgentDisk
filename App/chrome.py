@@ -1,6 +1,8 @@
 """Native navigation and toolbar. Only the document is a WKWebView."""
 
 import json
+import secrets
+import time
 
 import AppKit as NS
 import objc
@@ -53,8 +55,9 @@ class WindowChrome(NS.NSObject):
         self.window.makeFirstResponder_(self.web)
         self.workspace = NS.NSWorkspace.sharedWorkspace()
         self.compact = False
-        self.state = dict(page="plan", count=0, modal=False,
+        self.state = dict(page="plan", count=0, modal=False, quick="",
                           scanning=False, opaque=False, theme="auto")
+        self.grant = None
         self.sidebar = self.actions = self.mode = None
         self.ready = False
         self.refresh()
@@ -146,6 +149,21 @@ class WindowChrome(NS.NSObject):
         self.actions.setAutoresizingMask_(NS.NSViewMinXMargin | TOP)
         self.root.addSubview_(self.actions)
 
+        # The primary action is a real AppKit control. Its slot in the sticky
+        # overview is 24 pt from the right, centered 130 pt below the titlebar.
+        button = self.button("quick", "一键清理", "sparkles", RECT(width - 166, height - 151, 142, 42), center=True)
+        button.setAutoresizingMask_(NS.NSViewMinXMargin | TOP)
+        button.setWantsLayer_(True)
+        button.layer().setCornerRadius_(21)
+        button.layer().setBackgroundColor_(NS.NSColor.colorWithSRGBRed_green_blue_alpha_(0, .41, .86, 1).CGColor())
+        button.setContentTintColor_(NS.NSColor.whiteColor())
+        button.setAttributedTitle_(NS.NSAttributedString.alloc().initWithString_attributes_("一键清理", {
+            NS.NSForegroundColorAttributeName: NS.NSColor.whiteColor(),
+            NS.NSFontAttributeName: NS.NSFont.systemFontOfSize_weight_(15, NS.NSFontWeightSemibold),
+        }))
+        button.setToolTip_("仅将当前来源下的可重建缓存移入废纸篓，跳过占用或已变化的文件")
+        self.root.addSubview_(button)
+
     @objc.python_method
     def refresh(self, *, rebuild=False):
         state = self.state
@@ -153,7 +171,7 @@ class WindowChrome(NS.NSObject):
         changed = self.mode != mode
         if changed or rebuild:
             self.mode = mode
-            for view in (self.sidebar, self.actions):
+            for view in (self.sidebar, self.actions, getattr(self, "buttons", {}).get("quick")):
                 if view is not None:
                     view.removeFromSuperview()
             self.buttons = {}
@@ -172,8 +190,13 @@ class WindowChrome(NS.NSObject):
                 button.setAccessibilitySelected_(selected)
                 color = NS.NSColor.controlAccentColor() if selected else NS.NSColor.labelColor()
                 button.setContentTintColor_(color)
+        quick = self.buttons["quick"]
+        visible = self.ready and state["page"] == "plan" and bool(state["quick"]) and not state["modal"]
+        quick.setHidden_(not visible)
+        quick.setEnabled_(visible)
         self.badge.setHidden_(self.compact or not state["count"] or state["page"] == "plan")
         self.badge.setStringValue_(str(state["count"]) if state["count"] < 1000 else "999+")
+        self.badge.setToolTip_("可一键清理的文件数")
         scan = self.buttons["scan"]
         text = "取消扫描" if state["scanning"] else "快速扫描"
         scan.setTitle_(text)
@@ -198,12 +221,27 @@ class WindowChrome(NS.NSObject):
         key = sender.identifier()
         if not self.ready or self.state["modal"] or key not in self.buttons:
             return
+        if key == "quick":
+            if (sender != self.buttons[key] or not sender.isEnabled() or sender.isHidden()
+                    or self.state["page"] != "plan" or not self.state["quick"]):
+                return
+            if self.grant and self.grant[0] == self.state["quick"] and time.monotonic() < self.grant[2]:
+                return
+            nonce = secrets.token_hex(16)
+            self.grant = (self.state["quick"], nonce, time.monotonic() + 3)
+            self.send(dict(quickGrant=nonce, ticket=self.state["quick"]))
+            return
         if key == "toggle":
             self.compact = not self.compact
             self.refresh(rebuild=True)
         else:
             self.window.makeFirstResponder_(self.web)
             self.send(key)
+
+    @objc.python_method
+    def redeem(self, ticket, nonce):
+        grant, self.grant = self.grant, None
+        return bool(grant and grant[0] == ticket and grant[1] == nonce and time.monotonic() < grant[2])
 
     def userContentController_didReceiveScriptMessage_(self, controller, message):
         if message.name() != CHANNEL or not message.frameInfo().isMainFrame():
@@ -220,6 +258,9 @@ class WindowChrome(NS.NSObject):
         if not all(isinstance(state[key], str) for key in ("page", "theme")):
             return
         if state["page"] not in PAGES or state["theme"] not in (*APPEARANCES, "auto"):
+            return
+        ticket = state["quick"]
+        if not isinstance(ticket, str) or (ticket and (len(ticket) != 32 or not ticket.isalnum())):
             return
         # WKScriptMessage decodes JavaScript numbers as doubles on macOS.
         count = state["count"]

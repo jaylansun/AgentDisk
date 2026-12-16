@@ -36,6 +36,8 @@ def main(home):
         if scenario == "uninstall-partial" and path == home / ".codex" and not (home / "failed-once").exists():
             (home / "failed-once").touch()
             return "failed", "临时目录拒绝移动", ""
+        if scenario == "safe-partial" and path.name == "abcdef1234567890_0":
+            return "failed", "临时目录拒绝移动", ""
         if scenario == "partial" and path.name == "codex-tui.log.1":
             return "failed", "临时目录拒绝移动", ""
         target = home / "test-trash" / path.name
@@ -46,7 +48,9 @@ def main(home):
         return "moved", "已核对", str(target)
 
     def mover(catalog, selected, record):
-        execute(catalog, selected, record, checker=lambda _: set(), move=move)
+        def busy(paths):
+            return {p.stat().st_ino for p in paths if scenario == "safe-partial" and p.name == "0000000000000000_0"}
+        execute(catalog, selected, record, checker=busy, move=move)
 
     def manage(review, selected, record):
         execute_targets(review, selected, record, check_idle=lambda _: True, move=move)
@@ -62,8 +66,8 @@ def main(home):
     app_bundle(home)
     chatgpt = app_bundle(home, "ChatGPT", "com.openai.codex")
     put(home, "Library/Preferences/com.openai.codex.plist")
-    if scenario == "many":
-        for i in range(62):
+    if scenario in ("many", "safe-partial"):
+        for i in range(62 if scenario == "many" else 2):
             put(home, f"Library/Application Support/Codex/Cache/Cache_Data/{i:016x}_0", days=4)
     app_data(home)
     put(home, ".codex/log/codex-tui.log.1", days=3)
@@ -94,6 +98,10 @@ def main(home):
                     if extra:
                         put(home, "chosen/extra.txt")
                     result = library.scan(Event(), lambda _: None, extra)
+                elif op == "cleanSafe":
+                    args = request["args"]
+                    assert set(args) == {"ticket", "grant"} and args["grant"] == ""
+                    result = library.clean_safe(args["ticket"], lambda *_: None)
                 elif op == "agentStatus":
                     result = agent.status()
                 elif op == "agentAnalyze":

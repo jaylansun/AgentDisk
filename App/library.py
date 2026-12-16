@@ -7,7 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 
 if __package__:
-    from . import tasks
+    from . import safe_cleanup, tasks
+    from .risk import RiskIndex
     from .applications import Applications, present
     from .catalog import Catalog, PAGE
     from .cleanup import execute
@@ -15,7 +16,9 @@ if __package__:
     from .storage import Cancelled, LABELS, RETENTION_DAYS, Unavailable, roots, volume
     from .targets import execute_targets
 else:
+    import safe_cleanup
     import tasks
+    from risk import RiskIndex
     from applications import Applications, present
     from catalog import Catalog, PAGE
     from cleanup import execute
@@ -56,6 +59,8 @@ class Library:
         self.target_mover = target_mover
         self.applications = Applications(self.home, system=home is None)
         self.catalog = self.extra = self.plan = self.inspection = None
+        self.risk = self.quick = None
+        self.hold_next_scan = set()
         self.task_reviews = {}
         self.journal = Journal(self.home)
         self.saved, self.aliases = self.journal.preferences()
@@ -80,22 +85,66 @@ class Library:
         except BaseException:
             catalog.close()
             raise
+        startup = self.quick if self.catalog is None else None
         if self.catalog:
             self.catalog.close()
+        # An automatic rescan must not advertise an occupied, changed or
+        # unverified file as immediately actionable again. A subsequent
+        # fresh scan starts with a new inventory and rechecks it normally.
+        if self.hold_next_scan:
+            catalog.candidates = {n: x for n, x in catalog.candidates.items()
+                                  if (x.root, x.parts) not in self.hold_next_scan}
+            self.hold_next_scan.clear()
         self.catalog = catalog
         self.extra = extra
-        return dict(report=report, volume=volume(), eligible=self.eligible())
+        return dict(report=report, volume=volume(), eligible=self.eligible(startup))
 
-    def eligible(self):
-        known = {g.uuid for g in self.catalog.groups.values() if g.source == "claude"}
-        protected = {g.uuid for g in self.catalog.groups.values() if g.key in self.saved}
-        self.active = {i: c for i, c in self.catalog.candidates.items()
-                       if not c.owner or (c.owner in known and c.owner not in protected)}
-        # The index already excludes recent, unrecognized and empty files.
-        # Present one inventory; the user decides by impact, never by cutoff.
-        old = tasks.summary(self.catalog, tasks.AGES[0])
-        return dict(count=len(self.active), amount=sum(x.amount for x in self.active.values()),
-                    tasks=old["amount"], taskCount=old["reviewable"])
+    def eligible(self, startup=None):
+        self.risk = RiskIndex(self.catalog, self.saved)
+        self.active = self.risk.active
+        self.quick = safe_cleanup.CachePlan(self.catalog.roots, self.active.values())
+        self.quick.inherit_startup(startup)
+        return dict(**self.risk.public(), quick=self.quick.summary)
+
+    def invalidate(self):
+        if self.catalog:
+            self.catalog.close()
+        self.catalog = self.risk = self.quick = None
+        self.active = {}
+        self.reset_reviews()
+
+    def clean_safe(self, token, progress):
+        """Called only by the trusted native action. No paths, IDs or levels from the page."""
+        plan = self.quick
+        require(plan and type(token) is str)
+        selected = plan.take(token)
+        self.quick = None
+        self.reset_reviews()
+        try:
+            entries = ((x.node, plan.roots[x.root].path.joinpath(*x.parts), x.amount) for x in selected)
+            op = self.journal.begin_paths(entries, free_space(), "safe")
+            done = 0
+            next_update = time.monotonic() + .2
+
+            def record(item, status, reason, destination):
+                nonlocal next_update
+                results.append((item, status, reason, destination))
+                if status != "moved":
+                    self.hold_next_scan.add((item.root, item.parts))
+                if time.monotonic() >= next_update and done + len(results) < len(selected):
+                    progress(done + len(results), len(selected))
+                    next_update = time.monotonic() + .2
+
+            for batch in safe_cleanup.batches(plan, selected):
+                results = []
+                self.mover(plan, batch, record)
+                self.journal.record_cache_batch(op, results)
+                done += len(batch)
+                progress(done, len(selected))
+            self.journal.end(op, free_space())
+            return self.journal.outcome(op)
+        finally:
+            self.invalidate()
 
     def choices(self, days, source):
         require(days in RETENTION_DAYS and source in ("all", "codex", "claude"))
@@ -108,19 +157,25 @@ class Library:
         root = c.roots[item.root]
         return dict(id=c.token(item.node), name=item.kind, path=str(root.path.joinpath(*item.parts)),
                     amount=item.amount, source=root.source, modified=item.modified,
-                    rebuildable=item.rebuildable,
+                    risk=item.risk, rebuildable=item.rebuildable,
                     impact="可重新生成，下次使用可能需要下载。" if item.rebuildable else "不再需要排查问题时可删除。")
 
     def request(self, op, args):
         if op == "boot":
             fields(args)
-            return dict(volume=volume(), last=self.journal.latest())
+            if self.quick is None and not self.hold_next_scan:
+                locations = {r.key: r for r in roots(self.home, codex_home=self.codex_home)}
+                self.quick = safe_cleanup.discover(self.home, locations)
+            return dict(volume=volume(), last=self.journal.latest(), quick=self.quick.summary if self.quick else None)
         if op == "volume":
             fields(args)
             return volume()
         if op == "history":
             fields(args, offset=int)
             return self.journal.history(args["offset"])
+        if op == "receipts":
+            fields(args, op=int, offset=int)
+            return self.journal.receipts(args["op"], args["offset"])
         c = self.catalog
         if not c or args.get("snapshot") != c.snapshot:
             raise Unavailable("扫描结果已更新，请重新选择")
@@ -128,7 +183,7 @@ class Library:
         if op == "items":
             fields(args, parent=str, group=str, largest=bool, descending=bool, offset=int)
             require(sum(bool(args[k]) for k in ("parent", "group", "largest")) <= 1)
-            return c.items(**args)
+            return c.items(**args, classify=self.risk.level)
         if op == "sessions":
             args.setdefault("anchor", "")
             fields(args, scope=str, order=str, query=str, minimum=int, offset=int, anchor=str)
@@ -154,8 +209,13 @@ class Library:
         if op == "candidates":
             args.setdefault("days", 1)
             args.setdefault("source", "all")
-            fields(args, offset=int, days=int, source=str)
-            choices = sorted(self.choices(args["days"], args["source"]), key=lambda x: (not x.rebuildable, -x.amount))
+            args.setdefault("level", "all")
+            fields(args, offset=int, days=int, source=str, level=str)
+            require(args["level"] in ("all", "safe", "caution"))
+            choices = self.choices(args["days"], args["source"])
+            if args["level"] != "all":
+                choices = [x for x in choices if x.risk == args["level"]]
+            choices.sort(key=lambda x: (not x.rebuildable, -x.amount))
             shorter = self.choices(1, args["source"]) if not choices and args["days"] > 1 else []
             start = args["offset"]
             return dict(rows=[self.candidate(x) for x in choices[start:start + PAGE]],
@@ -178,7 +238,7 @@ class Library:
                     group[category + " MiB"] = mib(sum(sizes))
                     group[category + "数"] = len(sizes)
                 data[LABELS[source]] = group
-            old = tasks.summary(c, tasks.AGES[0])
+            old = self.risk.task_page()
             data["Codex"].update({
                 "待人工核对的旧任务数": old["reviewable"],
                 "旧任务工作区 MiB": mib(old["amount"]),
@@ -191,6 +251,8 @@ class Library:
         if op == "tasks":
             args.setdefault("days", tasks.AGES[0])
             fields(args, days=int, offset=int)
+            if args["days"] == tasks.AGES[0]:
+                return self.risk.task_page(args["offset"])
             return tasks.summary(c, **args)
         if op == "applications":
             fields(args)
@@ -294,7 +356,7 @@ class Library:
                 if review:
                     require(review is self.inspection or any(review is r for r in self.task_reviews.values()))
                 else:
-                    require(all(self.active.get(x.node) == replace(x, days=30) for x in items))
+                    require(all(self.active.get(x.node) == replace(x, days=1) for x in items))
             kinds = {review.kind if review else "files" for review, _ in batches}
             kind = next(iter(kinds)) if len(kinds) == 1 else "cleanup"
             items = (x for _, group in batches for x in group)
@@ -313,10 +375,7 @@ class Library:
                 self.journal.end(operation, free_space())
                 return self.journal.outcome(operation)
             finally:
-                c.close()
-                self.catalog = None
-                self.active = {}
-                self.reset_reviews()
+                self.invalidate()
         raise Unavailable("不支持的操作")
 
     def plan_rows(self, batches):

@@ -16,8 +16,9 @@ from PyObjCTools import AppHelper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
+from App.cleanup import execute
 from App.chrome import PAGES
-from sample_data import install_peers, ROTATION, app_bundle, app_data, old_task, populate
+from sample_data import install_peers, CACHE, ROTATION, app_bundle, app_data, old_task, populate
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -188,7 +189,7 @@ def check_search_surface(window):
         js("document.querySelector('#text-probe')?.remove()")
 
 
-def main():
+def main(*, startup=False):
     suite = "app.agentdisk.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
     temp = tempfile.TemporaryDirectory()
@@ -325,21 +326,36 @@ def main():
         status("new sample while hidden", lambda b: b.reading is not before and b.reading.cpu is not None)
         on_main(lambda: choose(bar.item.menu().itemWithTitle_("打开 AgentDisk")))
         status("reopen", lambda b: not NS.NSApp.isHidden() and b.window.isVisible())
-        native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 3)
+        native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 1)
         on_main(lambda: bar.wake_(None))
         status("new CPU baseline on wake", lambda b: b.reading.cpu is None and tuple(b.history) == (None,))
         status("load after wake", lambda b: b.reading.cpu is not None)
 
+    def quick_aligned():
+        rect = js("""(() => {
+            const r = document.querySelector('.quick-slot').getBoundingClientRect()
+            return [r.left, r.top, r.width, r.height]
+        })()""")
+        def native_frame():
+            c = window.chrome
+            frame = c.buttons["quick"].frame()
+            return (frame.origin.x - c.web.frame().origin.x,
+                    c.web.frame().size.height - frame.origin.y - frame.size.height,
+                    frame.size.width, frame.size.height)
+        return all(abs(x - y) < 1 for x, y in zip(rect, on_main(native_frame)))
+
     def verify():
         if not window.events.loaded.wait(20):
             raise RuntimeError("Preview did not load")
-        native("bridge ready", lambda c: c.ready and c.state["count"] == 4)
+        native("bridge ready", lambda c: c.ready and c.state["count"] == 1)
         native("cleanup first, no consent modal on launch", lambda c:
                c.selected == "plan" and c.window.attachedSheet() is None and len(PAGES) == 5)
         expect("ready to act before AI", lambda: js("""
-          !!document.querySelector('.ask-analysis') && !!document.querySelector('.select-files:enabled') &&
+          !!document.querySelector('.ask-analysis') && document.querySelectorAll('.risk-header').length === 4 &&
           !document.querySelector('.cleanup-plan input:checked, .cleanup-filters')
         """))
+        native("native safe action", lambda c: not c.buttons["quick"].isHidden() and c.buttons["quick"].isEnabled())
+        expect("safe action aligned", quick_aligned)
         assert not calls.exists()
         js("document.querySelector('.ask-analysis').click()")
         native("explicit first-use consent", lambda c: c.window.attachedSheet() is not None)
@@ -351,11 +367,14 @@ def main():
         click("plan")
         expect("agent result before user interaction", lambda: js("""
           document.querySelector('.analysis-line.done')?.innerText.includes('Codex 已分析') &&
-          document.querySelector('.suggested-files')?.innerText.includes('建议清理') &&
-          document.querySelector('.optional-files')?.innerText.includes('按需清理') &&
+          document.querySelector('.tier-safe')?.innerText.includes('可重建缓存') &&
+          document.querySelector('.tier-caution')?.innerText.includes('历史日志') &&
           !document.querySelector('.cleanup-plan input:checked')
         """))
+        js("document.querySelector('.tier-danger .risk-header').click()")
+        expect("lazy task list", lambda: js("!!document.querySelector('.task-row .file-row')"))
         click("settings")
+        native("no safe action over sheets", lambda c: c.buttons["quick"].isHidden())
         expect("settings for in-place theme change", lambda: js("!!document.querySelector('.theme-options button')"))
         for index, name in ((1, "light"), (2, "dark"), (0, "auto")):
             js(f"document.querySelectorAll('.theme-options button')[{index}].click()")
@@ -429,7 +448,7 @@ def main():
           !performance.getEntriesByType('resource').length &&
           document.querySelector('.ring-label strong').textContent.endsWith('%') &&
           document.querySelector('.capacity').textContent.includes('GiB') &&
-          document.querySelector('.old-tasks').textContent.includes('需核对的工作文件') &&
+          document.querySelector('.tier-danger').textContent.includes('工作文件') &&
           !document.body.innerText.includes('示例')
         """))
         click("settings")
@@ -510,14 +529,21 @@ def main():
         native("close search", lambda c: not c.state["modal"])
         expect("search result", lambda: js("document.querySelector('.inspector h2')?.textContent") == "Claude Code · 87654321")
         js("document.querySelector('.inspector button.pill').click()")
-        native("protected debug log", lambda c: c.badge.stringValue() == "3")
+        expect("preserved session", lambda: js("document.querySelector('.inspector button.pill').innerText.includes('已保留')"))
+        native("badge counts only safe files", lambda c: c.badge.stringValue() == "1")
         click("plan")
-        expect("real candidates", lambda: js("document.querySelectorAll('.plan-item input').length") == 2)
-        js("document.querySelector('.select-files').click()")
-        expect("quick action only selects caches", lambda: js("""
-          !!document.querySelector('.suggested-files input:checked') &&
-          !document.querySelector('.optional-files input:checked, .old-tasks input:checked')
+        expect("collapsed risk tiers", lambda: js("document.querySelectorAll('.risk-header').length") == 4)
+        js("document.querySelectorAll('.risk-header:enabled:not([data-level=protected])').forEach(b => b.click())")
+        expect("protected debug log", lambda: js("""
+          document.querySelectorAll('.plan-item input').length === 2 &&
+          !document.querySelector('.tier-caution').innerText.includes('Claude Code 调试日志')
         """))
+        js("document.querySelector('.tier-safe input').click()")
+        expect("manual selection stays separate", lambda: js("""
+          !!document.querySelector('.tier-safe input:checked') &&
+          !document.querySelector('.tier-caution input:checked, .old-tasks input:checked')
+        """))
+        native("no one-click for a manual selection", lambda c: c.buttons["quick"].isHidden())
         js("document.querySelector('.review-buttons .primary').click()")
         native("native confirmation", lambda c: c.window.attachedSheet() is not None)
         on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), NS.NSAlertFirstButtonReturn))
@@ -684,19 +710,108 @@ def main():
         assert calls.read_text().splitlines() == ["codex"]
         click("sessions")
         test_background()
+        native("no native safe action on sessions", lambda c: c.buttons["quick"].isHidden())
+        click("plan")
+        native("one click available again", lambda c: c.buttons["quick"].isEnabled())
+        expect("minimum window alignment", quick_aligned)
+        js("document.querySelector('.tier-protected .risk-header').click()")
+        expect("read-only retained files", lambda: js("!!document.querySelector('.retained-row')"))
+        js("document.querySelector('.workspace').scrollTop = 190")
+        expect("scroll before checking native control", lambda: js("document.querySelector('.workspace').scrollTop > 50"))
+        expect("sticky safe action aligned", quick_aligned)
+
+        verify_quick()
+        assert calls.read_text().splitlines() == ["codex"]
         print(baseline, len(checks), "checks passed")
+
+    def verify_quick():
+        # Exercise the real native bridge. The substitute mover can only rename
+        # the single synthetic cache file to another path in the disposable home.
+        def move(path, _):
+            assert path == home / CACHE
+            target = home / "test-trash"
+            path.rename(target)
+            return "moved", "已核对", str(target)
+
+        def mover(plan, selected, record):
+            execute(plan, selected, record, checker=lambda _: set(), move=move)
+
+        window.data_bridge.library.mover = mover
+        ticket = on_main(lambda: window.chrome.state["quick"])
+        js("""(() => {
+          window.quickEvents = 0
+          window.addEventListener('agentdisk:chrome', event => {
+            if (event.detail?.quickGrant) window.quickEvents++
+          })
+          window.addEventListener('agentdisk:data', event => {
+            if (event.detail.request === 777777) window.denied = !!event.detail.error
+          })
+          window.webkit.messageHandlers.agentDiskData.postMessage(JSON.stringify({
+            secret: document.getElementById('agentdisk-app').dataset.channel, op: 'cleanSafe',
+            request: 777777, args: { ticket: '%s', grant: 'forged' }
+          }))
+        })()""" % ticket)
+        expect("script cannot authorize a safe action", lambda: js("!!window.denied"))
+        assert (home / CACHE).is_file()
+        def rapid_clicks():
+            button = window.chrome.buttons["quick"]
+            button.performClick_(None)
+            button.performClick_(None)
+
+        on_main(rapid_clicks)
+        expect("direct result", lambda: js("document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 1 项')"))
+        native("no second dialog and no stale action", lambda c: c.buttons["quick"].isHidden()
+               and not c.state["scanning"] and c.window.attachedSheet() is None and c.grant is None)
+        assert js("window.quickEvents") == 1
+        assert (home / "test-trash").exists() and not (home / CACHE).exists()
+        assert (home / ROTATION).exists() and (task / "work/notes.md").exists()
+
+    scans = []
+
+    def verify_startup():
+        native("cache ready while indexing", lambda c: c.ready and c.state["scanning"]
+               and not c.buttons["quick"].isHidden() and c.buttons["quick"].isEnabled())
+        expect("first index is incomplete", lambda: len(scans) == 1 and js("""
+          !!document.querySelector('.startup') && !document.querySelector('.risk-header, .analysis-line')
+        """))
+        expect("early button aligned", quick_aligned)
+        verify_quick()
+        expect("rescan after one click", lambda: len(scans) == 2 and js("""
+          document.querySelectorAll('.risk-header').length === 4 &&
+          document.querySelector('.tier-safe .risk-header').disabled &&
+          !document.querySelector('.notice')
+        """))
+        assert scans[0].cancel.is_set() and not calls.exists()
+        print("cold start", len(checks), "checks passed")
 
     def tests():
         try:
-            verify()
+            if startup:
+                if not window.events.loaded.wait(20):
+                    raise RuntimeError("Preview did not load")
+                verify_startup()
+            else:
+                verify()
             finished.set_result(True)
         except Exception as exc:
             finished.set_exception(exc)
         finally:
             window.destroy()
 
+    original_scan = Catalog.scan
+
+    def hold_first_scan(catalog):
+        scans.append(catalog)
+        if len(scans) == 1:
+            catalog.cancel.wait(15)
+        return original_scan(catalog)
+
     try:
-        webview.start(tests, gui="cocoa")
+        if startup:
+            with patch.object(Catalog, "scan", hold_first_scan):
+                webview.start(tests, gui="cocoa")
+        else:
+            webview.start(tests, gui="cocoa")
         finished.result(timeout=3)
         assert window.status.item is window.status.timer is window.status.monitor is None
     finally:
@@ -709,4 +824,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(startup="--startup" in sys.argv)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { risk } from './risk'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, Bookmark, BookmarkCheck, FolderSearch, Inbox, Pencil, ShieldCheck } from '@lucide/vue'
 import { size, sources, when, type Eligible, type Entry, type Scope, type Session } from './model'
@@ -149,6 +150,8 @@ async function edit(saved: boolean, name: string) {
           <button v-for="file in files.rows" :key="file.id" class="file-row" :title="file.path"
             :aria-label="'在 Finder 中显示 ' + file.name" @click="reveal(file.id)">
             <span class="truncate">{{ file.name }}<small class="truncate">{{ file.kind }} · {{ file.path }}</small></span>
+            <span v-if="file.risk" class="risk-label" :class="'risk-' + file.risk"
+              :title="risk[file.risk].note">{{ risk[file.risk].title }}</span>
             <b>{{ size(file.amount) }}</b><FolderSearch :size="15"/>
           </button>
         </div>

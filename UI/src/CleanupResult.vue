@@ -18,7 +18,7 @@ const exceptions = computed(() => {
     <div>
       <strong v-if="result.moved">已移入废纸篓 {{ result.moved }} 项 · {{ size(result.amount) }}</strong>
       <strong v-else>没有确认移入废纸篓的项目</strong>
-      <p v-if="exceptions">{{ exceptions }}，请查看记录。</p>
+      <p v-if="exceptions">{{ exceptions }}。可在「操作记录」查看原因，稍后快速扫描可重新核对。</p>
       <p v-else>废纸篓未清空，磁盘可用空间可能暂时不变。</p>
     </div>
     <button class="link-button" @click="$emit('history')">查看记录</button>

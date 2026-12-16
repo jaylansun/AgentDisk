@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import stat
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -21,6 +22,14 @@ SUBAGENT = re.compile(r"agent-[0-9a-fA-F]+\.jsonl(?:\.zst)?")
 DESKTOP_LOG = re.compile(r"codex-desktop-" + UUID + r"-\d+-t\d+-i\d+-\d{6}-\d+\.log")
 ROTATED = re.compile(r"codex-tui\.log\.(?:\d{1,3}|\d{4}-\d\d-\d\d)(?:\.gz)?")
 CACHE = re.compile(r"[0-9a-f]{16}_[01s]")
+# The startup pass and the full inventory use exactly the same leaves, patterns
+# and labels. No other cache-like name grants permission to move a file.
+CACHE_RULES = {
+    ("cache", ("fsCachedData",)): (re.compile(UUID), "Codex 网络缓存"),
+    **{(root, prefix + leaf): (CACHE, "Codex 可重建缓存")
+       for root, prefix in (("desktop", ()), ("browser", ("Default",)))
+       for leaf in (("Cache", "Cache_Data"), ("Code Cache", "js"), ("Code Cache", "wasm"))},
+}
 DEBUG = re.compile(UUID + r"\.txt")
 MONTH = 30 * 86400
 RETENTION_DAYS = (1, 7, 30, 90)
@@ -32,6 +41,7 @@ ROOTS = (
     ("runtime", ".cache/codex-runtimes", "Codex 运行时"),
     ("desktop", "Library/Application Support/Codex", "Codex 应用数据"),
     ("cache", "Library/Caches/com.openai.codex", "Codex 系统缓存"),
+    ("browser", "Library/Caches/Codex", "Codex 桌面缓存"),
     ("logs", "Library/Logs/com.openai.codex", "Codex 运行日志"),
     ("claude", ".claude", "Claude Code 数据"),
 )
@@ -111,6 +121,13 @@ def roots(home, extra=None, codex_home=None):
     return result
 
 
+def overlaps(left, right):
+    """Treat case and Unicode variants conservatively on macOS volumes."""
+    a = Path(unicodedata.normalize("NFD", str(left)).casefold())
+    b = Path(unicodedata.normalize("NFD", str(right)).casefold())
+    return a.is_relative_to(b) or b.is_relative_to(a)
+
+
 def session_info(root, parts):
     """Return a verified grouping key, project label and member type, or None."""
     if root in ("codex", "external") and parts[0] in ("sessions", "archived_sessions"):
@@ -139,9 +156,17 @@ def protected_work(name, item):
     return item.st_uid != os.getuid() or name.casefold() in (".git", "output", "outputs")
 
 
+def cache_kind(root, parts):
+    if not parts:
+        return
+    rule = CACHE_RULES.get((root, parts[:-1]))
+    if rule and rule[0].fullmatch(parts[-1]):
+        return rule[1]
+
+
 def allowed_kind(root, parts, info, now, days=30):
     """Exact locations and names only. No recursive or generic extension rules."""
-    if days not in RETENTION_DAYS or root not in ("codex", "logs", "claude", "desktop", "cache"):
+    if days not in RETENTION_DAYS:
         return
     if len(parts) not in (2, 3, 4):
         return
@@ -154,8 +179,4 @@ def allowed_kind(root, parts, info, now, days=30):
         return "Codex 历史运行日志"
     if root == "claude" and len(parts) == 2 and parts[0] == "debug" and DEBUG.fullmatch(parts[1]):
         return "Claude Code 调试日志"
-    if root == "cache" and len(parts) == 2 and parts[0] == "fsCachedData" and re.fullmatch(UUID, parts[1]):
-        return "Codex 网络缓存"
-    if (root == "desktop" and parts[:-1] in (("Cache", "Cache_Data"), ("Code Cache", "js"),
-                                               ("Code Cache", "wasm")) and CACHE.fullmatch(parts[-1])):
-        return "Codex 可重建缓存"
+    return cache_kind(root, parts)

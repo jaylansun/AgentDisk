@@ -5,7 +5,7 @@ import {
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
 import { size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session } from './model'
-import { analyzing, connected, eligible, moving, notice, progress, refreshVolume, report, scan,
+import { analyzing, connected, moving, notice, progress, quick, refreshVolume, report, scan,
          scanning, start, usePage } from './library'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
@@ -14,7 +14,6 @@ import Applications from './Applications.vue'
 import Pager from './Pager.vue'
 import Disk from './Disk.vue'
 import Mark from './Mark.vue'
-import Overview from './Overview.vue'
 import Review from './Review.vue'
 import SearchField from './SearchField.vue'
 import Sessions from './Sessions.vue'
@@ -41,6 +40,7 @@ const theme = ref<typeof themes[number]['key']>('auto')
 const opaque = ref(false)
 const compact = ref(false)
 const page = ref<Page>('plan')
+const review = ref<InstanceType<typeof Review>>()
 const outcome = ref<MoveOutcome>()
 const diskView = ref<DiskView>('folders')
 const tabIndex = computed(() => pages.findIndex(p => p.key === page.value))
@@ -48,7 +48,7 @@ const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
 const focus = ref<Session>()
 const diskSource = ref('all')
-const cleanupCount = computed(() => eligible.value.count + (eligible.value.taskCount ?? 0))
+const cleanupCount = computed(() => quick.value?.all?.count ?? 0)
 const cleanupSource = ref<Scope>('all')
 const panel = ref<HTMLElement>()
 const modal = ref<'search' | 'settings'>()
@@ -60,6 +60,7 @@ watch(report, () => { focus.value = undefined })
 let previousFocus: HTMLElement | null = null
 
 function openModal(mode: 'settings' | 'search', trigger?: MouseEvent) {
+  if (moving.value) return
   if (!modal.value) previousFocus = (trigger?.currentTarget ?? document.activeElement) as HTMLElement | null
   modal.value = mode
   query.value = ''
@@ -116,10 +117,12 @@ if (props.desktop) {
     if (command === 'scan') return scan()
     const target = pages.find(p => p.key === command)
     if (target) go(target.key)
-  }, value => { material.value = value }, options => { menu.value = options })
+  }, value => { material.value = value }, options => { menu.value = options }, (ticket, grant) => {
+    if (!modal.value && !moving.value && page.value === 'plan') review.value?.runSafe(ticket, grant)
+  })
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
-    page: page.value, count: Math.min(9999, cleanupCount.value),
+    page: page.value, quick: review.value?.ticket ?? '', count: Math.min(9999, cleanupCount.value),
     scanning: scanning.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
@@ -155,14 +158,14 @@ onBeforeUnmount(() => {
             <button v-for="p in pages" :key="p.key" class="rail-link" :aria-label="p.label" :title="p.label"
               :aria-current="page === p.key ? 'page' : undefined" @click="go(p.key)">
               <component :is="p.icon" :size="18"/><span>{{ p.label }}</span>
-              <small v-if="p.key === 'plan' && page !== 'plan' && cleanupCount">{{ cleanupCount > 999 ? '999+' : cleanupCount }}</small>
+              <small v-if="p.key === 'plan' && page !== 'plan' && cleanupCount" title="可一键清理的文件数">{{ cleanupCount > 999 ? '999+' : cleanupCount }}</small>
             </button>
           </nav>
           <button class="rail-link settings" title="设置" aria-label="设置" @click="openModal('settings', $event)">
             <Settings :size="18"/><span>设置</span>
           </button>
         </aside>
-        <main class="workspace" :class="{ 'cleaning': page === 'plan' && report }">
+        <main class="workspace" :class="{ 'cleaning': page === 'plan' }">
           <header class="toolbar pywebview-drag-region">
             <h1 class="pywebview-drag-region">{{ title }}</h1>
             <div v-if="!desktop" class="tools">
@@ -177,13 +180,18 @@ onBeforeUnmount(() => {
             </div>
           </header>
           <div ref="panel" class="content" :key="page">
-            <div v-if="notice" role="alert" class="notice">
+            <div v-if="notice && page !== 'plan'" role="alert" class="notice">
               <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
             </div>
-            <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
             <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
             <ActivityLog v-else-if="page === 'history'"/>
-            <Overview v-else-if="page === 'plan' && !report"/>
+            <Review v-else-if="page === 'plan'" ref="review" :source="cleanupSource"
+              @reviewed="cleaned" @disk="(scope, view) => go('disk', scope, view)">
+              <div v-if="notice" role="alert" class="notice">
+                <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
+              </div>
+              <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
+            </Review>
             <div v-else-if="!report" class="empty">
               <ScanLine/>{{ progress ? '正在建立本地索引' : '暂无扫描结果' }}
               <button v-if="!progress" class="link-button" @click="scan()">快速扫描</button>
@@ -192,11 +200,9 @@ onBeforeUnmount(() => {
               @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"/>
             <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '')"
               v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"/>
-            <Review v-else-if="page === 'plan'" :key="report.snapshot" :source="cleanupSource"
-              @reviewed="cleaned" @disk="(scope, view) => go('disk', scope, view)" @apps="go('apps')"/>
             <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
-          <footer v-if="page !== 'plan' || !report" class="status">
+          <footer v-if="page !== 'plan'" class="status">
             <span v-if="progress" role="status" class="scan-state">
               <progress></progress>{{ progress.label }} · {{ progress.files.toLocaleString() }} 个文件
             </span>

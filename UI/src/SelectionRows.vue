@@ -28,7 +28,9 @@ function show(index: number, protectedItem: boolean) {
       <Mark v-if="s.source" :kind="s.source"/>
       <AppWindow v-else-if="s.kind === 'app'" :size="20"/>
       <Folder v-else :size="18"/>
-      <span><b>{{ label(s) }}</b><small class="selectable" :title="s.path">{{ s.path }}</small>
+      <span><b>{{ label(s) }}</b>
+        <span v-if="s.kind === 'profile' || s.kind === 'codexData'" class="risk-label risk-danger">高风险</span>
+        <small class="selectable" :title="s.path">{{ s.path }}</small>
         <small v-if="s.examples?.length" class="file-examples">包含 {{ s.examples.join('、') }}{{ (s.files ?? 0) > s.examples.length ? ' 等' : '' }}</small>
         <small>{{ s.files != null ? s.files.toLocaleString() + ' 个文件 · ' : '' }}{{ when(s.modified) }}<template
           v-if="inspection && inspection.kind !== 'task'"> · {{ s.impact }}</template></small>

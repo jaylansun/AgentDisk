@@ -12,10 +12,10 @@ import subprocess
 from xml.parsers.expat import ExpatError
 
 if __package__:
-    from .storage import open_directory, offline, version, Unavailable
+    from .storage import open_directory, offline, overlaps, version, Unavailable
     from .targets import Inspection, inspect_tree
 else:
-    from storage import open_directory, offline, version, Unavailable
+    from storage import open_directory, offline, overlaps, version, Unavailable
     from targets import Inspection, inspect_tree
 
 
@@ -187,7 +187,7 @@ def codex_location(review, path, name, reason, kind, sizes, *, single_file=False
         message = str(exc) if isinstance(exc, Unavailable) else "无法读取，已保护"
         review.protect(path, message, name=name, revealable=False)
         return
-    if external and kind != "keep" and (external.is_relative_to(path) or path.is_relative_to(external)):
+    if external and kind != "keep" and overlaps(external, path):
         review.protect(path, "与自定义 CODEX_HOME 重叠，已保护。", name=name, amount=sizes.get(path))
     elif review.blocked or kind == "keep":
         amount = sizes.get(path)

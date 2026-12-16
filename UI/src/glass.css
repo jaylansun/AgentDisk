@@ -741,7 +741,50 @@
 .ad-stage .clean-state .inline-actions { justify-content: center; margin-top: 10px }
 .ad-stage .clean-state h2 { color: var(--ink) }
 .ad-stage .clean-state svg { color: var(--accent) }
-.desktop .workspace.cleaning { scroll-padding-bottom: 70px }
+/* Keep the reserved button slot aligned with the AppKit control during scrolling. */
+.desktop .workspace.cleaning { --gutter: 24px; scroll-padding-block: 196px 70px }
+.ad-stage.desktop .workspace.cleaning .toolbar { min-height: 68px; height: 68px; flex: none; z-index: 3 }
+.ad-stage.desktop .cleanup-plan .overview {
+  position: sticky; top: 68px; z-index: 2; height: 124px; padding: 0; background: var(--bg); flex-wrap: nowrap
+}
+.ad-stage .overview .safety-note { color: var(--sub); font-size: 13px; margin-top: 6px }
+.ad-stage .overview .capacity { color: var(--hint); font-size: 12px; text-align: left; margin-top: 4px }
+.ad-stage .quick-slot { width: 142px; height: 42px; flex: none }
+.ad-stage .quick-clean, .ad-stage .quick-state { width: 100%; height: 100%; font-size: 15px; gap: 7px }
+.ad-stage .quick-state { display: flex; align-items: center; justify-content: center; color: var(--sub) }
+.ad-stage .quick-state svg { color: var(--mint) }
+.ad-stage .quick-state progress { width: 95% }
+.ad-stage .cleanup-plan .analysis-line { margin: 12px 0 }
+.ad-stage .risk-section + .risk-section { border-top: 1px solid var(--line) }
+.ad-stage .risk-header {
+  display: flex; gap: 13px; align-items: center; width: 100%; min-height: 76px; padding: 12px 0;
+  text-align: left; border-radius: 12px; transition: background .15s
+}
+.ad-stage .risk-header:enabled:hover { background: var(--hover); box-shadow: 0 0 0 5px var(--hover) }
+.ad-stage .risk-header:disabled { opacity: 1 }
+.ad-stage .risk-header:disabled .disclosure { visibility: hidden }
+.ad-stage .risk-header .disclosure { color: var(--hint); transition: transform .15s }
+.ad-stage .risk-header[aria-expanded=true] .disclosure { transform: rotate(90deg) }
+.ad-stage .risk-safe { --tone: light-dark(#007c5a,#5ae1b8) }
+.ad-stage .risk-caution { --tone: light-dark(#995100,#ffc268) }
+.ad-stage .risk-danger { --tone: light-dark(#c3312c,#ff9191) }
+.ad-stage .risk-protected { --tone: light-dark(#4d607b,#c8d7ea) }
+.ad-stage .risk-mixed { --tone: var(--sub) }
+.ad-stage .risk-icon, .ad-stage .risk-label {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 10%, transparent)
+}
+.ad-stage .risk-icon { width: 38px; height: 38px; border-radius: 12px }
+.ad-stage span.risk-label { font-size: 11px; line-height: 18px; font-weight: 590; padding: 0 7px; border-radius: 6px; white-space: nowrap; flex: none }
+.ad-stage .risk-copy, .ad-stage .retained-row > span { min-width: 0; flex: 1 }
+.ad-stage .risk-title { font-size: 15px; font-weight: 580; display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.ad-stage .risk-header small, .ad-stage .retained-row small { display: block; margin-top: 4px; color: var(--sub); line-height: 1.4 }
+.ad-stage .risk-size { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums }
+.ad-stage .risk-size b, .ad-stage .retained-row b { font-weight: 570; font-size: 14px }
+.ad-stage .risk-detail { padding: 2px 0 13px 50px }
+.ad-stage .retained-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; font-size: 13px }
+.ad-stage .retained-row small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ad-stage .retained-row b { white-space: nowrap; font-size: 13px }
 .ad-stage .review-view .secondary { margin: 5px 0 10px }
 .ad-stage .review-view .empty { padding-block: 36px }
 .ad-stage .review-view .empty svg { width: 29px; height: 29px }
@@ -759,6 +802,7 @@
 .ad-stage .protected-item > svg { margin-top: 2px }
 .ad-stage .protected-item span { flex: 1; min-width: 0 }
 .ad-stage .protected-item small { display: block; margin-top: 3px; color: var(--sub) }
+.ad-stage .plan-item .risk-label { margin-left: 6px }
 .ad-stage .plan-item.sensitive label small:last-child { color: var(--ink) }
 .ad-stage .uninstall-note { font-size: 13px; line-height: 1.55 }
 .ad-stage .uninstall-status {
@@ -798,14 +842,30 @@
   #agentdisk-app .desktop .col-labels { padding: 6px 0 3px }
   #agentdisk-app .desktop .source-row { min-height: 49px; padding-block: 5px }
 }
+@container cleanup (max-width: 635px) {
+  .ad-stage .overview { gap: 13px }
+  .ad-stage .overview .ring { width: 84px }
+  .ad-stage .overview .ring-label .amount { font-size: 10px; max-width: 49px }
+  .ad-stage .overview .summary-title { font-size: 15px }
+  .ad-stage .overview .summary-title strong { font-size: 24px; white-space: nowrap }
+  .ad-stage .risk-detail { padding-left: 12px }
+  .ad-stage .risk-header { gap: 9px }
+}
+@container cleanup (max-width: 520px) {
+  .ad-stage:not(.desktop) .overview { flex-wrap: wrap }
+  .ad-stage:not(.desktop) .quick-slot { width: 100% }
+  .ad-stage .risk-header { min-height: 70px; gap: 8px }
+  .ad-stage .risk-title { gap: 6px; font-size: 14px }
+  .ad-stage .risk-detail { padding-left: 0 }
+}
+@container cleanup (max-width: 375px) {
+  .ad-stage .risk-icon { display: none }
+  .ad-stage .risk-header .risk-size b { font-size: 13px }
+}
 @container cleanup (max-width: 480px) {
   .ad-stage .overview { flex-wrap: wrap; gap: 8px 13px }
   .ad-stage .overview-stats { min-width: min(160px, 100%) }
   .ad-stage .overview .ring { width: 82px }
-  .ad-stage .overview .ring-label .amount { font-size: 10px; max-width: 49px }
-  .ad-stage .overview .summary-title { font-size: 15px }
-  .ad-stage .overview .summary-title strong { font-size: 23px }
-  .ad-stage .overview .capacity { font-size: 12px }
   .ad-stage .analysis-line { flex-wrap: wrap }
   .ad-stage .analysis-line > div { min-width: min(175px, 80%) }
   .ad-stage .review-buttons .scan-summary { max-width: 48% }

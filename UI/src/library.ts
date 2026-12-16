@@ -1,23 +1,28 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import type { Analysis, Eligible, Inspection, MoveOutcome, Report, Summary, Volume } from './model'
+import type { Analysis, Eligible, Inspection, MoveOutcome, QuickOffers, Report, Summary, Volume } from './model'
 
 type Sender = { postMessage: (body: string) => void }
 type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
 type Progress = { files: number, label: string, bytes: number }
-type Reply = { request: number, progress?: Progress, result?: unknown, error?: string, cancelled?: boolean }
+type Cleaning = { done: number, count: number }
+type Reply = { request: number, progress?: Progress, cleaning?: Cleaning, result?: unknown, error?: string, cancelled?: boolean }
 type Scan = { volume: Volume, report: Report, eligible: Eligible }
 type Params = Record<string, unknown>
 const channel = (window as Host).webkit?.messageHandlers?.agentDiskData
 const secret = document.getElementById('agentdisk-app')?.dataset.channel
 export const connected = !!channel && !!secret
 const waiting = new Map<number, (data: Reply) => void>()
+let scanRevision = 0
 let serial = 0
+export const preparing = ref(connected)
 export const progress = ref<Progress>()
 export const volume = ref<Volume>(null)
 export const last = shallowRef<Summary>()
 export const report = shallowRef<Report>()
 export const eligible = ref<Eligible>({ count: 0, amount: 0 })
 export const moving = ref(false)
+export const cleaning = ref<Cleaning>()
+export const quick = shallowRef<QuickOffers>()
 export const analysis = shallowRef<Analysis>({ status: 'local' })
 export const analyzing = computed(() => analysis.value.status === 'pending')
 let analysisRevision = 0
@@ -27,6 +32,10 @@ export const snapshot = computed(() => report.value?.snapshot)
 
 window.addEventListener('agentdisk:data', event => {
   const data = (event as CustomEvent<Reply>).detail
+  if (data.cleaning) {
+    if (cleaning.value) cleaning.value = data.cleaning
+    return
+  }
   if (data.progress) {
     if (scanning.value) progress.value = data.progress
     return
@@ -76,6 +85,7 @@ export function updateEligible(next: Eligible) {
     analysis.value = { status: 'local' }
   }
   eligible.value = next
+  quick.value = next.quick
 }
 
 export async function finishMove(token: string, reviewed: (result: MoveOutcome) => void) {
@@ -86,8 +96,36 @@ export async function finishMove(token: string, reviewed: (result: MoveOutcome) 
     notice.value = '已取消，未移动任何文件'
     return
   }
-  if (!confirmed) return
+  if (confirmed) await refreshAfterMove(confirmed, reviewed)
+}
+
+export async function cleanSafe(ticket: string, grant: string, reviewed: (result: MoveOutcome) => void) {
+  if (!connected || moving.value || !ticket) return
+  const offer = Object.values(quick.value ?? {}).find(row => row.token === ticket)
+  if (!offer) return
+  moving.value = true
+  notice.value = ''
+  cleaning.value = { done: 0, count: offer.count }
   stopAnalysis()
+  // The native handler interrupts a long startup scan. Ignore late responses
+  // and never let them trigger model analysis or replace the cleanup result.
+  scanRevision++
+  progress.value = undefined
+  const result = await call<MoveOutcome>('cleanSafe', { ticket, grant })
+  cleaning.value = undefined
+  moving.value = false
+  if (result) await refreshAfterMove(result, reviewed)
+  else {
+    const warning = notice.value || '未能确认操作结果，请查看操作记录。'
+    quick.value = undefined
+    await scan('scan', false)
+    notice.value = warning
+  }
+}
+
+async function refreshAfterMove(confirmed: MoveOutcome, reviewed: (result: MoveOutcome) => void) {
+  stopAnalysis()
+  quick.value = undefined
   report.value = last.value = undefined
   eligible.value = { count: 0, amount: 0 }
   reviewed(confirmed)
@@ -101,9 +139,11 @@ export async function scan(op: 'scan' | 'choose' | 'forget' = 'scan', autoAnalyz
     return
   }
   stopAnalysis()
+  const revision = ++scanRevision
   progress.value = { files: 0, bytes: 0, label: '正在准备' }
   notice.value = ''
   const data = await call<Scan>(op)
+  if (revision !== scanRevision) return
   if (data) {
     report.value = last.value = data.report
     updateEligible(data.eligible)
@@ -116,8 +156,10 @@ export async function scan(op: 'scan' | 'choose' | 'forget' = 'scan', autoAnalyz
 }
 
 export async function start() {
-  const data = await call<{ volume: Volume, last: Summary | null }>('boot')
-  if (data) {
+  const data = await call<{ volume: Volume, last: Summary | null, quick: QuickOffers | null }>('boot')
+  preparing.value = false
+  if (data && !report.value) {
+    quick.value = data.quick ?? undefined
     last.value = data.last ?? undefined
     volume.value = data.volume
     if (!scanning.value) await scan()

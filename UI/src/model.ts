@@ -10,7 +10,15 @@ export type Page = 'plan' | 'disk' | 'apps' | 'sessions' | 'history'
 export type DiskView = 'folders' | 'largest' | 'trends'
 export type Volume = { free: number, total: number } | null
 export type CleanupSource = 'all' | 'codex' | 'claude'
-export type Eligible = { count: number, amount: number, tasks?: number, taskCount?: number }
+export type RiskLevel = 'safe' | 'caution' | 'danger' | 'protected'
+export type Risk = RiskLevel | 'mixed'
+export type Amount = { count: number, amount: number }
+export type QuickOffers = Partial<Record<CleanupSource, Amount & { token: string }>>
+export type Retained = Amount & { name: string, id: string, key: string, source: Source, path: string }
+export type Eligible = Amount & {
+  tasks?: number, taskCount?: number, quick?: QuickOffers, retained?: Retained[],
+  levels?: Record<CleanupSource, Record<RiskLevel, Amount>>,
+}
 export type Analysis = {
   status: 'local' | 'available' | 'pending' | 'stopped' | 'done' | 'error', provider?: 'codex' | 'claude',
   focus?: 'files' | 'tasks', reason?: string, error?: string,
@@ -31,7 +39,7 @@ export type Slice = { id: string, label: string, color: string, amount: number }
 export type Entry = {
   id: string, source: Source, path: string, name: string, amount: number,
   logical: number, modified: number, files: number, folder?: boolean, kind?: string,
-  key?: string, state?: string, custom?: boolean, duplicate?: boolean,
+  key?: string, state?: string, custom?: boolean, duplicate?: boolean, risk?: Risk,
 }
 export type Session = {
   id: string, name: string, source: Source, uuid: string, project: string, logical: number,
@@ -39,7 +47,7 @@ export type Session = {
 }
 export type Candidate = {
   id: string, name: string, amount: number, modified: number,
-  path: string, source?: Source, impact: string, rebuildable?: boolean, kind?: 'work' | 'app' | 'data' | 'profile' | 'codexData',
+  path: string, source?: Source, impact: string, risk?: RiskLevel, rebuildable?: boolean, kind?: 'work' | 'app' | 'data' | 'profile' | 'codexData',
   files?: number, examples?: string[],
 }
 type InspectionKind = 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task'
@@ -61,7 +69,8 @@ export type Receipt = {
 }
 export type MoveOutcome = Record<Receipt['status'], number> & { amount: number }
 export type Activity = ({ type: 'scan' } & Summary) | {
-  type: 'move', kind: 'files' | InspectionKind | 'cleanup', when: number, before: number | null, after: number | null, items: Receipt[],
+  type: 'move', kind: 'files' | InspectionKind | 'cleanup' | 'safe', when: number, before: number | null, after: number | null,
+  op: number, outcome: MoveOutcome, items: Receipt[], more: boolean,
 }
 
 export function size(bytes?: number | null): string {

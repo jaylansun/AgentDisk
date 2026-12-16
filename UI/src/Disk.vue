@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { risk } from './risk'
 import { computed, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, File, Folder, FolderPlus, FolderSearch, ShieldCheck } from '@lucide/vue'
 import { distribution, size, total, when, type DiskView, type Entry, type Scope } from './model'
@@ -109,6 +110,8 @@ function inspect(key: string) {
                 {{ row.files.toLocaleString() }} 个文件 · {{ when(row.modified) }} · 逻辑 {{ size(row.logical) }}
               </small>
             </span>
+            <span v-if="row.risk" class="risk-label" :class="'risk-' + row.risk"
+              :title="risk[row.risk].note">{{ (row.folder || row.key) && row.risk === 'safe' ? '含安全项' : risk[row.risk].title }}</span>
             <b v-if="row.duplicate">已计入<small>查看目录</small></b>
             <b v-else>{{ row.id ? size(row.amount) : '—' }}<small v-if="row.state">{{ row.state }}</small></b>
             <ChevronRight v-if="row.key || row.folder" :size="14"/>

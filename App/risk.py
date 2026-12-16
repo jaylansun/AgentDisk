@@ -1,0 +1,119 @@
+"""The local risk policy. Unknown data is protected, including in custom scans."""
+
+from collections import defaultdict
+
+if __package__:
+    from . import tasks
+    from .storage import overlaps
+else:
+    import tasks
+    from storage import overlaps
+
+
+LEVELS = ("safe", "caution", "danger", "protected")
+SCOPES = ("all", "codex", "claude")
+
+
+def permitted(roots, item):
+    """An alternate Codex home may overlap a built-in cache or log root."""
+    root = roots[item.root]
+    if root.custom:
+        return False
+    external = roots.get("external")
+    return not external or not overlaps(root.path.joinpath(*item.parts), external.path)
+
+
+class RiskIndex:
+    """An exhaustive partition of measured files, without another filesystem walk.
+
+    Store overrides only for eligible files and task subtrees. Every other byte
+    stays in the protected remainder of its root. Directory labels describe
+    contents and confer no permission to move the directory.
+    """
+
+    def __init__(self, catalog, saved):
+        self.scopes = {key: {level: dict(count=0, amount=0) for level in LEVELS} for key in SCOPES}
+        self.retained = []
+        self.work = set()
+        self.folders = defaultdict(dict)
+        self.active = {}
+        self.catalog = catalog
+        self.tasks = tasks.partition(catalog, tasks.AGES[0])
+        known = {g.uuid for g in catalog.groups.values() if g.source == "claude"}
+        held = {g.uuid for g in catalog.groups.values() if g.key in saved}
+        measured = {r["key"]: r for r in catalog.root_info if r["id"] and not r.get("duplicate")}
+        balance = {key: [r["files"], r["amount"]] for key, r in measured.items()}
+
+        def add(source, level, count, amount):
+            for scope in ("all", source):
+                if scope in self.scopes:
+                    stat = self.scopes[scope][level]
+                    stat["count"] += count
+                    stat["amount"] += amount
+
+        def classify(root, parts, level, count, amount):
+            add(catalog.roots[root].source, level, count, amount)
+            balance[root][0] -= count
+            balance[root][1] -= amount
+            for i in range(len(parts)):
+                folder = self.folders[root, parts[:i]]
+                folder[level] = folder.get(level, 0) + count
+
+        for node, item in catalog.candidates.items():
+            if item.owner and (item.owner not in known or item.owner in held):
+                continue
+            if item.root not in measured or not permitted(catalog.roots, item):
+                continue
+            self.active[node] = item
+            classify(item.root, item.parts, item.risk, 1, item.amount)
+
+        for task in self.tasks[0]:
+            for name, files, amount in task["children"]:
+                path = task["day"], task["name"], name
+                self.work.add(path)
+                classify("work", path, "danger", files, amount)
+
+        def retain(row, source, files, amount, suffix=""):
+            if not files:
+                return
+            add(source, "protected", files, amount)
+            self.retained.append(dict(key=row["key"] + suffix, name=row["name"] + suffix, id=row["id"],
+                                      path=row["path"], source=source, count=files, amount=amount))
+
+        for key, (files, amount) in balance.items():
+            row = measured[key]
+            row["risk"] = self.folder_level(key, (), row["files"])
+            # Match Disk's source totals. Multiple links share one allocation
+            # and never authorize deleting a link or its containing work tree.
+            linked = catalog.linked.get(key)
+            if linked and row["source"] != "shared":
+                retain(row, "shared", linked.files, linked.amount, " · 共享硬链接")
+                files -= linked.files
+                amount -= linked.amount
+            retain(row, row["source"], files, amount)
+        self.retained.sort(key=lambda r: -r["amount"])
+
+    def folder_level(self, root, parts, files):
+        levels = self.folders.get((root, parts))
+        if not levels:
+            return "protected"
+        if len(levels) == 1 and sum(levels.values()) == files:
+            return next(iter(levels))
+        return "mixed"
+
+    def level(self, root, parts, row):
+        if root == "work" and parts[:3] in self.work:
+            return "danger"
+        if row["folder"]:
+            return self.folder_level(root, parts, row["files"])
+        item = self.active.get(row["rowid"])
+        return item.risk if item else "protected"
+
+    def task_page(self, offset=0):
+        return tasks.page(self.catalog, *self.tasks, offset)
+
+    def public(self):
+        all_data = self.scopes["all"]
+        return dict(count=len(self.active), amount=all_data["safe"]["amount"] + all_data["caution"]["amount"],
+                    taskCount=sum(bool(row["files"]) for row in self.tasks[0]), tasks=all_data["danger"]["amount"],
+                    levels=self.scopes, retained=self.retained)

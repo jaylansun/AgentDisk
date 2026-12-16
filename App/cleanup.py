@@ -12,7 +12,7 @@ else:
     from storage import DIRECTORY, Unavailable, allowed_kind, identity, offline, open_directory, version
 
 
-def busy_files(paths):
+def busy_files(paths, *, confirm_mixed=True):
     """Check only the selected targets. Unknown or incomplete answers fail closed."""
     if not paths:
         return set()
@@ -27,9 +27,23 @@ def busy_files(paths):
         return set()
     lines = result.stdout.splitlines()
     inodes = [int(line[1:]) for line in lines if line.startswith(b"i") and line[1:].isdigit()]
-    if result.returncode or not inodes or len(inodes) != sum(x.startswith(b"f") for x in lines):
+    if not inodes or len(inodes) != sum(x.startswith(b"f") for x in lines):
         return None
-    return set(inodes)
+    busy = set(inodes)
+    if result.returncode == 0:
+        return busy
+    # macOS lsof exits 1 when only *some* path arguments matched. Keep the
+    # reported files protected and verify the remaining paths independently.
+    if result.returncode != 1 or not confirm_mixed:
+        return None
+    try:
+        rest = [path for path in paths if os.lstat(path).st_ino not in busy]
+    except OSError:
+        return None
+    if not rest or len(rest) == len(paths):
+        return None
+    verified_busy = busy_files(rest, confirm_mixed=False)
+    return None if verified_busy is None else busy | verified_busy
 
 
 @contextmanager
