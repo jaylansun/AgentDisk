@@ -60,17 +60,21 @@ export type Entry = {
   logical: number, modified: number, files: number, folder?: boolean, kind?: string,
   key?: string, state?: string, custom?: boolean, duplicate?: boolean, risk?: Risk,
 }
+export type SessionBrief = {
+  title?: string, start?: string, latest?: string, reply?: string, partial?: boolean, reason?: string,
+}
 export type Session = {
   id: string, name: string, source: Source, uuid: string, project: string, logical: number,
   modified: number, files: number, amount: number, saved: boolean, alias: string, archived?: number,
   related?: (Amount & { id: string, family: string })[],
+  indexedTitle?: string, brief?: SessionBrief, protection?: string, readable?: boolean, subrecords?: number,
 }
 export type Candidate = {
   id: string, name: string, amount: number, modified: number,
   path: string, source?: Source, impact: string, risk?: RiskLevel, rebuildable?: boolean, kind?: 'duplicate' | 'work' | 'app' | 'data' | 'profile' | 'codexData',
   files?: number, examples?: string[],
 }
-type InspectionKind = 'duplicates' | 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task'
+type InspectionKind = 'session' | 'duplicates' | 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task'
 export type Inspection = {
   token: string, kind: InspectionKind, name: string, rows: Candidate[],
   blocked?: string, protected: { path: string, reason: string, name?: string, amount?: number, revealable?: boolean }[],

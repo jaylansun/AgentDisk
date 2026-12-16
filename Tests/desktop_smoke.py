@@ -19,7 +19,7 @@ from App.catalog import Catalog
 from App.cleanup import execute
 from App.targets import execute_targets
 from App.chrome import PAGES
-from sample_data import install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task, populate
+from sample_data import install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task, populate, sessions, title_index
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -190,13 +190,17 @@ def check_search_surface(window):
         js("document.querySelector('#text-probe')?.remove()")
 
 
-def main(*, startup=False, media=False):
+def main(*, startup=False, media=False, records=False):
     suite = "app.agentdisk.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
     temp = tempfile.TemporaryDirectory()
     home = Path(temp.name).resolve()
     populate(home)
     task = old_task(home)
+    if records:
+        preferences.setObject_forKey_("local", "cleanupAnalyzer")
+        code, claude = sessions(home)
+        index = title_index(home)
     if media:
         preferences.setObject_forKey_("local", "cleanupAnalyzer")
         sample = b"media" * 220000
@@ -818,6 +822,56 @@ def main(*, startup=False, media=False):
         assert scans[0].cancel.is_set() and not calls.exists()
         print("cold start", len(checks), "checks passed")
 
+    def verify_sessions():
+        def answer(code):
+            on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), code))
+
+        def move(path, _):
+            assert path == code
+            destination = home / "test-conversation-bin"
+            path.rename(destination)
+            return "moved", "已核对", str(destination)
+
+        def mover(review, selected, record):
+            assert review.kind == "session" and len(selected) == 1
+            execute_targets(review, selected, record, check_idle=lambda path: path == code, move=move)
+
+        expect("scan finished", lambda: js("!!document.querySelector('.plan-tabs')"))
+        click("sessions")
+        expect("titles available", lambda: js("!!document.querySelector('.session-title-action:enabled')"))
+        library = window.data_bridge.library
+        library.target_mover = mover
+        assert library.catalog.titles is None and not library.catalog.briefs
+        native("no automatic access", lambda c: c.window.attachedSheet() is None)
+        js("document.querySelector('.session-title-action').click()")
+        native("title consent", lambda c: c.window.attachedSheet() is not None)
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("title without content", lambda: js("document.querySelector('.inspector h2').innerText.includes('商城登录故障排查')"))
+        assert not library.catalog.briefs
+        js("document.querySelector('.brief-one').click()")
+        native("separate read consent", lambda c: c.window.attachedSheet() is not None)
+        answer(NS.NSAlertFirstButtonReturn)
+        expect("no excerpt when denied", lambda: js("!!document.querySelector('.notice') && !document.querySelector('.session-brief dl')"))
+        assert not library.catalog.briefs
+        js("document.querySelector('.brief-one').click()")
+        native("single read consent", lambda c: c.window.attachedSheet() is not None)
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("extracted locally", lambda: js("document.querySelector('.session-brief')?.innerText.includes('尚未完成真机验证')"))
+        assert len(library.catalog.briefs) == 1 and not calls.exists()
+        js("document.querySelector('.record-remove').click()")
+        native("deletion is independent", lambda c: c.window.attachedSheet() is not None and code.exists())
+        answer(NS.NSAlertFirstButtonReturn)
+        expect("record kept", lambda: js("document.body.innerText.includes('未移动任何文件')"))
+        assert code.is_file() and index.is_file()
+        js("document.querySelector('.record-remove').click()")
+        native("fresh approval", lambda c: c.window.attachedSheet() is not None)
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("record moved", lambda: js("document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 1 项')"))
+        expect("fresh metadata only", lambda: js("document.querySelectorAll('.pick').length === 1 && !document.querySelector('.session-brief dl')"))
+        assert claude.is_file() and index.is_file() and not code.exists() and not calls.exists()
+        assert (home / "test-conversation-bin").is_file()
+        print("session overview", len(checks), "checks passed")
+
     def verify_media():
         def answer(code):
             on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), code))
@@ -872,7 +926,11 @@ def main(*, startup=False, media=False):
 
     def tests():
         try:
-            if media:
+            if records:
+                if not window.events.loaded.wait(20):
+                    raise RuntimeError("Preview did not load")
+                verify_sessions()
+            elif media:
                 if not window.events.loaded.wait(20):
                     raise RuntimeError("Preview did not load")
                 verify_media()
@@ -914,4 +972,4 @@ def main(*, startup=False, media=False):
 
 
 if __name__ == "__main__":
-    main(startup="--startup" in sys.argv, media="--media" in sys.argv)
+    main(startup="--startup" in sys.argv, media="--media" in sys.argv, records="--sessions" in sys.argv)

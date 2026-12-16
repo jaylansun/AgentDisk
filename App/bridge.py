@@ -94,6 +94,10 @@ class DataBridge(NS.NSObject):
             warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。" + warning
         if rows[0].get("kind") == "duplicate":
             warning = "保留同任务的 outputs 副本。工作文件被移走后，脚本中的原路径可能失效。" + warning
+        if rows[0].get("kind") == "transcript":
+            title = f"将「{rows[0]['name']}」的本地记录移入废纸篓？"
+            warning = (f"仅移动下面的 {len(rows)} 个记录文件。这段对话可能无法继续，原应用的索引可能仍显示标题。"
+                       "不改项目、交付物、附件、数据库或云端记录。" + warning)
         if rows[0].get("kind") == "app":
             title = f"卸载 {rows[0]['name']} 并移走所选数据？"
             warning = "关联数据可能含偏好和个人内容。不会取消订阅或清空废纸篓。"
@@ -256,6 +260,31 @@ class DataBridge(NS.NSObject):
                     value = args["provider"]
                 self.agent_worker.submit(self.run_agent, request, op, value, event)
                 return
+            elif op == "loadSessionTitles":
+                def allow_titles():
+                    return self.ask("载入 Codex 的会话标题？",
+                                    "仅本次读取 ~/.codex/session_index.jsonl 的最近部分，最多 2 MiB。"
+                                    "只显示与已扫描会话对应的标题，不读会话正文、不联网。"
+                                    "可手动清除，重新扫描或退出时自动清除。",
+                                    "载入标题", time.monotonic() + 180, cancel=event)
+                result = self.library.load_session_titles(args, event, allow_titles)
+            elif op == "summarizeSessions":
+                def allow_briefs(labels):
+                    return self.ask(f"在本机生成 {len(labels)} 条会话概述？",
+                                    "仅本次读取下列会话的部分主记录，提取需求和回复。"
+                                    "概述可能含私人信息。不会上传、调用模型或写入操作记录。"
+                                    "可手动清除，重新扫描或退出时自动清除。",
+                                    "生成概述", time.monotonic() + 180, cancel=event, paths=labels)
+
+                next_update = time.monotonic() + .25
+
+                def summarizing(value):
+                    nonlocal next_update
+                    if time.monotonic() >= next_update:
+                        AppHelper.callAfter(self.send, dict(summarizing=value))
+                        next_update = time.monotonic() + .25
+
+                result = self.library.summarize_sessions(args, event, summarizing, allow_briefs)
             elif op == "compareMedia":
                 def authorize(summary):
                     title = ("核对工作副本和同任务的交付物？" if args["scope"] == "pairs"
@@ -337,8 +366,13 @@ class DataBridge(NS.NSObject):
             if op in AGENT_ACTIONS:
                 require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()
-            if op == "compareMedia":
-                fields(args, snapshot=str, scope=str)
+            if op in ("compareMedia", "summarizeSessions", "loadSessionTitles"):
+                if op == "compareMedia":
+                    fields(args, snapshot=str, scope=str)
+                elif op == "loadSessionTitles":
+                    fields(args, snapshot=str)
+                else:
+                    fields(args, snapshot=str, ids=list)
                 require(self.cancel is None)
                 event = self.cancel = threading.Event()
             if op in ("scan", "choose", "forget"):

@@ -81,20 +81,22 @@ def offline(info):
 
 
 @contextmanager
-def open_directory(path):
-    """Resolve each component relative to its checked parent, without symlinks."""
-    if not path.is_absolute() or ".." in path.parts:
+def open_directory(path, *, expected=()):
+    """Resolve components once without symlinks, checking an optional scanned suffix."""
+    base = len(path.parts) - len(expected)
+    if base < 1 or not path.is_absolute() or ".." in path.parts:
         raise Unavailable("目录位置无效")
     fd = os.open("/", DIRECTORY)
     try:
-        for part in path.parts[1:]:
+        for index, part in enumerate(path.parts[1:], start=1):
             info = os.stat(part, dir_fd=fd, follow_symlinks=False)
             if not stat.S_ISDIR(info.st_mode) or offline(info):
                 raise Unavailable("已跳过链接、云端占位或非目录")
             child = os.open(part, DIRECTORY, dir_fd=fd)
             os.close(fd)
             fd = child
-            if not os.path.samestat(os.fstat(fd), info):
+            if (not os.path.samestat(os.fstat(fd), info)
+                    or (index >= base and identity(info) != expected[index - base])):
                 raise Unavailable("目录在扫描期间发生变化")
         yield fd
     finally:

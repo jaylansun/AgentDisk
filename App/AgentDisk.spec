@@ -1,12 +1,16 @@
 """AgentDisk desktop bundle. PyInstaller provides SPECPATH and the build targets."""
 
 from pathlib import Path
+import sys
+
+from PyInstaller.utils.hooks import copy_metadata
 
 root = Path(SPECPATH).parent
 icon = str(root / ".build" / "AppIcon.icns")
 analysis = Analysis(
     [str(root / "App" / "preview.py")],
     datas=[
+        *(copy_metadata("backports.zstd") if sys.version_info < (3, 14) else []),
         (str(root / "UI" / "dist" / "index.html"), "UI/dist"),
         (str(root / ".build" / "AgentDisk.icns"), "."),
         *[(str(root / "UI" / "node_modules" / package / notice), "Licenses/" + package)
@@ -28,6 +32,6 @@ app = BUNDLE(
     # on macOS 26 without modifying Mach-O headers or the user's preferences.
     info_plist={
         "UIDesignRequiresCompatibility": False,
-        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和所选文件夹大小。经你确认后可在本机比对任务媒体，不读取聊天正文。",
+        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和所选文件夹大小。单独授权后可在本机比对媒体或生成所选会话的概述。",
     },
 )

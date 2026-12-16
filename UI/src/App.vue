@@ -6,7 +6,7 @@ import {
 } from '@lucide/vue'
 import { size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
 import { analyzing, comparing, cancelComparison, connected, moving, notice, progress, quick, refreshVolume, report, scan,
-         scanning, start, usePage } from './library'
+         scanning, start, stopSessionRead, summarizing, usePage } from './library'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
 import CleanupResult from './CleanupResult.vue'
@@ -50,7 +50,7 @@ const diskView = ref<DiskView>('folders')
 const tabIndex = computed(() => pages.findIndex(p => p.key === page.value))
 const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
-const focus = ref<Session>()
+const focus = ref<Pick<Session, 'source' | 'id'>>()
 const subset = ref<Subset>()
 function viewSessions(source: Scope, group: Subset) {
   go('sessions', source)
@@ -69,7 +69,7 @@ watch(report, () => { focus.value = undefined })
 let previousFocus: HTMLElement | null = null
 
 function openModal(mode: 'settings' | 'search', trigger?: MouseEvent) {
-  if (moving.value) return
+  if (moving.value || summarizing.value) return
   if (!modal.value) previousFocus = (trigger?.currentTarget ?? document.activeElement) as HTMLElement | null
   modal.value = mode
   query.value = ''
@@ -94,7 +94,7 @@ function handleKeys(event: KeyboardEvent) {
   }
 }
 function go(target: Page, source: Scope = 'all', view: DiskView = 'folders') {
-  if (moving.value) return
+  if (moving.value || summarizing.value) return
   if (page.value !== target) outcome.value = undefined
   page.value = target
   if (target === 'sessions') {
@@ -118,13 +118,13 @@ function showResult(s?: Session) {
   if (!s || busy.value) return
   closeModal()
   go('sessions', s.source)
-  focus.value = s
+  focus.value = { source: s.source, id: s.id }
 }
 if (props.desktop) {
   const stop = listenToMac(command => {
     if (modal.value || moving.value) return
     if (command === 'settings' || command === 'search') return openModal(command)
-    if (command === 'scan') return comparing.value ? cancelComparison() : scan()
+    if (command === 'scan') return summarizing.value ? stopSessionRead() : comparing.value ? cancelComparison() : scan()
     const target = pages.find(p => p.key === command)
     if (target) go(target.key)
   }, value => { material.value = value }, options => { menu.value = options }, (ticket, grant) => {
@@ -133,7 +133,7 @@ if (props.desktop) {
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
     page: page.value, quick: review.value?.ticket ?? '', count: Math.min(9999, cleanupCount.value),
-    scanning: scanning.value || !!comparing.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
+    scanning: scanning.value || !!comparing.value || !!summarizing.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
 let timer: number | undefined
@@ -184,10 +184,10 @@ onBeforeUnmount(() => {
               <button class="round" aria-label="搜索会话" title="搜索会话 ⌘F" @click="openModal('search', $event)">
                 <Search :size="18"/>
               </button>
-              <button class="pill primary scan" :class="{ scanning: scanning || !!comparing }"
-                :disabled="!connected" @click="comparing ? cancelComparison() : scan()">
-                <X v-if="progress || comparing" :size="16"/><ScanLine v-else :size="17"/>
-                <span>{{ comparing ? '停止比对' : progress ? '取消扫描' : '快速扫描' }}</span>
+              <button class="pill primary scan" :class="{ scanning: scanning || !!comparing || !!summarizing }"
+                :disabled="!connected" @click="summarizing ? stopSessionRead() : comparing ? cancelComparison() : scan()">
+                <X v-if="progress || comparing || summarizing" :size="16"/><ScanLine v-else :size="17"/>
+                <span>{{ summarizing ? '停止读取' : comparing ? '停止比对' : progress ? '取消扫描' : '快速扫描' }}</span>
               </button>
             </div>
           </header>
@@ -212,7 +212,10 @@ onBeforeUnmount(() => {
             <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource" :view="diskView"
               @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"/>
             <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '') + subset" :subset="subset"
-              v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"/>
+              v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"
+              @reviewed="outcome = $event">
+              <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
+            </Sessions>
             <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
           <footer v-if="page !== 'plan'" class="status">
@@ -265,7 +268,7 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template v-else>
-            <SearchField v-model="query" label="查找名称或来源" placeholder="查找别名、会话 ID、项目或来源"
+            <SearchField v-model="query" label="查找名称或来源" placeholder="查找标题、概述、别名、ID 或来源"
               @submit="showResult(results.rows[0])"/>
             <div class="search-results">
               <button v-for="s in results.rows" :key="s.id" class="file-row" @click="showResult(s)">

@@ -10,8 +10,8 @@ export type Suggestion = {
 export const purposes: Record<string, [string, string, string]> = {
   working: ['任务工作文件', 'work 和 tmp 可能包含唯一的源码和原始素材。先看交付物，再决定是否还需要编辑。', 'blue'],
   outputs: ['交付物', 'outputs 中的最终文件单独保留，清理工作目录时不会选中。', 'mint'],
-  sessions: ['会话记录', '用于继续对话。单独移走记录可能影响会话索引，请在原应用中管理。', 'purple'],
-  archives: ['归档会话', '归档内容仍可用来回顾任务。请在 Codex 核对是否还需要。', 'purple'],
+  sessions: ['会话记录', '可在会话中心查看概述。单独移走记录可能无法继续对话，原应用仍可能显示标题。', 'purple'],
+  archives: ['归档会话', '可在会话中心按标题核对归档，移走后可能无法继续对话。', 'purple'],
   tools: ['工具输出', '工具返回的大段内容可能被 Claude Code 会话引用，请先核对对应项目。', 'orange'],
   generated: ['生成图片', '可能是生成结果的唯一副本。先导出要保留的图片，可用本机比对核对相同内容。', 'mint'],
   attachments: ['附件与粘贴内容', '对话可能引用原始素材。确认已另存再到原应用处理。', 'mint'],
@@ -68,7 +68,7 @@ export function suggestions(data: Insights, source: CleanupSource, logs: { amoun
     const prefix = sources[key].label
     if (stats.archivedCount) review.push({ action: 'sessions', source: key, subset: 'archived',
       title: stats.archivedCount + ' 个会话含归档记录', label: '查看归档', amount: stats.archived,
-      detail: '这些记录仍占空间。请在 ' + prefix + ' 里管理，避免损坏会话索引。' })
+      detail: '可按标题和会话概述核对。确认不再需要时，单独删除本地记录。' })
     if (stats.inactiveCount) review.push({ action: 'sessions', source: key, subset: 'inactive',
       title: stats.inactiveCount + ' 个会话长期未写入', label: '查看会话', amount: stats.inactive,
       detail: '超过 30 天没有新写入。仍需继续的对话可以标为保留。' })

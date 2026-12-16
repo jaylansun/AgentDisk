@@ -13,12 +13,14 @@ if __package__:
     from .entries import entries as directory_entries
     from .insights import Insights, family_for
     from .media import MediaIndex
+    from . import session_records
     from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
                           digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 else:
     from entries import entries as directory_entries
     from insights import Insights, family_for
     from media import MediaIndex
+    import session_records
     from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
                          digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 
@@ -45,6 +47,7 @@ class Group:
     modified: float = 0
     archived: int = 0
     record_root: str | None = None
+    subrecords: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +88,9 @@ class Catalog:
         self.snapshot = secrets.token_hex(16)
         self.device = os.stat(home).st_dev
         self.groups = {}
+        self.session_stamps = {}
+        self.title_index = self.titles = None
+        self.briefs = {}  # In memory only, invalidated with this scan.
         self.by_key = {}
         self.linked = {}
         self.candidates = {}
@@ -114,6 +120,8 @@ class Catalog:
         """)
 
     def close(self):
+        self.briefs.clear()
+        self.titles = None
         self.db.close()
 
     def token(self, number, kind="n"):
@@ -337,6 +345,14 @@ class Catalog:
             "INSERT INTO nodes VALUES(?,?,?,0,?,?,?,1,?,?,?,?)",
             (directory, root.key, parts[-1], amount, item.st_size, item.st_mtime,
              identity(item), group.number, kind, source + "/" + family)).lastrowid
+        if (root.key == "codex" and parts == ("session_index.jsonl",) and item.st_nlink == 1
+                and item.st_uid == os.getuid() and item.st_size):
+            self.title_index = (node, version(item))
+        if meta:
+            if kind == "子会话记录":
+                group.subrecords += 1
+            if item.st_uid == os.getuid() and root.key in ("codex", "claude"):
+                self.session_stamps[node] = version(item)
         if ext:
             self.media.observe(self, root, parts, node, item, ext, amount)
         # Recheck the age and allowlist both at review and at execution.
@@ -422,6 +438,10 @@ class Catalog:
             rows.append(item)
         return dict(rows=rows, crumbs=crumbs, more=len(results) > PAGE)
 
+    def session_title(self, group, aliases):
+        brief = self.briefs.get(group.number, {})
+        return aliases.get(group.key) or (self.titles or {}).get(group.number) or brief.get("title") or group.title
+
     def sessions(self, saved, aliases, scope="all", order="recent", query="", minimum=0, offset=0,
                  anchor="", subset=""):
         matches = []
@@ -441,9 +461,13 @@ class Catalog:
                 continue
             if group.amount < minimum:
                 continue
-            name = aliases.get(group.key, group.title)
-            if query and query not in " ".join((name, group.uuid, group.project, LABELS[group.source])).casefold():
-                continue
+            if query:
+                brief = self.briefs.get(group.number, {})
+                text = (aliases.get(group.key, ""), (self.titles or {}).get(group.number, ""), group.title,
+                        group.uuid, group.project, LABELS[group.source],
+                        *(brief.get(k, "") for k in ("title", "start", "latest", "reply")))
+                if query not in " ".join(text).casefold():
+                    continue
             matches.append(group)
         matches.sort(key=lambda g: (g.amount if order == "size" else g.modified, g.number), reverse=True)
         if anchor:
@@ -452,8 +476,14 @@ class Catalog:
             offset = position // PAGE * PAGE
         rows = []
         for g in matches[offset:offset + PAGE]:
-            rows.append(dict(id=self.token(g.number, "g"), name=aliases.get(g.key, g.title), source=g.source,
+            rows.append(dict(id=self.token(g.number, "g"), name=self.session_title(g, aliases), source=g.source,
+                             brief=self.briefs.get(g.number), subrecords=g.subrecords,
+                             indexedTitle=(self.titles or {}).get(g.number, ""),
+                             readable=session_records.supported(g) and g.files > g.subrecords,
+                             protection=session_records.protection(self, g, saved, PAGE),
                              uuid=g.uuid, project=g.project, files=g.files, amount=g.amount, logical=g.logical,
                              archived=g.archived, modified=g.modified, saved=g.key in saved, alias=aliases.get(g.key, ""),
                              related=self.insights.related.get(g.number, [])))
-        return dict(rows=rows, count=len(matches), offset=offset, more=len(matches) > offset + PAGE)
+        return dict(rows=rows, count=len(matches), offset=offset, more=len(matches) > offset + PAGE,
+                    hasBriefs=bool(self.briefs), indexAvailable=self.title_index is not None,
+                    titlesLoaded=self.titles is not None)

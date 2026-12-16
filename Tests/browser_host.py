@@ -14,7 +14,7 @@ from App.cleanup import execute
 from App.library import Library
 from App.storage import Unavailable
 from App.targets import execute_targets
-from sample_data import CLAUDE_RECORD, RECORD, age_tree, app_bundle, app_data, install_peers, old_task, populate, put
+from sample_data import CLAUDE_RECORD, RECORD, age_tree, app_bundle, app_data, install_peers, old_task, populate, put, sessions, title_index
 
 
 class Preferences:
@@ -83,6 +83,9 @@ def main(home):
     put(home, ".codex/log/codex-tui.log.1", days=3)
     put(home, CLAUDE_RECORD.replace("87654321", "99999999"), days=2)
     put(home, "Documents/Codex/demo/test.txt")
+    if scenario == "sessions":
+        sessions(home)
+        title_index(home)
     library = Library(home, confirm=lambda rows, deadline: True, reveal=lambda _: None, mover=mover, target_mover=manage)
     running = scenario == "running"
 
@@ -108,6 +111,12 @@ def main(home):
                     if extra:
                         put(home, "chosen/extra.txt")
                     result = library.scan(Event(), lambda _: None, extra)
+                elif op == "loadSessionTitles":
+                    assert scenario == "sessions"
+                    result = library.load_session_titles(request["args"], Event(), lambda: True)
+                elif op == "summarizeSessions":
+                    assert scenario == "sessions"
+                    result = library.summarize_sessions(request["args"], Event(), lambda _: None, lambda _: True)
                 elif op == "compareMedia":
                     assert scenario == "discovery" and set(request["args"]) == {"snapshot", "scope"}
                     result = library.compare_media(request["args"]["snapshot"], Event(), lambda _: None,

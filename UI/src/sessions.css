@@ -1,0 +1,58 @@
+.ad-stage .session-meta, .ad-stage .brief-progress, .ad-stage .brief-heading,
+.ad-stage .record-summary, .ad-stage .brief-batch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.ad-stage .session-meta, .ad-stage .brief-progress, .ad-stage .session-snippet {
+  color: var(--sub);
+  font-size: 12px;
+}
+.ad-stage .session-meta { margin: 4px 0 14px }
+.ad-stage .session-meta button, .ad-stage .brief-batch button { font-size: 12px }
+.ad-stage .brief-batch { margin: 2px 0 9px 2px }
+.ad-stage .brief-progress { margin-bottom: 12px }
+.ad-stage .brief-progress progress { max-width: 40% }
+.ad-stage .session-list .session-snippet { margin-top: 4px }
+.ad-stage .session-list .truncate { min-width: 0 }
+.ad-stage .session-brief {
+  padding: 14px 16px;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--blue) 6%, var(--hover));
+  box-shadow: inset 0 0 0 .75px var(--line);
+}
+.ad-stage .brief-heading h3 { margin: 0; font-size: 14px; font-weight: 600 }
+.ad-stage .session-brief p { margin: 7px 0 0; font-size: 12.5px; line-height: 1.6 }
+.ad-stage .session-brief dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 10px 0 0;
+  gap: 9px 13px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ad-stage .session-brief dt { color: var(--sub); font-size: 12px; padding-top: 1px }
+.ad-stage .session-brief dd { margin: 0; overflow-wrap: anywhere }
+.ad-stage .record-summary { margin: 16px 0 7px }
+.ad-stage .record-summary .measure { margin: 0; flex-wrap: wrap; gap: 4px 10px }
+.ad-stage .record-remove {
+  background: var(--hover);
+  color: light-dark(#b42c26, #ff9991);
+}
+.ad-stage .record-remove:hover { background: light-dark(#e53f3415, #ff68651f) }
+.ad-stage .inspector .record-note { align-items: flex-start; font-size: 12px; line-height: 1.55 }
+.ad-stage .record-note svg { flex: none; margin-top: 2px }
+.ad-stage .inspector .section-heading { align-items: flex-start }
+.ad-stage .session-view > .cleanup-result { margin: 0 0 14px }
+@container session (max-width: 680px) {
+  .ad-stage .session-brief dl { grid-template-columns: minmax(0, 1fr); gap: 3px }
+  .ad-stage .session-brief dd + dt { margin-top: 6px }
+  .ad-stage .record-summary .measure { font-size: 21px }
+  .ad-stage .session-brief { padding: 12px }
+}
+@container session (max-width: 503px) {
+  .ad-stage .brief-batch { margin: 0 0 8px }
+  .ad-stage .session-view .session-controls .link-button { margin: 0 }
+}

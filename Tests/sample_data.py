@@ -1,5 +1,6 @@
 """Synthetic metadata shared by unit and native UI tests."""
 
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -31,6 +32,41 @@ def populate(home):
     put(home, CACHE, days=60)
     put(home, DEBUG, days=50)
     put(home, ".codex/config.toml", b'model = "gpt-5.4"\n')
+
+
+def lines(*events):
+    return b"".join(json.dumps(row, ensure_ascii=False).encode() + b"\n" for row in events)
+
+
+def sessions(home):
+    """Deliberately synthetic conversations, including non-message events."""
+    codex = lines(
+        dict(type="session_meta", payload=dict(id=CODEX_ID, instructions="system instructions are private")),
+        dict(type="response_item", payload=dict(type="message", role="user", content=[
+            dict(type="input_text", text="# AGENTS.md instructions for example")])),
+        dict(type="event_msg", payload=dict(type="user_message", message="帮我修复登录超时。点击登录后页面一直卡住。")),
+        dict(type="event_msg", payload=dict(type="agent_message", message="正在排查", phase="commentary")),
+        dict(type="event_msg", payload=dict(type="user_message", message="再补一个弱网测试。")),
+        dict(type="response_item", payload=dict(type="function_call_output", output="private tool output")),
+        dict(type="response_item", payload=dict(type="message", role="assistant", phase="final_answer", content=[
+            dict(type="output_text", text="已提交登录修复，并补了弱网测试。尚未完成真机验证。")])),
+    )
+    claude = lines(
+        dict(type="user", sessionId=CLAUDE_ID, message=dict(role="user", content="请汇总季度销售数据。按地区统计。")),
+        dict(type="user", message=dict(role="user", content=[dict(type="tool_result", content="ignored")])),
+        dict(type="assistant", message=dict(role="assistant", content=[
+            dict(type="thinking", thinking="private thinking"),
+            dict(type="text", text="已生成各地区汇总表，原始数据未改动。")])),
+    )
+    return put(home, RECORD, codex, days=3), put(home, CLAUDE_RECORD, claude, days=4)
+
+
+def title_index(home):
+    return put(home, ".codex/session_index.jsonl", lines(
+        dict(id=CODEX_ID, thread_name="旧标题"),
+        dict(id=CLAUDE_ID, thread_name="不应跨来源匹配"),
+        dict(id=CODEX_ID, thread_name="商城登录故障排查"),
+    ), days=1)
 
 
 def age_tree(folder, days):

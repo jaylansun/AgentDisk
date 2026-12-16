@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 if __package__:
-    from . import safe_cleanup, tasks
+    from . import safe_cleanup, session_records, tasks
     from .risk import RiskIndex
     from .applications import Applications, present
     from .catalog import Catalog, PAGE
@@ -17,6 +17,7 @@ if __package__:
     from .targets import execute_targets
 else:
     import safe_cleanup
+    import session_records
     import tasks
     from risk import RiskIndex
     from applications import Applications, present
@@ -178,6 +179,21 @@ class Library:
         self.inspection = result.inspection
         return result.page()
 
+    def load_session_titles(self, args, cancel, authorize):
+        fields(args, snapshot=str)
+        require(self.catalog and args["snapshot"] == self.catalog.snapshot)
+        return session_records.load_titles(self.catalog, authorize, cancel)
+
+    def summarize_sessions(self, args, cancel, progress, authorize):
+        """Only a native prompt can authorize reading individual records."""
+        fields(args, snapshot=str, ids=list)
+        c, ids = self.catalog, args["ids"]
+        require(c and args["snapshot"] == c.snapshot and 1 <= len(ids) <= PAGE)
+        require(all(type(x) is str for x in ids) and len(ids) == len(set(ids)))
+        groups = [session_records.lookup(c, x) for x in ids]
+        require(all(g.files > g.subrecords for g in groups))
+        return session_records.summarize(c, groups, self.aliases, authorize, cancel, progress)
+
     def request(self, op, args):
         if op == "boot":
             fields(args)
@@ -214,6 +230,21 @@ class Library:
             require(args["minimum"] in (0, 1, 10, 100, 1024))
             args["minimum"] *= 1024 * 1024
             return c.sessions(self.saved, self.aliases, **args)
+        if op == "clearSessionBriefs":
+            fields(args)
+            c.briefs.clear()
+            c.titles = None
+            if self.inspection and self.inspection.kind == "session":
+                self.reset_reviews()
+            return True
+        if op == "previewSession":
+            self.reset_reviews()
+            fields(args, id=str)
+            group = session_records.lookup(c, args["id"])
+            title = c.session_title(group, self.aliases)
+            review = session_records.inspect_session(c, group, self.saved, PAGE, title)
+            self.inspection = review
+            return self.prepare([(review, review.targets)])
         if op == "edit":
             fields(args, id=str, saved=bool, alias=str)
             group = c.groups[c.decode(args["id"], "g")]
@@ -363,7 +394,7 @@ class Library:
         if op == "previewTargets":
             self.plan = None
             fields(args, inspection=str, ids=list)
-            require(self.inspection)
+            require(self.inspection and self.inspection.kind != "session")
             selected = self.inspection.select(args["inspection"], args["ids"])
             return self.prepare([(self.inspection, selected)])
         if op == "preview":
