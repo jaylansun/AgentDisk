@@ -62,12 +62,15 @@ export type Entry = {
 }
 export type SessionBrief = {
   title?: string, start?: string, latest?: string, reply?: string, partial?: boolean, reason?: string,
+  created?: number, firstAt?: number, lastAt?: number,
 }
 export type Session = {
   id: string, name: string, source: Source, uuid: string, project: string, logical: number,
   modified: number, files: number, amount: number, saved: boolean, alias: string, archived?: number,
   related?: (Amount & { id: string, family: string })[],
-  indexedTitle?: string, brief?: SessionBrief, protection?: string, readable?: boolean, subrecords?: number,
+  indexedTitle?: string, titleKind?: string, nickname?: string, parentTitle?: string,
+  created?: number, activity?: number, updated?: number,
+  brief?: SessionBrief, protection?: string, readable?: boolean, subrecords?: number,
 }
 export type Candidate = {
   id: string, name: string, amount: number, modified: number,
@@ -112,6 +115,14 @@ export function when(unix: number, precise = false) {
   if (!unix || isNaN(d.getTime())) return '—'
   return (precise ? d.getFullYear() + '/' : '') + two(d.getMonth() + 1) + '/' + two(d.getDate()) +
     ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + (precise ? ':' + two(d.getSeconds()) : '')
+}
+export function sessionTime(s: Session, byCreation = false) {
+  const created = byCreation && !!s.created
+  const value = (created ? s.created : s.activity) || s.modified
+  const label = created ? '创建' : s.activity ? '活动' : '文件修改'
+  const full = when(value, true)
+  const compact = new Date(value * 1000).getFullYear() === new Date().getFullYear() ? when(value) : full.slice(0, -3)
+  return { label, full, compact, iso: value > 0 && full !== '—' ? new Date(value * 1000).toISOString() : undefined }
 }
 export const total = (counts: Record<string, number>) => Object.values(counts).reduce((a, b) => a + b, 0)
 export function distribution(volume: Volume, data?: Summary): Slice[] {

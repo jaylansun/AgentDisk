@@ -12,7 +12,20 @@
 }
 .ad-stage .session-meta { margin: 4px 0 14px }
 .ad-stage .session-meta button, .ad-stage .brief-batch button { font-size: 12px }
-.ad-stage .brief-batch { margin: 2px 0 9px 2px }
+.ad-stage .brief-batch { margin: 8px 0 4px 3px }
+.ad-stage .excerpt-toggle { margin: 0 0 0 8px; gap: 7px; color: var(--sub); font-size: 12px; cursor: pointer }
+.ad-stage .excerpt-toggle input { margin: 0 }
+.ad-stage .session-view .session-controls .link-button { margin-left: 6px; font-size: 12px }
+.ad-stage .session-list time, .ad-stage .search-results time { font-size: inherit; font-variant-numeric: tabular-nums }
+.ad-stage .session-list time { white-space: nowrap }
+.ad-stage .inspector .name-reference { font-size: 13px; color: var(--sub); overflow-wrap: anywhere; margin: 0 0 10px }
+.ad-stage .session-dates {
+  display: flex; flex-wrap: wrap; gap: 9px 28px; margin: 0 0 16px; font-variant-numeric: tabular-nums;
+}
+.ad-stage .session-dates dt { font-size: 12px; color: var(--sub) }
+.ad-stage .session-dates dd { font-size: 13px; margin: 4px 0 0 }
+.ad-stage .session-dates time { color: var(--ink); font-size: inherit }
+.ad-stage .session-dates dd span { color: var(--sub) }
 .ad-stage .brief-progress { margin-bottom: 12px }
 .ad-stage .brief-progress progress { max-width: 40% }
 .ad-stage .session-list .session-snippet { margin-top: 4px }
@@ -54,5 +67,8 @@
 }
 @container session (max-width: 503px) {
   .ad-stage .brief-batch { margin: 0 0 8px }
+  .ad-stage .excerpt-toggle { margin: 0 0 0 auto }
+  .ad-stage .session-dates { gap: 8px 16px }
+  .ad-stage .session-dates dd { font-size: 12px }
   .ad-stage .session-view .session-controls .link-button { margin: 0 }
 }

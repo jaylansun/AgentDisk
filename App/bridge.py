@@ -260,14 +260,6 @@ class DataBridge(NS.NSObject):
                     value = args["provider"]
                 self.agent_worker.submit(self.run_agent, request, op, value, event)
                 return
-            elif op == "loadSessionTitles":
-                def allow_titles():
-                    return self.ask("载入 Codex 的会话标题？",
-                                    "仅本次读取 ~/.codex/session_index.jsonl 的最近部分，最多 2 MiB。"
-                                    "只显示与已扫描会话对应的标题，不读会话正文、不联网。"
-                                    "可手动清除，重新扫描或退出时自动清除。",
-                                    "载入标题", time.monotonic() + 180, cancel=event)
-                result = self.library.load_session_titles(args, event, allow_titles)
             elif op == "summarizeSessions":
                 def allow_briefs(labels):
                     return self.ask(f"在本机生成 {len(labels)} 条会话概述？",
@@ -366,11 +358,9 @@ class DataBridge(NS.NSObject):
             if op in AGENT_ACTIONS:
                 require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()
-            if op in ("compareMedia", "summarizeSessions", "loadSessionTitles"):
+            if op in ("compareMedia", "summarizeSessions"):
                 if op == "compareMedia":
                     fields(args, snapshot=str, scope=str)
-                elif op == "loadSessionTitles":
-                    fields(args, snapshot=str)
                 else:
                     fields(args, snapshot=str, ids=list)
                 require(self.cancel is None)

@@ -64,6 +64,7 @@ class Library:
         self.hold_next_scan = set()
         self.task_reviews = {}
         self.journal = Journal(self.home)
+        self.auto_preview = self.journal.auto_preview()
         self.saved, self.aliases = self.journal.preferences()
 
     def close(self):
@@ -179,16 +180,11 @@ class Library:
         self.inspection = result.inspection
         return result.page()
 
-    def load_session_titles(self, args, cancel, authorize):
-        fields(args, snapshot=str)
-        require(self.catalog and args["snapshot"] == self.catalog.snapshot)
-        return session_records.load_titles(self.catalog, authorize, cancel)
-
     def summarize_sessions(self, args, cancel, progress, authorize):
-        """Only a native prompt can authorize reading individual records."""
+        """Reading a batch additionally requires one native confirmation."""
         fields(args, snapshot=str, ids=list)
         c, ids = self.catalog, args["ids"]
-        require(c and args["snapshot"] == c.snapshot and 1 <= len(ids) <= PAGE)
+        require(self.auto_preview and c and args["snapshot"] == c.snapshot and 1 <= len(ids) <= PAGE)
         require(all(type(x) is str for x in ids) and len(ids) == len(set(ids)))
         groups = [session_records.lookup(c, x) for x in ids]
         require(all(g.files > g.subrecords for g in groups))
@@ -226,14 +222,30 @@ class Library:
             args.setdefault("subset", "")
             fields(args, scope=str, order=str, query=str, minimum=int, offset=int, anchor=str, subset=str)
             require(args["subset"] in ("", "inactive", "archived"))
-            require(args["scope"] in (*LABELS, "saved", "all", "search") and args["order"] in ("recent", "size"))
+            require(args["scope"] in (*LABELS, "saved", "all", "search"))
+            require(args["order"] in ("recent", "size", "created"))
             require(args["minimum"] in (0, 1, 10, 100, 1024))
             args["minimum"] *= 1024 * 1024
-            return c.sessions(self.saved, self.aliases, **args)
-        if op == "clearSessionBriefs":
-            fields(args)
+            return dict(**c.sessions(self.saved, self.aliases, **args), autoPreview=self.auto_preview)
+        if op == "sessionExcerpt":
+            fields(args, id=str)
+            require(self.auto_preview)
+            group = session_records.lookup(c, args["id"])
+            require(group.files > group.subrecords)
+            if group.number not in c.briefs:
+                result = session_records.extract(c, group, lambda: None)
+                session_records.cache(c, {group.number: result})
+            return c.session_preview(group, self.aliases)
+        if op in ("clearSessionBriefs", "setSessionPreviews"):
+            if op == "setSessionPreviews":
+                fields(args, enabled=bool)
+                self.journal.set_auto_preview(args["enabled"])
+                self.auto_preview = args["enabled"]
+                if self.auto_preview:
+                    return True
+            else:
+                fields(args)
             c.briefs.clear()
-            c.titles = None
             if self.inspection and self.inspection.kind == "session":
                 self.reset_reviews()
             return True

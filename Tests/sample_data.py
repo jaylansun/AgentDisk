@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import sqlite3
 import time
 
 CODEX_ID = "12345678-1234-1234-1234-aaaa12345678"
@@ -67,6 +68,28 @@ def title_index(home):
         dict(id=CLAUDE_ID, thread_name="不应跨来源匹配"),
         dict(id=CODEX_ID, thread_name="商城登录故障排查"),
     ), days=1)
+
+
+def native_sessions(home):
+    """An active Codex name, a different derived title, and a Claude project index."""
+    db = sqlite3.connect(home / ".codex/state_5.sqlite")
+    try:
+        with db:
+            db.executescript("""
+                CREATE TABLE threads(id TEXT PRIMARY KEY, name TEXT, title TEXT, history_mode TEXT,
+                    agent_nickname TEXT, created_at INTEGER, updated_at INTEGER, created_at_ms INTEGER,
+                    updated_at_ms INTEGER, recency_at_ms INTEGER, preview TEXT, first_user_message TEXT);
+                CREATE TABLE thread_spawn_edges(parent_thread_id TEXT, child_thread_id TEXT PRIMARY KEY);
+            """)
+            db.execute("""INSERT INTO threads VALUES(?, ?, ?, 'paginated', NULL, 1700000000, 1700000001,
+                1788228000000, 1788430350000, 1788430222000, 'never show preview', 'never use first prompt')""",
+                       (CODEX_ID, "商城登录故障排查", "推断出的旧标题"))
+    finally:
+        db.close()
+    return put(home, ".claude/projects/-demo/sessions-index.json", lines(dict(version=1, entries=[
+        dict(sessionId=CLAUDE_ID, customTitle="季度销售汇总", summary="旧的摘要", firstPrompt="private first prompt",
+             created="2026-09-02T05:00:00.000Z", modified="2026-09-02T08:35:19.000Z"),
+    ])))
 
 
 def age_tree(folder, days):

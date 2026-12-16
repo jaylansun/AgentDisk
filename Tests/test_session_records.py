@@ -14,7 +14,7 @@ try:
 except ImportError:
     from backports import zstd
 
-from App import session_records as records
+from App import session_index, session_records as records
 from App.library import Library
 from App.session_brief import Brief, SEED, WINDOW, sample
 from App.storage import Cancelled, Unavailable
@@ -68,66 +68,54 @@ class SessionTests(unittest.TestCase):
     def preview(self, id=None):
         return self.req("previewSession", id=id or self.codex_id)
 
-    def titles(self):
-        return self.lib.load_session_titles(dict(snapshot=self.snapshot), Event(), self.allow)
-
-    def test_index_loads_only_after_consent_once_and_does_not_open_transcripts(self):
+    def test_names_load_automatically_once_only_in_list_and_search(self):
         title_index(self.home)
         with patch.object(records, "read_record", side_effect=AssertionError), patch.object(
-                records, "match_titles", wraps=records.match_titles) as parse:
-            self.scan()
+                session_index, "codex_names", wraps=session_index.codex_names) as parse:
+            self.lib.scan(Event(), lambda _: None, None)
+            self.snapshot = self.lib.catalog.snapshot
             advice = self.req("adviceSummary")
-            self.assertFalse(self.rows(query="商城"))
-            self.allow.return_value = False
-            with self.assertRaises(Cancelled):
-                self.titles()
             parse.assert_not_called()
-            self.allow.return_value = True
-            self.assertEqual(self.titles()["count"], 1)
-            self.assertEqual(self.titles()["count"], 1)
-            self.assertEqual(parse.call_count, 1)
-            self.assertEqual(self.allow.call_count, 2)
             row = self.rows("search", "商城")[0]
+            self.codex_id = row["id"]
             self.assertEqual(row["name"], "商城登录故障排查")
+            self.assertEqual(row["titleKind"], "index")
             self.assertFalse(row["brief"])
             self.assertFalse(self.rows(query="旧标题"))
             self.assertFalse(self.rows(query="跨来源"))
             self.assertEqual(advice, self.req("adviceSummary"))
             self.assertNotIn("商城", str(list(self.lib.journal.db.iterdump())))
+            self.assertEqual(parse.call_count, 1)
+            self.allow.assert_not_called()
         self.briefs(self.codex_id)
         self.assertEqual(self.rows(query="弱网")[0]["name"], "商城登录故障排查")
         self.req("edit", id=self.codex_id, alias="我的名字", saved=True)
         self.assertEqual(self.rows(query="商城")[0]["name"], "我的名字")
         self.req("clearSessionBriefs")
-        self.assertFalse(self.rows(query="商城"))
+        self.assertEqual(self.rows(query="商城")[0]["indexedTitle"], "商城登录故障排查")
         self.assertFalse(self.rows(query="弱网"))
 
     def test_no_index_fallback_no_unknown_paths_and_no_substitutions(self):
-        with self.assertRaises(Unavailable):
-            self.titles()
+        self.assertFalse(self.rows("codex")[0]["indexedTitle"])
         index = title_index(self.home)
-        self.scan()
+        self.lib.scan(Event(), lambda _: None, None)
+        self.snapshot = self.lib.catalog.snapshot
         index.unlink()
         index.symlink_to(self.code)
-        with self.assertRaises(Unavailable):
-            self.titles()
-        self.assertIsNone(self.lib.catalog.titles)
+        self.assertFalse(self.rows("codex")[0]["indexedTitle"])
         self.scan()
-        with self.assertRaises(Unavailable):
-            self.titles()
+        self.assertFalse(self.rows("codex")[0]["indexedTitle"])
         with self.assertRaises(Unavailable):
             self.req("loadSessionTitles")
 
     def test_index_tail_is_bounded_and_ignores_garbage_and_cleared_titles(self):
         index = title_index(self.home)
-        index.write_bytes(b"x" * (records.INDEX_BYTES + 50) + b"\nnot-json\n" + index.read_bytes())
+        index.write_bytes(b"x" * (session_index.INDEX_BYTES + 50) + b"\nnot-json\n" + index.read_bytes())
         self.scan()
-        self.assertEqual(self.titles()["count"], 1)
         self.assertTrue(self.rows(query="商城"))
         with index.open("ab") as out:
             out.write(lines(dict(id=CODEX_ID, thread_name="")))
         self.scan()
-        self.assertEqual(self.titles()["count"], 0)
         self.assertFalse(self.rows(query="商城"))
 
     def test_fast_path_reads_only_end_windows_then_widens_on_demand(self):
@@ -353,6 +341,98 @@ class SessionTests(unittest.TestCase):
         sample(io.BytesIO(compressed), True, len(compressed), summary, "codex", CODEX_ID, lambda: None)
         self.assertTrue(summary.partial)
         self.assertFalse(summary.result()["reply"])
+
+    def test_side_boundary_discards_the_parent_and_never_becomes_a_session_title(self):
+        prior = lines(dict(type="event_msg", payload=dict(type="user_message", message="这是父会话里的事。")),
+                      dict(type="event_msg", payload=dict(type="agent_message", message="这是之前的回复。")))
+        boundary = lines(dict(type="response_item", payload=dict(type="message", role="user",
+                         content=[dict(type="input_text", text="Side conversation boundary. Parent transcript follows rules.")])))
+        current = lines(dict(type="event_msg", payload=dict(type="user_message", message="解释任务队列的重试逻辑。")),
+                        dict(type="event_msg", payload=dict(type="agent_message", message="三次失败后暂停。")))
+        for padding in (b"", b"x" * (3 * WINDOW) + b"\n"):
+            self.code.write_bytes(prior + padding + boundary + current)
+            self.scan()
+            result = self.req("sessionExcerpt", id=self.codex_id)
+            self.assertEqual(result["name"], "解释任务队列的重试逻辑")
+            self.assertNotIn("父会话", str(result))
+            self.assertNotIn("boundary", str(result))
+            self.assertEqual(result["brief"]["reply"], "三次失败后暂停。")
+        self.code.write_bytes(prior + boundary)
+        self.scan()
+        self.assertIn("reason", self.req("sessionExcerpt", id=self.codex_id)["brief"])
+
+    def test_single_auto_excerpt_uses_verified_id_only_and_switch_survives_restart(self):
+        title_index(self.home)
+        self.scan()
+        before = self.req("adviceSummary")
+        with patch.object(records, "read_record", wraps=records.read_record) as opened:
+            for args in ({"ids": [self.codex_id]}, {"id": self.codex_id, "path": RECORD},
+                         {"id": self.rows("shared")[0]["id"]}, {"id": "../data"}):
+                with self.assertRaises(Unavailable):
+                    self.req("sessionExcerpt", **args)
+            opened.assert_not_called()
+            for _ in range(2):
+                reply = self.req("sessionExcerpt", id=self.codex_id)
+                self.assertEqual(reply["name"], "商城登录故障排查")
+                self.assertIn("弱网", reply["brief"]["latest"])
+            self.assertEqual(opened.call_count, 1)
+            self.assertEqual(self.req("adviceSummary"), before)
+            self.assertNotIn("弱网", "".join(self.lib.journal.db.iterdump()))
+            self.assertNotIn("弱网", "".join(self.lib.catalog.db.iterdump()))
+            with self.assertRaises(Unavailable):
+                self.req("setSessionPreviews", enabled=1)
+            self.req("setSessionPreviews", enabled=False)
+            self.assertFalse(self.lib.catalog.briefs)
+            self.assertFalse(self.rows(query="弱网"))
+            self.assertEqual(self.rows("search", "商城")[0]["name"], "商城登录故障排查")
+            with self.assertRaises(Unavailable):
+                self.req("sessionExcerpt", id=self.codex_id)
+            with self.assertRaises(Unavailable):
+                self.briefs(self.claude_id)
+            self.scan()
+            another = Library(self.home)
+            self.addCleanup(another.close)
+            self.assertFalse(another.auto_preview)
+            self.req("setSessionPreviews", enabled=True)
+            self.assertTrue(self.req("sessionExcerpt", id=self.claude_id)["brief"]["reply"])
+            self.assertEqual(opened.call_count, 2)
+            self.assertFalse(self.confirm.called)
+            self.assertEqual(self.moved, [])
+
+    def test_claude_embedded_title_beats_inferred_content_but_wrong_ids_are_ignored(self):
+        with self.claude.open("ab") as out:
+            out.write(lines({"type": "ai-title", "aiTitle": "产品概况", "sessionId": CLAUDE_ID},
+                            {"type": "custom-title", "customTitle": "准确的会话名", "sessionId": CLAUDE_ID},
+                            {"type": "custom-title", "customTitle": "其他会话名", "sessionId": CODEX_ID},
+                            {"type": "ai-title", "aiTitle": "最新 AI 标题", "sessionId": CLAUDE_ID}))
+        self.scan()
+        reply = self.req("sessionExcerpt", id=self.claude_id)
+        self.assertEqual(reply["name"], "准确的会话名")
+        self.assertEqual(reply["titleKind"], "customTitle")
+        self.assertNotIn("其他会话名", str(reply))
+        self.assertEqual(self.rows("search", "准确的")[0]["uuid"], CLAUDE_ID)
+        self.assertFalse(self.rows("search", "其他会话名"))
+
+    def test_missing_index_can_use_verified_record_dates_without_dating_partial_samples(self):
+        self.code.write_bytes(lines(
+            dict(type="session_meta", payload=dict(id=CODEX_ID, timestamp="2026-09-02T04:59:00Z")),
+            dict(type="event_msg", timestamp="2026-09-02T05:00:00Z", payload=dict(type="user_message", message="核对日期")),
+            dict(type="event_msg", timestamp="2026-09-02T05:01:00Z", payload=dict(type="agent_message", message="已核对")),
+        ))
+        self.scan()
+        brief = self.req("sessionExcerpt", id=self.codex_id)["brief"]
+        self.assertEqual(brief["created"], session_index.timestamp("2026-09-02T12:59:00+08:00"))
+        self.assertEqual(brief["firstAt"], brief["created"] + 60)
+        self.assertEqual(brief["lastAt"], brief["firstAt"] + 60)
+        self.assertFalse(self.rows("codex")[0]["activity"])
+        head, tail = self.code.read_bytes().rsplit(b'{"type":', 1)
+        self.code.write_bytes(head + b"z" * (3 * WINDOW) + b'\n{"type":' + tail)
+        self.scan()
+        brief = self.req("sessionExcerpt", id=self.codex_id)["brief"]
+        self.assertTrue(brief["created"])
+        self.assertTrue(brief["partial"])
+        self.assertNotIn("lastAt", brief)
+        self.assertNotIn("firstAt", brief)
 
     def test_discard_credentials_and_no_spurious_final_response(self):
         events = lines(

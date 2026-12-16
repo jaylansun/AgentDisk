@@ -17,6 +17,7 @@ import Mark from './Mark.vue'
 import Review from './Review.vue'
 import SearchField from './SearchField.vue'
 import Sessions from './Sessions.vue'
+import SessionTime from './SessionTime.vue'
 import SheetLens from './SheetLens.vue'
 import { listenToMac, reportState, type Material, type MenuOptions } from './native'
 
@@ -211,7 +212,7 @@ onBeforeUnmount(() => {
             </div>
             <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource" :view="diskView"
               @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"/>
-            <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '') + subset" :subset="subset"
+            <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '') + subset" :subset="subset" :obscured="!!modal"
               v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"
               @reviewed="outcome = $event">
               <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
@@ -272,7 +273,9 @@ onBeforeUnmount(() => {
               @submit="showResult(results.rows[0])"/>
             <div class="search-results">
               <button v-for="s in results.rows" :key="s.id" class="file-row" @click="showResult(s)">
-                <Mark :kind="s.source"/><span>{{ s.name }}<small>{{ sources[s.source].label }}</small></span>
+                <Mark :kind="s.source"/><span class="truncate" :title="s.name">{{ s.name }}<small class="truncate">
+                  {{ sources[s.source].label }} · <SessionTime :session="s"/>
+                </small></span>
                 <b>{{ size(s.amount) }}</b><ChevronRight :size="14"/>
               </button>
               <Pager :offset="offset" :length="results.rows.length" :more="results.more" @load="load"/>

@@ -19,7 +19,7 @@ from App.catalog import Catalog
 from App.cleanup import execute
 from App.targets import execute_targets
 from App.chrome import PAGES
-from sample_data import install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task, populate, sessions, title_index
+from sample_data import install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task, populate, native_sessions, sessions, title_index
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -201,6 +201,7 @@ def main(*, startup=False, media=False, records=False):
         preferences.setObject_forKey_("local", "cleanupAnalyzer")
         code, claude = sessions(home)
         index = title_index(home)
+        native_sessions(home)
     if media:
         preferences.setObject_forKey_("local", "cleanupAnalyzer")
         sample = b"media" * 220000
@@ -241,18 +242,22 @@ def main(*, startup=False, media=False, records=False):
           probe.style.cssText = 'height:1000px;background:repeating-linear-gradient(0deg,black 0 3px,cyan 3px 6px)'
           list.prepend(probe)
           const scroller = list.closest('.entry-list,.session-list,.member-list,.workspace')
+          // The dates and excerpt can put the file list below the search sheet.
+          if (list.matches('.member-list')) list.scrollIntoView({block: 'center'})
           scroller.scrollTop = 60
         })()""" % selector)
         click("search")
         expect(selector + " behind search", lambda: js("""
           !!document.querySelector('.sheet-lens.ready') && !!document.querySelector('.search-results .file-row')
         """))
-        x, y, direction = js("""(() => {
+        x, y, direction, bottom = js("""(() => {
           const sheet = document.querySelector('.sheet').getBoundingClientRect()
           const list = document.querySelector('#scroll-probe').parentElement.getBoundingClientRect()
           const left = list.left < sheet.left
-          return [left ? sheet.left : sheet.right, Math.max(sheet.top + 130, list.top + 30), left ? 1 : -1]
+          return [left ? sheet.left : sheet.right, Math.max(sheet.top + 130, list.top + 30),
+                  left ? 1 : -1, Math.min(sheet.bottom - 24, list.bottom)]
         })()""")
+        assert y + 12 < bottom, selector + " probe must overlap the search sheet"
 
         def glass(chrome):
             # WKWebView.takeSnapshot can omit independently composited layers.
@@ -837,26 +842,36 @@ def main(*, startup=False, media=False, records=False):
             execute_targets(review, selected, record, check_idle=lambda path: path == code, move=move)
 
         expect("scan finished", lambda: js("!!document.querySelector('.plan-tabs')"))
+        on_main(lambda: window.native.orderOut_(None))
+        expect("hidden while indexing", lambda: js("document.hidden"))
         click("sessions")
-        expect("titles available", lambda: js("!!document.querySelector('.session-title-action:enabled')"))
         library = window.data_bridge.library
         library.target_mover = mover
-        assert library.catalog.titles is None and not library.catalog.briefs
-        native("no automatic access", lambda c: c.window.attachedSheet() is None)
-        js("document.querySelector('.session-title-action').click()")
-        native("title consent", lambda c: c.window.attachedSheet() is not None)
-        answer(NS.NSAlertSecondButtonReturn)
-        expect("title without content", lambda: js("document.querySelector('.inspector h2').innerText.includes('商城登录故障排查')"))
+        expect("automatic agent name", lambda: js("document.querySelector('.inspector h2')?.innerText") == "商城登录故障排查")
+        native("no title sheet", lambda c: c.window.attachedSheet() is None)
+        expect("two real dates", lambda: js("document.querySelectorAll('.session-dates time').length === 2"))
+        expect("real activity", lambda: js("document.querySelector('.session-dates div:last-child time').dateTime"
+                                            " === new Date(1788430222000).toISOString()"))
+        expect("no per-thread prompt", lambda: js("!document.querySelector('.session-title-action,.brief-one')"))
         assert not library.catalog.briefs
-        js("document.querySelector('.brief-one').click()")
-        native("separate read consent", lambda c: c.window.attachedSheet() is not None)
-        answer(NS.NSAlertFirstButtonReturn)
-        expect("no excerpt when denied", lambda: js("!!document.querySelector('.notice') && !document.querySelector('.session-brief dl')"))
-        assert not library.catalog.briefs
-        js("document.querySelector('.brief-one').click()")
-        native("single read consent", lambda c: c.window.attachedSheet() is not None)
-        answer(NS.NSAlertSecondButtonReturn)
+        on_main(lambda: window.native.orderFrontRegardless())
+        time.sleep(.2)
+        if js("document.hidden"):
+            # On a fully occluded desktop WebKit cannot transition to foreground.
+            # Simulate just this visibility event in the disposable test window.
+            print("WKWebView occluded, simulating foreground visibility")
+            js("""(() => {
+              Object.defineProperty(document, 'hidden', {configurable: true, value: false})
+              document.dispatchEvent(new Event('visibilitychange'))
+            })()""")
+        expect("visible detail", lambda: js("!document.hidden"))
         expect("extracted locally", lambda: js("document.querySelector('.session-brief')?.innerText.includes('尚未完成真机验证')"))
+        assert len(library.catalog.briefs) == 1 and not calls.exists()
+        js("document.querySelector('.excerpt-toggle input').click()")
+        expect("no excerpts when off", lambda: js("!document.querySelector('.session-brief')") and not library.catalog.briefs)
+        expect("title retained", lambda: js("document.querySelector('.inspector h2').innerText") == "商城登录故障排查")
+        js("document.querySelector('.excerpt-toggle input').click()")
+        expect("automatic when enabled", lambda: js("document.querySelector('.session-brief')?.innerText.includes('弱网测试')"))
         assert len(library.catalog.briefs) == 1 and not calls.exists()
         js("document.querySelector('.record-remove').click()")
         native("deletion is independent", lambda c: c.window.attachedSheet() is not None and code.exists())
@@ -867,7 +882,10 @@ def main(*, startup=False, media=False, records=False):
         native("fresh approval", lambda c: c.window.attachedSheet() is not None)
         answer(NS.NSAlertSecondButtonReturn)
         expect("record moved", lambda: js("document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 1 项')"))
-        expect("fresh metadata only", lambda: js("document.querySelectorAll('.pick').length === 1 && !document.querySelector('.session-brief dl')"))
+        expect("next native name", lambda: js("document.querySelectorAll('.pick').length === 1 && "
+                                                "document.querySelector('.inspector h2')?.innerText === '季度销售汇总'"))
+        expect("no stale text", lambda: js("document.querySelector('.session-brief')?.innerText.includes('原始数据未改动') && "
+                                           "!document.body.innerText.includes('弱网测试')"))
         assert claude.is_file() and index.is_file() and not code.exists() and not calls.exists()
         assert (home / "test-conversation-bin").is_file()
         print("session overview", len(checks), "checks passed")

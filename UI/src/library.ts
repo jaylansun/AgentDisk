@@ -70,15 +70,13 @@ export function stopSessionRead() {
   if (summarizing.value) return call('cancel')
 }
 
-export async function readSessions(ids?: string[]) {
+export async function readSessions(ids: string[]) {
   if (!snapshot.value || scanning.value || moving.value || comparing.value || summarizing.value) return
   const id = snapshot.value
-  summarizing.value = { done: 0, count: ids?.length ?? 0 }
+  summarizing.value = { done: 0, count: ids.length }
   notice.value = ''
   try {
-    const result = ids
-      ? await call<{ ready: number, skipped: number }>('summarizeSessions', { snapshot: id, ids })
-      : await call<{ count: number }>('loadSessionTitles', { snapshot: id })
+    const result = await call<{ ready: number, skipped: number }>('summarizeSessions', { snapshot: id, ids })
     if (snapshot.value !== id) return
     if (!result && !notice.value) notice.value = '已取消，未添加内容'
     return result
@@ -216,7 +214,7 @@ export function reveal(id: string) {
 type Folder = { id: string, name: string, files: number, amount: number, logical: number }
 export type Results<T> = {
   rows: T[], more: boolean, count?: number, amount?: number, offset?: number, crumbs?: Folder[],
-  hasBriefs?: boolean, indexAvailable?: boolean, titlesLoaded?: boolean,
+  autoPreview?: boolean,
   recent?: number, recentCount?: number, reviewable?: number, held?: number, blocked?: number, suggestedCount?: number, suggestedAmount?: number,
 }
 

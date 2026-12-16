@@ -1,22 +1,20 @@
 """Session-specific permissions. A digest never grants the right to move data."""
 
 from contextlib import contextmanager
-import json
 import os
 import stat
 
 if __package__:
-    from .session_brief import Brief, clean, sample, short
+    from .session_brief import Brief, sample
     from .storage import Cancelled, LABELS, Unavailable, offline, open_directory, overlaps, session_info, version
     from .targets import Inspection
 else:
-    from session_brief import Brief, clean, sample, short
+    from session_brief import Brief, sample
     from storage import Cancelled, LABELS, Unavailable, offline, open_directory, overlaps, session_info, version
     from targets import Inspection
 
 
 MAX_BRIEFS = 1000
-INDEX_BYTES = 2 * 1024 * 1024
 RECENT = 300  # A writer may close the file between turns.
 CHANGED = "会话记录或位置已变化，请重新扫描"
 
@@ -80,64 +78,6 @@ def checked_stream(path, parents, stamp):
         validate(os.stat(path.name, dir_fd=folder, follow_symlinks=False), stamp)
 
 
-def match_titles(catalog, data, cancel):
-    """Codex appends renames. A newer empty name also supersedes an old title."""
-    titles, seen = {}, set()
-    end = len(data)
-    for _ in range(20000):
-        if cancel.is_set():
-            raise Cancelled()
-        if end <= 0:
-            break
-        start = data.rfind(b"\n", 0, end) + 1
-        line = data[start:end]
-        end = start - 1
-        if not line or len(line) > 16384:
-            continue
-        try:
-            entry = json.loads(line)
-        except (ValueError, RecursionError):
-            continue
-        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
-            continue
-        group = catalog.by_key.get(("codex", "", entry["id"].lower()))
-        if not group or group.number in seen or not supported(group):
-            continue
-        if not isinstance(entry.get("thread_name"), str):
-            continue
-        seen.add(group.number)
-        name = clean(entry["thread_name"])
-        if name:
-            titles[group.number] = short(name, 80)
-    return titles
-
-
-def load_titles(catalog, authorize, cancel):
-    if not catalog.title_index:
-        raise Unavailable("本次扫描未发现可用的 Codex 标题索引")
-    if catalog.titles is not None:
-        return dict(count=len(catalog.titles))
-    if cancel.is_set() or not authorize() or cancel.is_set():
-        raise Cancelled()
-    node, stamp = catalog.title_index
-    path = catalog.home / ".codex" / "session_index.jsonl"
-    external = catalog.roots.get("external")
-    if catalog.path(node) != path or (external and overlaps(path, external.path)):
-        raise Unavailable("标题索引位置不明确，已跳过")
-    parents = (catalog.ancestry(node)[0]["fid"],)
-    with checked_stream(path, parents, stamp) as stream:
-        offset = max(0, stamp[1] - INDEX_BYTES)
-        stream.seek(offset)
-        data = stream.read(INDEX_BYTES)
-        if offset:
-            data = data.partition(b"\n")[2]
-        titles = match_titles(catalog, data, cancel)
-    if cancel.is_set():
-        raise Cancelled()
-    catalog.titles = titles
-    return dict(count=len(titles))
-
-
 def location(catalog, group, node):
     root = catalog.roots[group.record_root]
     chain = catalog.ancestry(node)
@@ -166,6 +106,36 @@ def read_record(catalog, group, node, brief, checkpoint):
         sample(stream, path.suffix == ".zst", stamp[1], brief, group.source, group.uuid, checkpoint)
 
 
+def extract(catalog, group, checkpoint):
+    """Read the verified main records for one group. Never follow paths from the UI."""
+    ids = members(catalog, group, main_only=True)
+    brief = Brief()
+    brief.partial = len(ids) < group.files - group.subrecords
+    try:
+        for node in ids:
+            checkpoint()
+            read_record(catalog, group, node, brief, checkpoint)
+        result = brief.result() or dict(reason="未找到有效对话片段")
+        if brief.created:
+            result["created"] = brief.created
+        if brief.custom_title or brief.ai_title:
+            result["customTitle"] = brief.custom_title
+            result["aiTitle"] = brief.ai_title
+        return result
+    except (OSError, Unavailable):
+        return dict(reason="记录已更新或位置有变化，重新扫描后可预览")
+    except (ValueError, ImportError):
+        return dict(reason="暂时无法读取这条会话")
+
+
+def cache(catalog, results):
+    for number, info in results.items():
+        catalog.briefs.pop(number, None)
+        catalog.briefs[number] = info
+    while len(catalog.briefs) > MAX_BRIEFS:
+        del catalog.briefs[next(iter(catalog.briefs))]
+
+
 def summarize(catalog, groups, aliases, authorize, cancel, progress):
     """Preflight uses only metadata. Publish nothing before native consent or on cancellation."""
     def checkpoint():
@@ -180,26 +150,10 @@ def summarize(catalog, groups, aliases, authorize, cancel, progress):
     results = {}
     for group in groups:
         checkpoint()
-        ids = members(catalog, group, main_only=True)
-        brief = Brief()
-        brief.partial = len(ids) < group.files - group.subrecords
-        try:
-            for node in ids:
-                checkpoint()
-                read_record(catalog, group, node, brief, checkpoint)
-            result = brief.result() or dict(reason="未找到可识别的用户消息，已保留原名称")
-        except (OSError, Unavailable):
-            result = dict(reason="无法核对文件或记录有新写入，请重新扫描")
-        except (ValueError, ImportError):
-            result = dict(reason="未能解析这条会话，已保留原名称")
-        results[group.number] = result
+        results[group.number] = extract(catalog, group, checkpoint)
         progress(dict(done=len(results), count=len(groups)))
     checkpoint()
-    for number, info in results.items():
-        catalog.briefs.pop(number, None)
-        catalog.briefs[number] = info
-    while len(catalog.briefs) > MAX_BRIEFS:
-        del catalog.briefs[next(iter(catalog.briefs))]
+    cache(catalog, results)
     ready = sum("title" in b for b in results.values())
     return dict(ready=ready, skipped=len(results) - ready)
 

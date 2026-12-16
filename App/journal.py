@@ -41,6 +41,8 @@ class Journal:
             PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS preferences(
                 key TEXT PRIMARY KEY, saved INTEGER NOT NULL, alias TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS session_options(
+                id INTEGER PRIMARY KEY CHECK(id=1), auto_preview INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS scans(
                 ts REAL, scope TEXT, complete INTEGER, custom INTEGER, summary TEXT);
             CREATE TABLE IF NOT EXISTS operations(
@@ -59,6 +61,14 @@ class Journal:
             cutoff = time.time() - MONTH
             self.db.execute("DELETE FROM scans WHERE ts < ?", (cutoff,))
             self.db.execute("DELETE FROM operations WHERE ts < ?", (cutoff,))
+
+    def auto_preview(self):
+        row = self.db.execute("SELECT auto_preview FROM session_options WHERE id=1").fetchone()
+        return bool(row[0]) if row else True
+
+    def set_auto_preview(self, enabled):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO session_options VALUES(1, ?)", (enabled,))
 
     def preferences(self):
         rows = self.db.execute("SELECT * FROM preferences").fetchall()

@@ -1,5 +1,6 @@
 """Bounded extractive overview. No model, network access or transcript persistence."""
 
+from datetime import datetime
 import io
 import json
 import re
@@ -14,12 +15,45 @@ MAX_EVENTS = 5000
 IGNORED = ("# agents.md instructions", "<environment_context", "<instructions", "<system-reminder",
            "<local-command-", "<command-name", "<command-message", "<turn_aborted", "<task-notification",
            "<subagent_notification", "<send_user_message", "<image", "<user_instructions", "<system>",
-           "<developer_instructions", "this session is being continued from a previous conversation")
+           "<developer_instructions", "<app-context", "<permissions instructions", "<collaboration_mode",
+           "<user_message>", "side conversation boundary", "<side_conversation", "this session is being continued from a previous conversation")
 SENSITIVE = re.compile(
     r"(?i)(?:bearer\s+[^\s]+|(?:api[_ -]?key|token|password|passwd|secret|authorization|密码|密钥|令牌)"
     r"\s*['\"]?\s*(?:[=:：]|是)\s*.*|(?:sk-|gh[pousr]_|github_pat_|AKIA)[a-zA-Z0-9_.-]{8,}"
     r"|[A-Za-z0-9_+/=-]{48,}|https?://\S+|(?<![\w.+-])[\w.+-]{1,100}@[\w.-]{1,200}\.\w{1,30}|/(?:Users|home)/[^\s]+)"
 )
+
+
+BOUNDARY = re.compile(r"^[#>*\-\s]*(?:<[^>\n]{1,60}>\s*)?side conversation boundary\b", re.I)
+
+
+def timestamp(value):
+    """Accept ISO dates with a zone and Unix seconds/milliseconds. Never invent a timezone."""
+    if isinstance(value, str):
+        try:
+            date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            value = date.timestamp() if date.tzinfo else 0
+        except (OverflowError, OSError, ValueError):
+            return 0
+    if type(value) not in (int, float):
+        return 0
+    if 100000000000 <= value < 10000000000000:
+        value /= 1000
+    return value if 946684800 <= value < 4102444800 else 0
+
+
+def native_title(value):
+    """Keep the actual title's spelling and punctuation. Reject embedded instructions and obvious secrets."""
+    if not isinstance(value, str) or len(value) > 4096:
+        return ""
+    text = " ".join("".join(c if c.isprintable() else " " for c in value).split())
+    if text.lower().startswith("# files mentioned by the user:"):
+        return short(clean(value), 120)
+    if (text.lower().startswith(IGNORED)
+            or BOUNDARY.match(text) or "-----BEGIN " in text or "-----END " in text):
+        return ""
+    text = SENSITIVE.sub("〔已隐藏〕", text).strip()
+    return short(text, 180) if text != "〔已隐藏〕" else ""
 
 
 def clean(value):
@@ -29,7 +63,7 @@ def clean(value):
     value = value[:4096].strip()
     if value.lower().startswith("# files mentioned by the user:"):
         value = value.partition("## My request:")[2].strip()
-    if value.lower().startswith(IGNORED) or "-----BEGIN " in value or "-----END " in value:
+    if value.lower().startswith(IGNORED) or BOUNDARY.match(value) or "-----BEGIN " in value or "-----END " in value:
         return ""
     value = value.split("\n<image", 1)[0].split("\n<environment_context", 1)[0].split("```", 1)[0]
     value = re.sub(r"\[([^]\n]{1,150})\]\([^\n)]*\)", r"\1", value)
@@ -90,7 +124,9 @@ def message(source, obj, uuid):
 class Brief:
     def __init__(self):
         self.first = self.latest = self.reply = ""
-        self.partial = False
+        self.partial = self.branched = False
+        self.custom_title = self.ai_title = ""
+        self.created = self.first_at = self.last_at = 0
 
     def add(self, source, uuid, buf, checkpoint):
         for i, line in enumerate(buf.split(b"\n", MAX_EVENTS)):
@@ -106,14 +142,36 @@ class Brief:
             except (ValueError, RecursionError):
                 self.partial = True
                 continue
-            event = message(source, obj, uuid) if isinstance(obj, dict) else None
+            if not isinstance(obj, dict):
+                continue
+            if (source == "claude" and obj.get("type") in ("custom-title", "ai-title")
+                    and str(obj.get("sessionId", "")).lower() == uuid and not obj.get("isSidechain")):
+                if obj["type"] == "custom-title":
+                    self.custom_title = native_title(obj.get("customTitle"))
+                else:
+                    self.ai_title = native_title(obj.get("aiTitle"))
+                continue
+            if source == "codex" and obj.get("type") == "session_meta":
+                meta = obj.get("payload")
+                if isinstance(meta, dict) and str(meta.get("id", "")).lower() == uuid:
+                    self.created = self.created or timestamp(meta.get("timestamp"))
+            event = message(source, obj, uuid)
             if not event:
                 continue
             role, raw = event
+            if source == "codex" and isinstance(raw, str) and BOUNDARY.match(raw[:4096]):
+                # A fork can carry the complete parent conversation before this marker.
+                self.first = self.latest = self.reply = ""
+                self.first_at = self.last_at = 0
+                self.branched = True
+                continue
             text = clean(raw)
             if not text:
                 continue
+            self.last_at = timestamp(obj.get("timestamp"))
             if role == "user":
+                if not self.first:
+                    self.first_at = self.last_at
                 self.first = self.first or text
                 self.latest = text
                 self.reply = ""
@@ -127,9 +185,17 @@ class Brief:
         base = self.first if len(self.first) > 5 or len(self.latest) <= 5 else self.latest
         base = re.sub(r"^(?:你好[，,！! ]*)?(?:请你|麻烦你|请|帮我|帮忙)+\s*", "", base) or base
         title = re.split(r"[。\n？！!?]", base, maxsplit=1)[0] or base
-        return dict(title=short(title, 34), start=short(self.first, 125),
-                    latest=short(self.latest, 125) if self.first != self.latest else "",
-                    reply=short(self.reply, 160), partial=self.partial)
+        result = dict(title=short(title, 34), start=short(self.first, 125),
+                      latest=short(self.latest, 125) if self.first != self.latest else "",
+                      reply=short(self.reply, 160), partial=self.partial)
+        # Excerpt boundaries are not session boundaries. Only date a complete
+        # selection of messages and keep those dates separate from the index.
+        if not self.partial:
+            if self.first_at:
+                result["firstAt"] = self.first_at
+            if self.last_at and self.last_at >= self.first_at:
+                result["lastAt"] = self.last_at
+        return result
 
 
 def sample(stream, compressed, size, brief, source, uuid, checkpoint):
@@ -163,8 +229,14 @@ def sample(stream, compressed, size, brief, source, uuid, checkpoint):
         probe.reply = ""
         probe.add(source, uuid, tail.partition(b"\n")[2], checkpoint)
         if previous and (probe.reply or probe.latest != previous):
+            if probe.branched:
+                brief.first = ""
+                brief.branched = True
+            brief.created = brief.created or probe.created
             brief.first = brief.first or probe.first
             brief.latest, brief.reply = probe.latest, probe.reply
+            brief.custom_title = probe.custom_title or brief.custom_title
+            brief.ai_title = probe.ai_title or brief.ai_title
             brief.partial = True
             return
         checkpoint()

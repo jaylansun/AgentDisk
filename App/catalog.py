@@ -13,13 +13,14 @@ if __package__:
     from .entries import entries as directory_entries
     from .insights import Insights, family_for
     from .media import MediaIndex
-    from . import session_records
+    from . import session_index, session_records
     from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
                           digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 else:
     from entries import entries as directory_entries
     from insights import Insights, family_for
     from media import MediaIndex
+    import session_index
     import session_records
     from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
                          digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
@@ -89,7 +90,8 @@ class Catalog:
         self.device = os.stat(home).st_dev
         self.groups = {}
         self.session_stamps = {}
-        self.title_index = self.titles = None
+        self.title_indexes = {}
+        self.headers = None
         self.briefs = {}  # In memory only, invalidated with this scan.
         self.by_key = {}
         self.linked = {}
@@ -121,7 +123,7 @@ class Catalog:
 
     def close(self):
         self.briefs.clear()
-        self.titles = None
+        self.headers = None
         self.db.close()
 
     def token(self, number, kind="n"):
@@ -345,9 +347,8 @@ class Catalog:
             "INSERT INTO nodes VALUES(?,?,?,0,?,?,?,1,?,?,?,?)",
             (directory, root.key, parts[-1], amount, item.st_size, item.st_mtime,
              identity(item), group.number, kind, source + "/" + family)).lastrowid
-        if (root.key == "codex" and parts == ("session_index.jsonl",) and item.st_nlink == 1
-                and item.st_uid == os.getuid() and item.st_size):
-            self.title_index = (node, version(item))
+        if root.key in ("codex", "claude") and len(parts) in (1, 3):
+            session_index.observe(self, root.key, parts, node, item)
         if meta:
             if kind == "子会话记录":
                 group.subrecords += 1
@@ -438,13 +439,36 @@ class Catalog:
             rows.append(item)
         return dict(rows=rows, crumbs=crumbs, more=len(results) > PAGE)
 
+    def header(self, group):
+        if self.headers is None:
+            self.headers = session_index.load(self)
+        return self.headers.get(group.number, session_index.EMPTY)
+
+    def native_name(self, group):
+        header = self.header(group)
+        if group.source == "claude":
+            brief = self.briefs.get(group.number, {})
+            if brief.get("customTitle"):
+                return brief["customTitle"], "customTitle"
+            if header.kind != "customTitle" and brief.get("aiTitle"):
+                return brief["aiTitle"], "aiTitle"
+        return header.title, header.kind
+
     def session_title(self, group, aliases):
-        brief = self.briefs.get(group.number, {})
-        return aliases.get(group.key) or (self.titles or {}).get(group.number) or brief.get("title") or group.title
+        header = self.header(group)
+        original, _ = self.native_name(group)
+        child = f"子智能体 · {header.nickname}" if header.nickname else ""
+        return (aliases.get(group.key) or original or child
+                or self.briefs.get(group.number, {}).get("title") or group.title)
+
+    def session_preview(self, group, aliases):
+        original, kind = self.native_name(group)
+        return dict(name=self.session_title(group, aliases), indexedTitle=original, titleKind=kind,
+                    brief=self.briefs.get(group.number))
 
     def sessions(self, saved, aliases, scope="all", order="recent", query="", minimum=0, offset=0,
                  anchor="", subset=""):
-        matches = []
+        matches, rank = [], {}
         query = query.strip().casefold()
         for group in self.groups.values():
             if scope == "saved" and group.key not in saved:
@@ -463,27 +487,45 @@ class Catalog:
                 continue
             if query:
                 brief = self.briefs.get(group.number, {})
-                text = (aliases.get(group.key, ""), (self.titles or {}).get(group.number, ""), group.title,
-                        group.uuid, group.project, LABELS[group.source],
-                        *(brief.get(k, "") for k in ("title", "start", "latest", "reply")))
-                if query not in " ".join(text).casefold():
+                header = self.header(group)
+                own = (aliases.get(group.key, ""), self.native_name(group)[0], header.nickname, group.uuid)
+                context = (header.parent_title, group.title, group.project, LABELS[group.source],
+                           *(brief.get(k, "") for k in ("title", "start", "latest", "reply")))
+                direct = tuple(name.casefold() for name in own if name)
+                if query in direct:
+                    rank[group.number] = 2
+                elif any(query in name for name in direct):
+                    rank[group.number] = 1
+                elif query not in " ".join(context).casefold():
                     continue
             matches.append(group)
-        matches.sort(key=lambda g: (g.amount if order == "size" else g.modified, g.number), reverse=True)
+
+        def sort_key(group):
+            if order == "size":
+                return group.amount, group.number
+            header = self.header(group)
+            if order == "created":
+                return header.created, group.modified, group.number
+            return header.activity or group.modified, group.number
+
+        matches.sort(key=sort_key, reverse=True)
+        if scope == "search" and rank:
+            # A title match should precede the many agents spawned from that thread.
+            matches.sort(key=lambda g: rank.get(g.number, 0), reverse=True)
         if anchor:
             target = self.decode(anchor, "g")
             position = next((i for i, g in enumerate(matches) if g.number == target), 0)
             offset = position // PAGE * PAGE
         rows = []
         for g in matches[offset:offset + PAGE]:
-            rows.append(dict(id=self.token(g.number, "g"), name=self.session_title(g, aliases), source=g.source,
-                             brief=self.briefs.get(g.number), subrecords=g.subrecords,
-                             indexedTitle=(self.titles or {}).get(g.number, ""),
+            header = self.header(g)
+            rows.append(dict(id=self.token(g.number, "g"), source=g.source, **self.session_preview(g, aliases),
+                             subrecords=g.subrecords, nickname=header.nickname,
+                             parentTitle=header.parent_title, created=header.created, activity=header.activity,
+                             updated=header.updated,
                              readable=session_records.supported(g) and g.files > g.subrecords,
                              protection=session_records.protection(self, g, saved, PAGE),
                              uuid=g.uuid, project=g.project, files=g.files, amount=g.amount, logical=g.logical,
                              archived=g.archived, modified=g.modified, saved=g.key in saved, alias=aliases.get(g.key, ""),
                              related=self.insights.related.get(g.number, [])))
-        return dict(rows=rows, count=len(matches), offset=offset, more=len(matches) > offset + PAGE,
-                    hasBriefs=bool(self.briefs), indexAvailable=self.title_index is not None,
-                    titlesLoaded=self.titles is not None)
+        return dict(rows=rows, count=len(matches), offset=offset, more=len(matches) > offset + PAGE)
