@@ -39,7 +39,7 @@ export function suggestions(data: Insights, source: CleanupSource, logs: { amoun
   const { tasks, media, pairs, pictures: { frames, generated } } = data
   const list: Suggestion[] = []
   const more: Suggestion[] = []
-  if (source !== 'claude') {
+  if (source === 'all' || source === 'codex') {
     if (frames.count) list.push({
       action: 'frames', source: 'codex', amount: frames.amount,
       title: frames.groups + ' 组连续图片', label: '预览核对',

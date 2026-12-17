@@ -73,6 +73,8 @@ def discover(home, roots, *, timeout=.75, limit=50_000):
     found = []
     count = 0
     for key, parents in CACHE_RULES:
+        if key not in roots:
+            continue
         try:
             with ExitStack() as stack:
                 fd = stack.enter_context(open_directory(roots[key].path))

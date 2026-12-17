@@ -198,10 +198,12 @@ class WindowChrome(NS.NSObject):
         self.badge.setStringValue_(str(state["count"]) if state["count"] < 1000 else "999+")
         self.badge.setToolTip_("可一键清理的文件数")
         scan = self.buttons["scan"]
-        text = "取消扫描" if state["scanning"] else "快速扫描"
+        whole = state["page"] == "disk"
+        text = "取消扫描" if state["scanning"] else ("扫描整盘" if whole else "快速扫描")
         scan.setTitle_(text)
         scan.setAccessibilityLabel_(text)
-        scan.setToolTip_("取消扫描，保留上次结果" if state["scanning"] else "只读扫描 Agent 数据和所选目录")
+        hint = "只读扫描启动磁盘上的本机文件" if whole else "只读扫描常用应用缓存、Agent 数据和所选目录"
+        scan.setToolTip_("取消扫描，保留上次结果" if state["scanning"] else hint)
         scan.setImage_(symbol("xmark" if state["scanning"] else "viewfinder", slot=SYMBOL_SLOT, gap=TITLE_GAP))
         if self.selected != state["page"]:
             y = self.buttons[state["page"]].frame().origin.y

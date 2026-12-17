@@ -7,7 +7,6 @@ import stat
 import time
 from collections import Counter
 from dataclasses import dataclass
-from hashlib import blake2s
 
 if __package__:
     from .entries import entries as directory_entries
@@ -15,7 +14,7 @@ if __package__:
     from .media import MediaIndex
     from .pictures import PictureIndex
     from . import session_index, session_records
-    from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
+    from .storage import (APP_CACHES, Cancelled, LABELS, POLICY, DIRECTORY, SignedNodes, Unavailable, allowed_kind, cache_kind,
                           digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 else:
     from entries import entries as directory_entries
@@ -24,7 +23,7 @@ else:
     from pictures import PictureIndex
     import session_index
     import session_records
-    from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
+    from storage import (APP_CACHES, Cancelled, LABELS, POLICY, DIRECTORY, SignedNodes, Unavailable, allowed_kind, cache_kind,
                          digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
 
 
@@ -51,6 +50,7 @@ class Group:
     archived: int = 0
     record_root: str | None = None
     subrecords: int = 0
+    app_cache: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +79,7 @@ class Limit(Exception):
     pass
 
 
-class Catalog:
+class Catalog(SignedNodes):
     def __init__(self, home, roots, cancel, progress, *, max_entries=MAX_ENTRIES):
         self.home = home
         self.roots = {r.key: r for r in roots}
@@ -128,20 +128,6 @@ class Catalog:
         self.briefs.clear()
         self.headers = None
         self.db.close()
-
-    def token(self, number, kind="n"):
-        data = f"{kind}{number:x}"
-        return data + "." + blake2s(data.encode(), key=self.secret, digest_size=12).hexdigest()
-
-    def decode(self, value, kind="n"):
-        if isinstance(value, str) and value.isascii() and 26 < len(value) <= 40:
-            try:
-                n = int(value[1:].split(".", 1)[0], 16)
-                if n > 0 and secrets.compare_digest(self.token(n, kind), value):
-                    return n
-            except ValueError:
-                pass
-        raise Unavailable("此项目已失效，请刷新后重试")
 
     def check(self, root):
         if self.cancel.is_set():
@@ -258,6 +244,9 @@ class Catalog:
                         elif item.st_dev != self.device:
                             self.skips["其他卷"] += 1
                         elif stat.S_ISDIR(mode):
+                            if root.key in APP_CACHES:
+                                self.skips["缓存子目录"] += 1
+                                continue
                             if item.st_ino in self.seen:
                                 self.skips["重复目录"] += 1
                                 continue
@@ -335,7 +324,8 @@ class Catalog:
             title = root.label + (" · 硬链接" if item.st_nlink > 1 else "")
             if meta:
                 title = f"{LABELS[source]} · {uuid[-8:]}"
-            group = Group(len(self.groups) + 1, digest(*key), key[0], title, uuid, project)
+            group = Group(len(self.groups) + 1, digest(*key), key[0], title, uuid, project,
+                          app_cache=root.key in APP_CACHES)
             self.groups[group.number] = self.by_key[key] = group
         if item.st_nlink > 1:
             self.linked[root.key] = group
@@ -350,7 +340,7 @@ class Catalog:
                 group.record_root = ""  # A matching ID in two roots is ambiguous.
         if kind == "归档记录":
             group.archived += amount
-        family = family_for(root.key, parts, kind)
+        family = "cache" if root.key in APP_CACHES and item.st_nlink == 1 else family_for(root.key, parts, kind)
         ext = ""
         if family in ("working", "outputs", "generated") and "." in parts[-1]:
             ext = parts[-1].rpartition(".")[2].lower()
@@ -484,6 +474,8 @@ class Catalog:
         matches, rank = [], {}
         query = query.strip().casefold()
         for group in self.groups.values():
+            if group.app_cache:
+                continue
             if scope == "saved" and group.key not in saved:
                 continue
             if scope == "all" and group.source == "shared":

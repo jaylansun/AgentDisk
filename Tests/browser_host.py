@@ -15,7 +15,7 @@ from App.library import Library
 from App.storage import Unavailable
 from App.targets import execute_targets
 from sample_data import (CLAUDE_RECORD, RECORD, age_tree, app_bundle, app_data, install_peers, old_task,
-                         populate, put, native_sessions, picture_samples, sessions, title_index)
+                         disk_samples, populate, put, native_sessions, picture_samples, sessions, title_index)
 
 
 class Preferences:
@@ -41,7 +41,7 @@ def main(home):
             return "failed", "临时目录拒绝移动", ""
         if scenario == "partial" and path.name == "codex-tui.log.1":
             return "failed", "临时目录拒绝移动", ""
-        target = home / "test-trash" / path.name
+        target = home / (".Trash" if scenario in ("disk", "plain") else "test-trash") / path.name
         target.parent.mkdir(exist_ok=True)
         if target.exists():
             target = target.with_name(f"{len(list(target.parent.iterdir()))}-{target.name}")
@@ -59,6 +59,9 @@ def main(home):
     populate(home)
     install_peers(home)
     preferences = Preferences()
+    if scenario == "disk":
+        disk_samples(home)
+        preferences.mode = "local"
     if scenario == "first-use":
         preferences.mode = "ask"
     agent = planner.Planner(home, preferences, lambda *args: "auto")
@@ -99,6 +102,12 @@ def main(home):
         for i in range(1, 52):
             path = RECORD.replace("aaaa12345678", f"aaaa700000{i:02d}")
             put(home, path, b"x" * (131072 if i == 51 else 65536), days=i)
+    if scenario == "plain":
+        home = home / "no-agents"
+        (home / "Library/Application Support").mkdir(parents=True)
+        disk_samples(home)
+        install_peers(home, commands=())
+        agent = planner.Planner(home, preferences, lambda *args: "auto")
     library = Library(home, confirm=lambda rows, deadline: True, reveal=lambda _: None, mover=mover, target_mover=manage)
     running = scenario == "running"
 
@@ -113,13 +122,17 @@ def main(home):
     library.applications.verify_codex = lambda path: path == chatgpt
     try:
         library.scan(Event(), lambda _: None, None)
-        put(home, ".codex/files/more.bin", b"x" * (1024 * 1024))
+        if scenario != "plain":
+            put(home, ".codex/files/more.bin", b"x" * (1024 * 1024))
         for line in sys.stdin:
             request = json.loads(line)
             op = request["op"]
             response = {"request": request["request"]}
             try:
-                if op in ("scan", "choose", "forget"):
+                if op == "scanDisk":
+                    assert request["args"] == {}
+                    result = library.install_disk(library.build_disk(Event(), lambda _: None))
+                elif op in ("scan", "choose", "forget"):
                     extra = home / "chosen" if op == "choose" else None
                     if extra:
                         put(home, "chosen/extra.txt")
@@ -148,7 +161,7 @@ def main(home):
                     assert request["args"]["provider"] == "codex"
                     command = [sys.executable, "-u", str(Path(__file__).with_name("fake_acp.py").resolve()), "handshake"]
                     result = advisor.invoke(command, {"HOME": str(home)}, None, Event(), timeout=3)
-                elif op == "agentCancel":
+                elif op in ("agentCancel", "cancel"):
                     result = True
                 else:
                     result = library.request(op, request["args"])

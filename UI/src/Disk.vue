@@ -3,22 +3,37 @@ import { risk } from './risk'
 import { computed, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronRight, File, Folder, FolderPlus, FolderSearch, ShieldCheck } from '@lucide/vue'
 import { distribution, size, total, when, type DiskView, type Entry, type Scope } from './model'
-import { report, reveal, scan, scanning, usePage, volume } from './library'
+import { diskProgress, diskReport, report, reveal, scan, scanDisk, scanning, usePage, volume } from './library'
+import type { DiskLanding } from './volume'
+import DiskShortcut from './DiskShortcut.vue'
+import VolumeView from './VolumeView.vue'
 import Mark from './Mark.vue'
 import Pager from './Pager.vue'
 import UsageTrends from './UsageTrends.vue'
 
-const props = defineProps<{ source: string, view: DiskView }>()
-defineEmits<{ cleanup: [source: Scope], sessions: [source: Scope] }>()
-const filter = ref(props.source)
+const props = defineProps<{ source: string, view: DiskView, landing: DiskLanding }>()
+defineEmits<{ cleanup: [source: Scope], sessions: [source: Scope], apps: [], history: [], safe: [] }>()
+const filter = ref(props.source === 'shared' ? 'all' : props.source)
 const parent = ref('')
-const view = ref(props.view)
+const view = ref<DiskView>(props.view === 'volume' ? 'folders' : props.view)
+const full = ref(props.view === 'volume' || !!diskProgress.value ||
+  (!!diskReport.value && props.source === 'all' && props.view === 'folders'))
+const whole = computed(() => full.value && (!!diskProgress.value || !!diskReport.value))
+defineExpose({ whole })
+watch(diskProgress, value => { if (value) full.value = true })
+watch(() => props.source, value => {
+  if (value === 'shared') { full.value = false; show() }
+})
+function openVolume() {
+  full.value = true
+  if (!diskReport.value) void scanDisk()
+}
 const largest = computed(() => view.value === 'largest')
 const descending = ref(true)
 const list = ref<HTMLElement>()
 const parts = computed(() => distribution(volume.value, report.value))
 const custom = computed(() => report.value?.roots.find(r => r.custom))
-const { data, busy, offset, load } = usePage<Entry>('items', () => view.value === 'trends' ? undefined : ({
+const { data, busy, offset, load } = usePage<Entry>('items', () => whole.value || view.value === 'trends' ? undefined : ({
   parent: parent.value, largest: largest.value, descending: descending.value, group: '',
 }))
 const rows = computed(() => data.value.rows.filter(row =>
@@ -32,18 +47,21 @@ function show(id = '', selected: DiskView = 'folders') {
   if (selected !== 'folders') filter.value = 'all'
 }
 function inspect(key: string) {
+  if (key === 'other') return openVolume()
   show()
   filter.value = key === 'codex' || key === 'claude' ? key : 'all'
 }
 </script>
 
 <template>
-  <section v-if="report" class="disk-view">
+  <VolumeView v-if="whole" :landing="landing" @quick="full = false"
+    @agent="$emit('cleanup', 'all')" @apps="$emit('apps')" @history="$emit('history')" @safe="$emit('safe')"/>
+  <section v-else-if="report" class="disk-view">
     <div class="section-heading disk-head">
       <h2 class="with-mark"><Mark kind="drive"/>启动磁盘</h2>
       <div class="inline-actions">
         <button class="link-button" @click="$emit('cleanup', filter === 'codex' || filter === 'claude' ? filter : 'all')">
-          清理空间
+          返回空间清理
         </button>
         <button class="pill neutral" :disabled="scanning" @click="scan('choose')">
           <FolderPlus :size="16"/>{{ custom ? '更换目录' : '选择目录' }}
@@ -60,6 +78,8 @@ function inspect(key: string) {
         <span>{{ part.label }}</span><strong>{{ size(part.amount) }}</strong>
       </button>
     </div>
+    <DiskShortcut compact @open="openVolume"/>
+    <h3 class="quick-scope">{{ custom ? '快速扫描与自选目录' : '快速扫描范围' }}</h3>
     <div v-if="custom" class="notice">
       <span>本次自选目录 {{ custom.path }}</span>
       <button class="link-button" :disabled="scanning" @click="scan('forget')">移出范围</button>
@@ -124,5 +144,9 @@ function inspect(key: string) {
       <Pager :offset="offset" :more="data.more" :length="rows.length" @load="load"/>
       <p class="quiet-note"><ShieldCheck :size="15"/>按分配块估算占用，硬链接只计一次。自选目录仅供查看。</p>
     </template>
+  </section>
+  <section v-else class="disk-view">
+    <DiskShortcut compact @open="openVolume"/>
+    <p class="quiet-note">整盘扫描只在本机统计文件信息，可随时取消。</p>
   </section>
 </template>

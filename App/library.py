@@ -1,4 +1,4 @@
-"""Application service. A single worker owns all SQLite connections and scan state."""
+"""Application service. One worker owns published scans and journal transactions."""
 
 import os
 import secrets
@@ -12,6 +12,7 @@ if __package__:
     from .applications import Applications, present
     from .catalog import Catalog, PAGE
     from .cleanup import execute
+    from .disk_index import DiskIndex
     from .journal import Journal
     from .pictures import PICTURE_KINDS
     from .picture_review import PicturePage
@@ -25,6 +26,7 @@ else:
     from applications import Applications, present
     from catalog import Catalog, PAGE
     from cleanup import execute
+    from disk_index import DiskIndex
     from journal import Journal
     from pictures import PICTURE_KINDS
     from picture_review import PicturePage
@@ -56,6 +58,9 @@ def free_space():
 class Library:
     def __init__(self, home=None, *, confirm=None, reveal=None, mover=execute, target_mover=execute_targets):
         self.home = Path.home() if home is None else home
+        # A disposable home supplied by the host is also the outer scan boundary.
+        self.disk_root = Path("/") if home is None else self.home
+        self.disk = self.disk_plan = None
         override = os.environ.get("CODEX_HOME") if home is None else None
         self.codex_home = Path(override) if override else None
         self.confirm = confirm
@@ -72,9 +77,101 @@ class Library:
         self.saved, self.aliases = self.journal.preferences()
 
     def close(self):
+        self.drop_disk()
         if self.catalog is not None:
             self.catalog.close()
         self.journal.db.close()
+
+    def drop_disk(self):
+        if self.disk is not None:
+            self.disk.close()
+        self.disk = self.disk_plan = None
+
+    def build_disk(self, cancel, progress):
+        # This job uses only immutable paths. Agent inventory and journal stay
+        # available on their owning worker until the result is handed back.
+        index = DiskIndex(self.disk_root, self.home, cancel, progress, codex_home=self.codex_home)
+        try:
+            return index.scan()
+        except BaseException:
+            index.close()
+            raise
+
+    def install_disk(self, index):
+        if index.cancel.is_set():
+            index.close()
+            raise Cancelled()
+        self.drop_disk()
+        self.disk = index
+        return dict(disk=index.summary(), volume=volume())
+
+    def disk_request(self, op, args, progress):
+        disk = self.disk
+        require(disk and args.get("snapshot") == disk.snapshot)
+        args = {k: v for k, v in args.items() if k != "snapshot"}
+        if op == "releaseDisk":
+            fields(args)
+            self.drop_disk()
+            return dict(volume=volume())
+        if op == "diskGroups":
+            fields(args, topic=str, offset=int)
+            return disk.groups(**args)
+        if op == "diskItems":
+            args.setdefault("group", "")
+            fields(args, folders=bool, parent=str, category=str, topic=str, group=str, descending=bool,
+                   minimum=int, selectable=bool, offset=int)
+            return disk.items(**args)
+        if op == "revealDisk":
+            fields(args, id=str)
+            require(self.reveal)
+            self.reveal(disk.reveal(args["id"]))
+            return True
+        if op == "previewDisk":
+            self.disk_plan = None
+            args.setdefault("group", "")
+            args.setdefault("topic", "")
+            fields(args, ids=list, group=str, topic=str)
+            review = disk.inspect(**args)
+            self.disk_plan = (review, time.monotonic() + 120)
+            return dict(token=review.token)
+        require(op == "confirmDisk" and self.disk_plan and self.confirm)
+        fields(args, token=str)
+        review, deadline = self.disk_plan
+        self.disk_plan = None
+        require(time.monotonic() < deadline and args["token"] == review.token)
+        review.check()
+        rows = [item.public() for item in review.targets]
+        if not self.confirm(rows, deadline):
+            return False
+        require(self.disk is disk and time.monotonic() < deadline)
+        review.check()
+        operation = self.journal.begin_paths(
+            ((t.node, t.path, t.inventory.amount) for t in review.targets), free_space(), "disk")
+        moved, pending = [], []
+        done = 0
+
+        def record(item, status, reason, destination):
+            nonlocal done
+            pending.append((item, status, reason, destination))
+            done += 1
+            if len(pending) == PAGE or done == len(rows):
+                self.journal.record_batch(operation, pending)
+                pending.clear()
+                if progress:
+                    progress(done, len(rows))
+            if status == "moved":
+                moved.append(item.node)
+        try:
+            if progress:
+                progress(0, len(rows))
+            self.target_mover(review, review.targets, record)
+            if pending:
+                self.journal.record_batch(operation, pending)
+            self.journal.end(operation, free_space())
+            return dict(outcome=self.journal.outcome(operation), disk=disk.update(moved), volume=volume())
+        except BaseException:
+            self.drop_disk()
+            raise
 
     def reset_reviews(self):
         self.plan = self.inspection = self.comparison = self.pictures = None
@@ -114,6 +211,7 @@ class Library:
                     insights=self.catalog.insights.summary(self.catalog, self.risk, self.saved))
 
     def invalidate(self):
+        self.drop_disk()
         if self.catalog:
             self.catalog.close()
         self.catalog = self.risk = self.quick = None
@@ -154,7 +252,7 @@ class Library:
             self.invalidate()
 
     def choices(self, days, source):
-        require(days in RETENTION_DAYS and source in ("all", "codex", "claude"))
+        require(days in RETENTION_DAYS and source in ("all", *LABELS))
         cutoff = self.catalog.started - days * 86400
         return [item for item in self.active.values() if item.modified <= cutoff
                 and (source == "all" or self.catalog.roots[item.root].source == source)]
@@ -194,7 +292,9 @@ class Library:
         require(all(g.files > g.subrecords for g in groups))
         return session_records.summarize(c, groups, self.aliases, authorize, cancel, progress)
 
-    def request(self, op, args, *, picture_progress=None):
+    def request(self, op, args, *, picture_progress=None, disk_progress=None):
+        if op in ("diskItems", "diskGroups", "previewDisk", "confirmDisk", "revealDisk", "releaseDisk"):
+            return self.disk_request(op, args, disk_progress)
         if op == "boot":
             fields(args)
             if self.quick is None and not self.hold_next_scan:
@@ -454,7 +554,7 @@ class Library:
             fields(args, ids=list, days=int, source=str, work=list)
             ids, work = args["ids"], args["work"]
             require(0 < len(ids) + len(work) <= PAGE and all(type(x) is str for x in ids)
-                    and len(set(ids)) == len(ids) and not (work and args["source"] == "claude"))
+                    and len(set(ids)) == len(ids) and (not work or args["source"] in ("all", "codex")))
             numbers = [c.decode(x) for x in ids]
             available = {x.node: x for x in self.choices(args["days"], args["source"])}
             require(all(n in available for n in numbers))

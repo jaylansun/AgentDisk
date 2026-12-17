@@ -11,7 +11,7 @@ else:
 
 
 LEVELS = ("safe", "caution", "danger", "protected")
-SCOPES = ("all", "codex", "claude")
+SCOPES = ("all", "codex", "claude", "shared")
 
 
 def permitted(roots, item):

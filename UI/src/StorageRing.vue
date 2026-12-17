@@ -39,8 +39,8 @@ const slices = computed(() => {
     <svg viewBox="0 0 240 240" role="img" :aria-label="'已使用 ' + size(used) + '，总容量 ' + size(capacity)">
       <defs>
         <linearGradient v-for="part in slices" :id="uid+part.id" :key="part.id" x1=".13" y1=".05" x2=".8" y2="1">
-          <stop :stop-color="'var(--'+part.color+'-top)'"/>
-          <stop offset="1" :stop-color="'var(--'+part.color+')'"/>
+          <stop :stop-color="part.tone || 'var(--'+part.color+'-top)'"/>
+          <stop offset="1" :stop-color="part.tone || 'var(--'+part.color+')'"/>
         </linearGradient>
       </defs>
       <path v-for="slice in slices" :key="slice.id" :d="slice.path" :fill="'url(#'+uid+slice.id+')'"

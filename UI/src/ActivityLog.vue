@@ -8,6 +8,7 @@ import ReceiptList from './ReceiptList.vue'
 const { data, offset, busy, load } = usePage<Activity>('history', () => ({}))
 const states = { moved: '已移入', skipped: '跳过', failed: '失败', pending: '待核对' }
 const titles = {
+  disk: '整盘文件清理',
   frames: '连续图片清理', generated: '生成图片清理',
   session: '删除本地会话记录', duplicates: '重复媒体清理', safe: '一键安全清理', cleanup: '空间清理', files: '缓存与日志', task: '旧任务清理', uninstall: '应用卸载',
   codexUninstall: 'Codex 应用卸载', codexRetry: 'Codex 卸载残留清理',

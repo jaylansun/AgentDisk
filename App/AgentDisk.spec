@@ -32,6 +32,8 @@ app = BUNDLE(
     # on macOS 26 without modifying Mach-O headers or the user's preferences.
     info_plist={
         "UIDesignRequiresCompatibility": False,
-        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和所选文件夹大小。打开图片预览时在本机读取图片，比对媒体前会单独确认。可关闭会话自动摘录。",
+        "NSDocumentsFolderUsageDescription": "用于统计文稿和 Codex 工作目录占用。图片预览在本机读取，媒体比对另行确认。整盘清理只移动你选中并确认的文件。",
+        "NSDownloadsFolderUsageDescription": "用于统计下载文件的大小，列出安装包、压缩包和其他文件供你核对。",
+        "NSDesktopFolderUsageDescription": "用于统计桌面文件的大小。只将你选中并确认的文件移入废纸篓。",
     },
 )

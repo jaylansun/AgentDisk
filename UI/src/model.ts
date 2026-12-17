@@ -7,9 +7,23 @@ export type Source = keyof typeof sources
 export const sourceKeys = Object.keys(sources) as Source[]
 export type Scope = Source | 'all' | 'saved'
 export type Page = 'plan' | 'disk' | 'apps' | 'sessions' | 'history'
-export type DiskView = 'folders' | 'largest' | 'trends'
+export type DiskView = 'folders' | 'largest' | 'trends' | 'volume'
+export type DiskCategory = 'downloads' | 'desktop' | 'documents' | 'personal' | 'media' | 'apps' |
+  'library' | 'agent' | 'cache' | 'developer' | 'logs' | 'users' | 'system' | 'trash'
+export type DiskTopic = 'installers' | 'archives' | 'videos' | 'cache' | 'build' | 'logs' | 'personal'
+export type DiskEntry = {
+  id: string, name: string, path: string, folder: boolean, amount: number, logical: number,
+  files: number, modified: number, category: DiskCategory, partial: boolean, topic: DiskTopic | '',
+  reason: string, group?: string,
+}
+export type DiskReport = {
+  snapshot: string, when: number, seconds: number, files: number, amount: number, complete: boolean,
+  categories: (Amount & { id: DiskCategory, selectable?: number })[],
+  topics: (Amount & { id: DiskTopic })[], skips: Record<string, number>,
+  transferred: number, transferCount: number, batchLimit: number, indexBytes: number,
+}
 export type Volume = { free: number, total: number } | null
-export type CleanupSource = 'all' | 'codex' | 'claude'
+export type CleanupSource = 'all' | Source
 export type RiskLevel = 'safe' | 'caution' | 'danger' | 'protected'
 export type Risk = RiskLevel | 'mixed'
 export type Amount = { count: number, amount: number }
@@ -65,7 +79,7 @@ export type Summary = Sample & {
 export type Report = Summary & {
   snapshot: string, roots: Entry[], samples: Sample[], attributed: Record<Source, number>,
 }
-export type Slice = { id: string, label: string, color: string, amount: number }
+export type Slice = { id: string, label: string, color: string, amount: number, tone?: string }
 export type Entry = {
   id: string, source: Source, path: string, name: string, amount: number,
   logical: number, modified: number, files: number, folder?: boolean, kind?: string,
@@ -107,7 +121,7 @@ export type Receipt = {
 }
 export type MoveOutcome = Record<Receipt['status'], number> & { amount: number }
 export type Activity = ({ type: 'scan' } & Summary) | {
-  type: 'move', kind: 'files' | InspectionKind | 'cleanup' | 'safe', when: number, before: number | null, after: number | null,
+  type: 'move', kind: 'files' | InspectionKind | 'cleanup' | 'safe' | 'disk', when: number, before: number | null, after: number | null,
   op: number, outcome: MoveOutcome, items: Receipt[], more: boolean,
 }
 

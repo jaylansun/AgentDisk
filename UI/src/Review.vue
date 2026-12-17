@@ -15,16 +15,19 @@ import {
 } from './model'
 import {
   analysis, analyze, analyzing, call, cleaning, cleanSafe, comparing, eligible, finishMove, moving, notice, preparing, progress,
-  pictureProgress, quick, report, reveal, scan, scanning, snapshot, stopAnalysis, usePage,
+  diskProgress, pictureProgress, quick, report, reveal, scan, scanning, snapshot, stopAnalysis, usePage,
 } from './library'
 import { risk, riskOrder } from './risk'
 import RiskFiles from './RiskFiles.vue'
 import Mark from './Mark.vue'
 import OldTasks from './OldTasks.vue'
 import Overview from './Overview.vue'
+import DiskShortcut from './DiskShortcut.vue'
+import type { DiskLanding } from './volume'
 
 const props = defineProps<{ source: Scope, glass: boolean }>()
-const emit = defineEmits<{ reviewed: [result: MoveOutcome], sessions: [scope: Scope, subset: Subset], disk: [scope: Scope, view?: DiskView] }>()
+const emit = defineEmits<{ reviewed: [result: MoveOutcome], sessions: [scope: Scope, subset: Subset],
+  disk: [scope: Scope, view?: DiskView], volume: [target: DiskLanding] }>()
 const tabs = [
   { value: 'suggestions', label: '清理建议' },
   { value: 'usage', label: '空间去向' },
@@ -41,7 +44,7 @@ const media = ref<InstanceType<typeof MediaReview>>()
 const copies = ref<ComparedFile[]>([])
 const home = ref<HTMLElement>()
 const insights = computed(() => eligible.value.insights)
-const origin = (value: Scope): CleanupSource => value === 'codex' || value === 'claude' ? value : 'all'
+const origin = (value: Scope): CleanupSource => value === 'saved' ? 'all' : value
 const source = ref(origin(props.source))
 const filtered = computed(() => source.value !== 'all')
 const expanded = ref(new Set<RiskLevel>())
@@ -58,7 +61,8 @@ const retained = computed(() => eligible.value.retained?.filter(row => !filtered
 const offer = computed(() => quick.value?.[source.value])
 const safe = computed(() => levels.value?.safe ?? offer.value ?? (quick.value ? { count: 0, amount: 0 } : undefined))
 const ticket = computed(() => {
-  if (moving.value || pictureKind.value || view.value === 'media' || selection.value.length || (report.value && scanning.value)) return ''
+  if (moving.value || pictureKind.value || view.value === 'media' || selection.value.length ||
+      diskProgress.value || (progress.value && report.value)) return ''
   return offer.value?.token ?? ''
 })
 const { data: tasks, offset: taskOffset, busy: loadingTasks, load: loadTasks } = usePage<OldTask>('tasks',
@@ -129,7 +133,7 @@ watch([source, scanning, snapshot], () => {
 function runSafe(token: string, grant: string) {
   if (token && token === ticket.value) void cleanSafe(token, grant, result => emit('reviewed', result))
 }
-defineExpose({ ticket, runSafe })
+defineExpose({ ticket, runSafe, openRisk })
 
 async function submitPictures() {
   const selected = pictures.value
@@ -162,8 +166,12 @@ async function submit() {
 
 <template>
   <section ref="home" class="review-view checklist cleanup-plan">
-    <Overview v-if="!pictureKind" :glass="glass" :safe="safe" :enabled="!!ticket" @disk="emit('disk', $event)" @clean="runSafe(ticket, '')"/>
+    <Overview v-if="!pictureKind" :glass="glass" :safe="safe" :enabled="!!ticket"
+      :common="source === 'all' || source === 'shared' ? quick?.shared?.amount : undefined"
+      @disk="emit('disk', $event)" @clean="runSafe(ticket, '')" @safe="openRisk('safe')"/>
     <slot/>
+    <DiskShortcut v-if="!filtered && view === 'suggestions' && !cleaning" :disabled="!!selection.length"
+      @open="emit('volume', $event)"/>
     <div v-if="!report && !cleaning" class="empty startup">
       <p v-if="preparing" role="status">正在检查可重建缓存…</p>
       <template v-else-if="progress">
@@ -171,7 +179,7 @@ async function submit() {
         <p>正在分析其他数据 · {{ progress.files.toLocaleString() }} 个文件</p>
         <p class="secondary">{{ progress.label }} · {{ size(progress.bytes) }}</p>
       </template>
-      <button v-else class="pill neutral" @click="scan()"><ScanLine :size="16"/>扫描本机 Agent 目录</button>
+      <button v-else class="pill neutral" @click="scan()"><ScanLine :size="16"/>检查常用应用和 Agent 数据</button>
     </div>
     <template v-if="report && levels">
       <div v-if="!pictureKind" class="section-heading review-heading">
@@ -184,11 +192,12 @@ async function submit() {
           </div>
         </div>
         <span class="source-total" v-if="view === 'suggestions'">
-          已扫描 <b>{{ size(source === 'all' ? total(report.sizes) : report.sizes[source]) }}</b>
+          快速扫描 <b>{{ size(source === 'all' ? total(report.sizes) : report.sizes[source]) }}</b>
         </span>
         <label class="select-glass">
           <select v-model="source" aria-label="清理来源" :disabled="disabled">
             <option value="all">全部来源</option><option value="codex">Codex</option><option value="claude">Claude Code</option>
+            <option v-if="report.sizes.shared || source === 'shared'" value="shared">其他来源</option>
           </select>
           <ChevronDown :size="13"/>
         </label>
@@ -296,9 +305,12 @@ async function submit() {
           </span>
           <span v-else class="scan-summary">
             <CircleCheck :size="14"/>{{ report.complete ? '扫描于' : '部分未读' }} {{ when(report.when) }}
-            <button v-if="total(report.skips)" class="link-button" @click="emit('disk', 'all')">跳过 {{ total(report.skips) }} 项</button>
+            <button v-if="total(report.skips)" class="link-button" @click="emit('disk', 'shared')">跳过 {{ total(report.skips) }} 项</button>
           </span>
-          <button v-if="!pictureKind" class="link-button" :disabled="disabled" @click="emit('disk', source, 'largest')">查看大文件<ChevronRight :size="14"/></button>
+          <button v-if="!pictureKind" class="link-button" :disabled="disabled"
+            @click="filtered ? emit('disk', source, 'largest') : emit('volume', 'largest')">
+            {{ filtered ? '查看大文件' : '整盘大文件' }}<ChevronRight :size="14"/>
+          </button>
         </template>
       </div>
     </template>

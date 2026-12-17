@@ -46,6 +46,7 @@ class DataBridge(NS.NSObject):
         self.home = window.data_home
         self.library = None
         self.worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk")
+        self.disk_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-Volume")
         self.planner = planner.Planner(self.home, window.preferences, self.authorize)
         self.agent_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-Analysis")
         self.agent_job = None
@@ -65,6 +66,7 @@ class DataBridge(NS.NSObject):
         if self.agent_job:
             self.agent_job.set()
         self.agent_worker.shutdown(wait=False, cancel_futures=True)
+        self.disk_worker.shutdown(wait=False, cancel_futures=True)
         self.web.configuration().userContentController().removeScriptMessageHandlerForName_(CHANNEL)
         NS.NSNotificationCenter.defaultCenter().removeObserver_(self)
         self.worker.submit(self.cleanup)
@@ -90,6 +92,9 @@ class DataBridge(NS.NSObject):
     def confirm(self, rows, deadline):
         title = f"将选中的 {len(rows)} 项移入废纸篓？"
         warning = "不会清空废纸篓，磁盘可用空间可能不变。"
+        if rows[0].get("kind") == "disk":
+            title = f"将选中的 {len(rows)} 个磁盘文件移入废纸篓？"
+            warning = "个人文件可能是唯一副本。同步文件的变更可能影响其他设备。缓存可能需要重新下载或构建。" + warning
         if any(row.get("kind") == "work" for row in rows):
             warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。" + warning
         if rows[0].get("kind") == "frame":
@@ -238,27 +243,49 @@ class DataBridge(NS.NSObject):
         AppHelper.callAfter(self.finish, response, event)
 
     @objc.python_method
+    def disk_ready(self, request, event, future):
+        # The UI loop serializes shutdown and this handoff. The new index is
+        # never queried from the scanner thread after its Future completes.
+        if self.closed:
+            if not future.cancelled() and future.exception() is None:
+                future.result().close()
+            return
+        self.worker.submit(self.work, request, "scanDisk", {}, event, future)
+
+    @objc.python_method
     def work(self, request, op, args, event, folder):
         if self.closed:
+            if op == "scanDisk" and folder and folder.exception() is None:
+                folder.result().close()
             return
         response = dict(request=request)
         try:
             if self.library is None:
                 self.library = Library(self.home, confirm=self.confirm, reveal=self.reveal)
-            if op == "cleanSafe":
+            if op == "scanDisk":
+                if folder is None:
+                    def disk_progress(value):
+                        if not event.is_set():
+                            AppHelper.callAfter(self.send, dict(diskProgress=value))
+                    future = self.disk_worker.submit(self.library.build_disk, event, disk_progress)
+                    future.add_done_callback(lambda done: AppHelper.callAfter(self.disk_ready, request, event, done))
+                    return
+                result = self.library.install_disk(folder.result())
+            elif op == "cleanSafe":
                 def moving(done, count):
                     AppHelper.callAfter(self.send, dict(cleaning=dict(done=done, count=count)))
                 result = self.library.clean_safe(args["ticket"], moving)
-            elif op == "confirm":
+            elif op in ("confirm", "confirmDisk"):
                 next_update = 0
 
-                def pictures(done, count):
+                def moved(done, count):
                     nonlocal next_update
                     if done == count or time.monotonic() >= next_update:
-                        AppHelper.callAfter(self.send, dict(pictures=dict(done=done, count=count)))
+                        key = "diskMoving" if op == "confirmDisk" else "pictures"
+                        AppHelper.callAfter(self.send, {key: dict(done=done, count=count)})
                         next_update = time.monotonic() + .25
 
-                result = self.library.request(op, args, picture_progress=pictures)
+                result = self.library.request(op, args, picture_progress=moved, disk_progress=moved)
             elif op == "agentStatus":
                 fields(args)
                 result = self.planner.status()
@@ -372,6 +399,8 @@ class DataBridge(NS.NSObject):
                     self.cancel.set()
                 if self.agent_job:
                     self.agent_job.set()
+            if op in ("previewDisk", "confirmDisk", "confirm"):
+                require(self.cancel is None)
             if op in AGENT_ACTIONS:
                 require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()
@@ -382,7 +411,7 @@ class DataBridge(NS.NSObject):
                     fields(args, snapshot=str, ids=list)
                 require(self.cancel is None)
                 event = self.cancel = threading.Event()
-            if op in ("scan", "choose", "forget"):
+            if op in ("scan", "choose", "forget", "scanDisk"):
                 fields(args)
                 require(self.cancel is None)
                 if op == "choose":
@@ -398,7 +427,7 @@ class DataBridge(NS.NSObject):
                         self.send(dict(request=request, cancelled=True))
                         return
                     folder = Path(str(panel.URL().path()))
-                if self.agent_job:
+                if self.agent_job and op != "scanDisk":
                     self.agent_job.set()
                 event = self.cancel = threading.Event()
             self.worker.submit(self.work, request, op, args, event, folder)

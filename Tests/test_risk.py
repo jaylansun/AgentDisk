@@ -95,6 +95,62 @@ class RiskTests(unittest.TestCase):
         self.confirm.assert_not_called()
         self.assertTrue((self.home / ROTATION).exists())
 
+    def test_common_cache_leaves_are_explicit_and_separate_from_agent_advice(self):
+        self.scan()
+        before = self.request("adviceSummary")
+        self.library.invalidate()
+        leaves = [
+            "Library/Caches/Google/Chrome/Default/Cache/Cache_Data",
+            "Library/Caches/Microsoft Edge/Default/Cache/Cache_Data",
+            "Library/Caches/BraveSoftware/Brave-Browser/Default/Cache/Cache_Data",
+            "Library/Application Support/Code/Cache/Cache_Data",
+            "Library/Application Support/Code/Code Cache/js",
+            "Library/Application Support/Cursor/Code Cache/wasm",
+        ]
+        good = [put(self.home, leaf + "/123456789abcdef0_0", days=2) for leaf in leaves]
+        others = [put(self.home, leaves[0] + "/index", days=2),
+                  put(self.home, leaves[0] + "/child/123456789abcdef0_0", days=2),
+                  put(self.home, leaves[0] + "/123456789abcdef0_s"),
+                  put(self.home, leaves[0] + "/notes.pdf", days=30),
+                  put(self.home, "Downloads/123456789abcdef0_0", days=2),
+                  put(self.home, "Library/Application Support/Code/User/123456789abcdef0_0", days=30)]
+        link = put(self.home, leaves[1] + "/0123456789abcdef_s", days=5)
+        os.link(link, self.home / "backup")
+        others.append(link)
+        (self.home / leaves[1] / "9999999999999999_0").symlink_to(others[0])
+        early = self.boot()
+        result = self.scan()
+        self.assert_partition(result)
+        self.assertEqual(early, result["eligible"]["quick"])
+        self.assertEqual(early["all"]["count"], 1 + len(good))
+        self.assertEqual(early["shared"]["count"], len(good))
+        self.assertEqual(self.request("adviceSummary"), before)
+        self.assertFalse(self.request("sessions", scope="search", order="size", query="Chrome",
+                                      minimum=0, offset=0)["rows"])
+        eligible = self.request("candidates", source="shared", offset=0, level="safe")
+        self.assertEqual({Path(t["path"]) for t in eligible["rows"]}, set(good))
+        self.assertNotIn("~/" + str(others[1].relative_to(self.home)), {r["path"] for r in self.request(
+            "items", parent="", group="", largest=True, descending=True, offset=0)["rows"]})
+        result = self.library.clean_safe(early["shared"]["token"], self.progress)
+        self.assertEqual(result["moved"], len(good))
+        self.assertEqual(set(self.moved), set(good))
+        self.assertTrue(all(path.exists() for path in others))
+        self.assertTrue((self.home / CACHE).exists())
+
+    def test_regular_desktop_without_agents_has_a_real_safe_action(self):
+        for name in (".codex", ".claude", "Library/Application Support/Codex"):
+            (self.home / name).rename(self.home / ("disabled-" + Path(name).name))
+        app = put(self.home, "Library/Application Support/Cursor/Code Cache/js/1122334455667788_1", days=2)
+        kept = put(self.home, "Library/Caches/App/Cache/Cache_Data/1122334455667788_1", days=3)
+        early = self.boot()
+        result = self.scan()
+        self.assert_partition(result)
+        self.assertEqual(early["all"]["count"], 1)
+        self.assertEqual(early, result["eligible"]["quick"])
+        self.library.clean_safe(early["all"]["token"], self.progress)
+        self.assertEqual(self.moved, [app])
+        self.assertTrue(kept.exists())
+
     def test_early_action_single_use_and_no_path_or_id_api(self):
         early = self.boot()
         token = early["all"]["token"]

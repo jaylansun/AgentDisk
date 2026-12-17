@@ -16,11 +16,12 @@ from PyObjCTools import AppHelper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
+from App.disk_index import DiskIndex
 from App.cleanup import execute
 from App.targets import execute_targets
 from App.chrome import PAGES
 from sample_data import (install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task,
-                         populate, native_sessions, picture_samples, sessions, title_index)
+                         disk_samples, populate, native_sessions, picture_samples, sessions, title_index)
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -191,13 +192,16 @@ def check_search_surface(window):
         js("document.querySelector('#text-probe')?.remove()")
 
 
-def main(*, startup=False, media=False, records=False, pictures=False):
+def main(*, startup=False, media=False, records=False, pictures=False, disk=False):
     suite = "app.agentdisk.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
     temp = tempfile.TemporaryDirectory()
     home = Path(temp.name).resolve()
     populate(home)
     task = old_task(home)
+    if disk:
+        preferences.setObject_forKey_("local", "cleanupAnalyzer")
+        disk_samples(home)
     if records:
         preferences.setObject_forKey_("local", "cleanupAnalyzer")
         code, claude = sessions(home)
@@ -705,13 +709,13 @@ def main(*, startup=False, media=False, records=False, pictures=False):
         expect("largest file", lambda: js("document.querySelector('.entry')?.innerText.includes('rollout-')"))
         if baseline != "solid":
             check_scrolling_search(".entry-list")
-        original = Catalog.scan
+        original = DiskIndex.scan
 
         def pause(catalog):
             catalog.cancel.wait(4)
             return original(catalog)
 
-        with patch.object(Catalog, 'scan', pause):
+        with patch.object(DiskIndex, 'scan', pause):
             click("scan")
             native("cancel action", lambda c: c.buttons["scan"].accessibilityLabel() == "取消扫描")
             click("scan")
@@ -1024,9 +1028,117 @@ def main(*, startup=False, media=False, records=False, pictures=False):
         assert (home / CACHE).exists() and not calls.exists()
         print("picture review", len(checks), "checks passed")
 
+    def verify_disk():
+        target = home / "Downloads/海报编辑器.dmg"
+        trash = home / ".Trash"
+
+        def answer(code):
+            on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), code))
+
+        def move(path, _):
+            assert path == target or path.parent == home / "Library/Caches/PhotoDesk/Thumbnails"
+            trash.mkdir(exist_ok=True)
+            destination = trash / path.name
+            path.rename(destination)
+            return "moved", "已核对", str(destination)
+
+        def mover(review, selected, record):
+            assert review.kind == "disk" and len(selected) in (1, 62)
+            execute_targets(review, selected, record, check_idle=lambda p: p.is_relative_to(home), move=move)
+
+        def approved_paths(chrome, paths):
+            if not chrome.window.attachedSheet():
+                return False
+            views = [chrome.window.attachedSheet().contentView()]
+            for view in views:
+                views.extend(view.subviews())
+            title = f"{len(paths)} 个磁盘文件"
+            return (any(title in v.stringValue() for v in views if isinstance(v, NS.NSTextField))
+                    and any(set(v.string().split("\n\n")) == {str(path) for path in paths}
+                            for v in views if isinstance(v, NS.NSTextView) and not v.isEditable()))
+
+        expect("scan entry", lambda: js("!!document.querySelector('.volume-invite button:enabled')"))
+        library = window.data_bridge.library
+        assert library.disk is None and library.disk_root == home
+        library.target_mover = mover
+        js("document.querySelector('.volume-invite button').click()")
+        expect("real disk breakdown", lambda: js("document.querySelector('[data-area=downloads]')?.innerText.includes('3.07 MiB')"))
+        native("whole disk toolbar", lambda c: c.buttons["scan"].accessibilityLabel() == "扫描整盘"
+               and c.buttons["quick"].isHidden())
+        previous = library.disk
+        original = DiskIndex.scan
+
+        def wait_for_cancellation(index):
+            index.cancel.wait(10)
+            return original(index)
+
+        with patch.object(DiskIndex, "scan", wait_for_cancellation):
+            click("scan")
+            expect("progress visible", lambda: js("!!document.querySelector('.volume-scanning')"))
+            native("native cancel", lambda c: c.buttons["scan"].accessibilityLabel() == "取消扫描")
+            click("history")
+            expect("other pages not blocked by walk", lambda: js("!!document.querySelector('.log .file-row')"))
+            click("scan")
+            native("inventory cancelled", lambda c: not c.state["scanning"])
+            assert library.disk is previous
+        click("disk")
+        expect("previous distribution preserved", lambda: js("!!document.querySelector('[data-area=downloads]')"))
+        js("document.querySelector('.notice button')?.click();document.querySelector('[data-area=downloads]').click()")
+        expect("personal files only", lambda: js("""
+            document.querySelectorAll('.volume-check input').length === 2 &&
+            !document.querySelector('.volume-check input:checked') && !!document.querySelector('.volume-main .protection')
+        """))
+        js("document.querySelector('.volume-check input').click()")
+        expect("no action before review", lambda: js("document.querySelector('.volume-actions')?.innerText.includes('3 MiB')"))
+        js("document.querySelector('.volume-actions .primary').click()")
+        native("only selected installer in system sheet", lambda c: approved_paths(c, [target]))
+        answer(NS.NSAlertFirstButtonReturn)
+        expect("decline keeps the selection", lambda: js("!!document.querySelector('.notice') && !!document.querySelector('.volume-check input:checked')"))
+        assert target.is_file()
+        js("document.querySelector('.volume-actions .primary').click()")
+        native("second confirmation required", lambda c: approved_paths(c, [target]))
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("one move and list updated", lambda: js("""
+            document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 1 项') &&
+            !document.querySelector('.volume-list')?.innerText.includes('海报编辑器')
+        """))
+        assert not target.exists() and (trash / target.name).is_file()
+        js("document.querySelector('.cleanup-result .close').click();document.querySelector('.volume-tabs .tab-group button:nth-child(2)').click()")
+        expect("disk topics", lambda: js("!!document.querySelector('[data-topic=cache]')"))
+        js("document.querySelector('[data-topic=cache]').click()")
+        expect("cache by app", lambda: js("document.querySelector('.volume-main')?.innerText.includes('PhotoDesk')"))
+        js("document.querySelector('.volume-main').click()")
+        expect("paginated files", lambda: js("document.querySelectorAll('.volume-check input').length === 50"))
+        on_main(lambda: window.native.setContentSize_(NS.NSMakeSize(760, 580)))
+        expect("list and buttons fit small window", lambda: js("""
+          (() => {
+            const box = s => document.querySelector(s).getBoundingClientRect()
+            return window.innerHeight <= 580 && box('.volume-list').bottom <= box('.pager').top + 1 &&
+              box('.pager').bottom <= box('.volume-actions').top + 1 &&
+              box('.volume-actions').bottom <= box('.status').top + 1 &&
+              document.querySelector('.volume-view').scrollWidth <= document.querySelector('.volume-view').clientWidth
+          })()
+        """))
+        items = list((home / "Library/Caches/PhotoDesk/Thumbnails").iterdir())
+        assert len(items) == 62
+        js("document.querySelector('.volume-actions .primary').click()")
+        native("exact cache list across pages", lambda c: approved_paths(c, items))
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("all selected pages verified", lambda: js("document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 62 项')"))
+        assert (home / "Library/Caches/PhotoDesk/写入中.bin").is_file()
+        assert (home / "Library/Caches/PhotoDesk/账户.sqlite").is_file()
+        assert (task / "outputs/booklet.pdf").is_file() and (home / CACHE).is_file()
+        assert not calls.exists() and library.disk is previous
+        assert len(list(trash.iterdir())) == 63
+        print("startup disk", len(checks), "checks passed")
+
     def tests():
         try:
-            if pictures:
+            if disk:
+                if not window.events.loaded.wait(20):
+                    raise RuntimeError("Preview did not load")
+                verify_disk()
+            elif pictures:
                 if not window.events.loaded.wait(20):
                     raise RuntimeError("Preview did not load")
                 verify_pictures()
@@ -1070,6 +1182,7 @@ def main(*, startup=False, media=False, records=False, pictures=False):
         if hasattr(window, "data_bridge"):
             window.data_bridge.closing_(None)
             window.data_bridge.worker.shutdown(wait=True)
+            window.data_bridge.disk_worker.shutdown(wait=True)
             window.data_bridge.agent_worker.shutdown(wait=True)
         preferences.removePersistentDomainForName_(suite)
         temp.cleanup()
@@ -1077,4 +1190,4 @@ def main(*, startup=False, media=False, records=False, pictures=False):
 
 if __name__ == "__main__":
     main(startup="--startup" in sys.argv, media="--media" in sys.argv, records="--sessions" in sys.argv,
-         pictures="--pictures" in sys.argv)
+         pictures="--pictures" in sys.argv, disk="--disk" in sys.argv)

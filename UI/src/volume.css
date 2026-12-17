@@ -1,0 +1,129 @@
+/* The system owns the window and the fixed quick-action slot. All disk views
+   live inside the same scrolling document, below that control. */
+.ad-stage .volume-shortcut {
+  padding: 12px 15px; margin: 4px 0 8px; border: 1px solid var(--line); border-radius: 17px;
+  background: linear-gradient(110deg, light-dark(#2185ff0d,#2084fb1a), light-dark(#1aab9d08,#1eb8be0c));
+}
+.ad-stage :is(.volume-invite,.volume-head,.volume-stat,.volume-shortcuts,.volume-more,
+              .volume-actions,.volume-controls,.volume-subhead,.volume-file,.volume-main) {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+}
+.ad-stage .volume-icon {
+  display: grid; place-items: center; flex: none; width: 35px; height: 35px;
+  color: var(--tone,var(--accent)); border-radius: 11px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.ad-stage .volume-invite .volume-icon { width: 39px; height: 39px; border-radius: 13px }
+.ad-stage .volume-invite > div { flex: 1; min-width: 0 }
+.ad-stage .volume-invite h3 { font-size: 15px; font-weight: 610 }
+.ad-stage .volume-invite div > span { display: block; font-size: 12px; margin-top: 3px; color: var(--sub) }
+.ad-stage .volume-invite .inspect-button {
+  padding-inline: 14px; gap: 6px; white-space: nowrap; min-height: 34px;
+  background: var(--control); box-shadow: var(--control-shadow), inset 0 0 0 .7px var(--line);
+}
+.ad-stage .volume-invite .inspect-button:hover:enabled { background: var(--selected) }
+.ad-stage .volume-shortcuts { flex-wrap: wrap; gap: 6px 20px; margin: 10px 0 0 51px }
+.ad-stage .volume-shortcuts button { font-size: 12px; color: var(--sub); gap: 5px }
+.ad-stage .volume-shortcuts button:hover { color: var(--accent) }
+.ad-stage .volume-shortcuts i { width: 7px; height: 7px; border-radius: 50% }
+.ad-stage .quick-scope { margin: 16px 0 5px }
+.ad-stage .volume-view { min-width: 0; padding-top: 10px }
+.ad-stage .volume-head { justify-content: start; flex-wrap: wrap; gap: 6px 16px }
+.ad-stage .volume-head .link-button { margin-left: auto }
+.ad-stage .volume-free { font-size: 13px; color: var(--sub) }
+.ad-stage .volume-free b { color: var(--ink) }
+.ad-stage .volume-meter {
+  display: flex; height: 14px; width: 100%; background: var(--neutral);
+  margin: 14px 0 9px; border-radius: 6px; overflow: hidden;
+}
+.ad-stage .volume-meter span { box-shadow: inset -1px 0 var(--bg); min-width: 0 }
+.ad-stage .volume-trashed { background: #8c8c92 }
+.ad-stage .volume-unread { background: repeating-linear-gradient(115deg,#8393a682 0 3px,#8393a64f 3px 6px) }
+.ad-stage .volume-stat { flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--sub) }
+.ad-stage .volume-help { margin-left: auto; max-width: 100%; padding: 1px 0; font-size: 12px }
+.ad-stage .volume-help summary { color: var(--accent) }
+.ad-stage .volume-help[open] { width: 100%; padding-top: 5px }
+.ad-stage .volume-help div { padding: 8px 12px; background: var(--hover); border-radius: 10px; margin-top: 5px }
+.ad-stage .volume-help p { margin: 4px 0; line-height: 1.6 }
+.ad-stage .volume-help span { display: inline-block; margin-right: 12px }
+.ad-stage .volume-scanning { display: grid; justify-items: center; gap: 9px; padding: 52px 12px; color: var(--sub); text-align: center; font-size: 13px }
+.ad-stage .volume-scanning strong { font-size: 30px; letter-spacing: -.75px; color: var(--ink) }
+.ad-stage .volume-scanning progress { height: 8px; width: min(250px,90%); margin: 10px 0; accent-color: var(--blue) }
+.ad-stage .volume-tabs { flex-wrap: wrap; gap: 5px; margin: 18px 0 9px }
+.ad-stage .volume-tabs .tab-group { border-radius: 16px }
+.ad-stage .volume-tabs .tab-group button { white-space: nowrap; border-radius: 13px; padding-block: 5px }
+.ad-stage .volume-row {
+  display: grid; grid-template-columns: 35px minmax(144px,1fr) minmax(85px,1.2fr) 126px 16px;
+  width: 100%; min-height: 61px; gap: 13px; align-items: center; padding-block: 9px; text-align: left;
+}
+.ad-stage button.volume-row:hover .volume-name, .ad-stage button.volume-main:hover .volume-name { color: var(--accent) }
+.ad-stage button.volume-row > svg, .ad-stage .volume-main > svg { color: var(--accent) }
+.ad-stage .volume-topic { grid-template-columns: 35px minmax(0,1fr) 101px 16px; padding-block: 14px }
+.ad-stage .volume-row + .volume-row, .ad-stage .volume-file + .volume-file { border-top: .7px solid var(--line) }
+.ad-stage .volume-name { min-width: 0; text-align: left; font-size: 14px; font-weight: 550 }
+.ad-stage .volume-name small, .ad-stage .volume-number small {
+  display: block; font-size: 12px; font-weight: 400; color: var(--sub); margin-top: 3px;
+}
+.ad-stage .volume-bar { display: block; width: 100%; background: var(--hover); height: 6px; border-radius: 5px }
+.ad-stage .volume-bar i { display: block; height: 100%; background: var(--tone); border-radius: inherit }
+.ad-stage .volume-number, .ad-stage .volume-static b { text-align: right; white-space: nowrap; font-size: 14px }
+.ad-stage .volume-number .available { color: var(--accent) }
+.ad-stage .volume-static { color: var(--sub) }
+.ad-stage .volume-more { justify-content: end; margin-block: 10px }
+.ad-stage .volume-subhead { font-size: 14px; gap: 10px; margin: 7px 0 2px; flex-wrap: wrap }
+.ad-stage .volume-subhead .truncate { max-width: 58% }
+.ad-stage .volume-subhead b { color: var(--sub); font-size: 13px; font-weight: 500; margin-right: auto }
+.ad-stage .volume-context { color: var(--sub); font-size: 12px; margin: 3px 0 7px; line-height: 1.65 }
+.ad-stage .volume-controls { flex-wrap: wrap; margin: 7px 0 3px; color: var(--sub); font-size: 12px }
+.ad-stage .volume-controls .select-glass { color: var(--ink); max-width: 45% }
+.ad-stage .volume-controls > span { flex: 1 }
+.ad-stage .volume-controls > .link-button { flex: none; margin-left: auto }
+.ad-stage .volume-controls label { display: inline-flex; align-items: center; gap: 7px }
+.ad-stage .volume-crumbs { flex: 1; min-width: 0; max-width: 100% }
+.ad-stage .volume-crumbs .truncate { display: block; max-width: min(210px,100%); text-align: left }
+.ad-stage .volume-list { min-height: 0; max-height: max(195px,100svh - 366px); scroll-padding-block: 6px }
+.ad-stage .volume-file { gap: 3px; min-height: 58px; padding: 0 4px }
+.ad-stage .volume-file:is(:hover,.marked) { background: var(--hover); border-radius: 10px }
+.ad-stage .volume-file.marked { background: var(--selected) }
+.ad-stage .volume-file .volume-main { flex: 1; justify-content: start; padding: 10px 4px; gap: 10px }
+.ad-stage .volume-main > .volume-name { flex: 1; font-size: 13px }
+.ad-stage .volume-main > .volume-name .protection { font-size: 11.5px; color: var(--hint) }
+.ad-stage .volume-main .muted, .ad-stage .volume-check { color: var(--hint) }
+.ad-stage .volume-check { display: grid; place-items: center; min-width: 26px; min-height: 40px }
+.ad-stage .volume-browser input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--blue) }
+.ad-stage .volume-file .finder { color: var(--accent); flex: none }
+.ad-stage .volume-actions {
+  justify-content: end; background: var(--bg); color: var(--sub); font-size: 12px; flex-wrap: wrap;
+  padding-block: 9px; border-top: .7px solid var(--line); min-height: 48px; gap: 7px 12px;
+}
+.ad-stage .volume-actions > span { margin-right: auto }
+.ad-stage .volume-actions b { font-size: 14px; color: var(--ink) }
+.desktop .content:has(.volume-view) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: auto }
+.desktop .content:has(.volume-view) > .notice { flex: none }
+.desktop .volume-view, .desktop .volume-browser { display: flex; flex-direction: column; flex: 1 0 auto }
+.desktop .volume-view > *, .desktop .volume-browser > * { flex-shrink: 0 }
+.desktop .volume-browser { flex: 1 1 auto }
+.desktop .volume-list { min-height: 94px; max-height: none; flex: 1 0 94px }
+.desktop .volume-actions { position: sticky; bottom: 0; z-index: 1 }
+.desktop .layout[inert] .content:has(.volume-view) { overflow: hidden }
+@container agentdisk (max-width: 710px) {
+  .ad-stage .volume-row { gap: 10px }
+  .ad-stage .volume-row:not(.volume-topic) { grid-template-columns: 35px minmax(85px,1fr) minmax(38px,.55fr) 113px 14px }
+  .ad-stage .volume-tabs .tab-group button { padding-inline: 10px }
+  .ad-stage .volume-controls { gap: 5px 8px }
+  .ad-stage .volume-invite { gap: 9px }
+  .ad-stage .volume-shortcut { padding: 10px }
+}
+@container agentdisk (max-width: 490px) {
+  .ad-stage .volume-head { gap: 3px 9px }
+  .ad-stage .volume-row, .ad-stage .volume-row:not(.volume-topic) { grid-template-columns: 30px minmax(0,1fr) auto 12px; gap: 8px }
+  .ad-stage .volume-row .volume-bar, .ad-stage .volume-static > span:nth-child(3) { display: none }
+  .ad-stage .volume-row .volume-icon { width: 30px; height: 30px }
+  .ad-stage .volume-number, .ad-stage .volume-name, .ad-stage .volume-static b { font-size: 12px }
+  .ad-stage .volume-name small, .ad-stage .volume-number small { font-size: 11px }
+  .ad-stage .volume-tabs .tab-group button { padding-inline: 7px; font-size: 12px }
+  .ad-stage .volume-invite .volume-icon { display: none }
+  .ad-stage .volume-shortcuts { margin-left: 0 }
+  .ad-stage .volume-invite .inspect-button { padding-inline: 9px; font-size: 12px }
+  .ad-stage .volume-main > svg:first-child { display: none }
+}

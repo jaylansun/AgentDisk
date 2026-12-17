@@ -46,7 +46,7 @@ const rows = computed(() => sourceKeys.map(key => {
       <span class="with-mark">
         <Mark :kind="row.key"/>
         <span class="name">{{ row.key === 'shared' ? '其他已扫描' : row.label }}
-          <small>{{ row.key === 'shared' ? '自选目录与硬链接' : report.counts[row.key] + ' 个会话' }}</small>
+          <small>{{ row.key === 'shared' ? '应用缓存、自选目录与硬链接' : report.counts[row.key] + ' 个会话' }}</small>
         </span>
       </span>
       <Sparkline v-if="row.trend.length > 1" :trend="row.trend" :color="row.color"/>

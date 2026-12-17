@@ -5,8 +5,9 @@ import {
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
 import { defaultSessionOrder, size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
-import { analyzing, comparing, cancelComparison, connected, moving, notice, progress, quick, refreshVolume, report, scan,
-         scanning, start, stopSessionRead, summarizing, usePage, viewingPicture } from './library'
+import { analyzing, comparing, cancelComparison, connected, diskProgress, diskReport, moving, notice, progress,
+         quick, refreshVolume, report, scan, scanDisk, scanning, start, stopSessionRead, summarizing, usePage, viewingPicture } from './library'
+import type { DiskLanding } from './volume'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
 import CleanupResult from './CleanupResult.vue'
@@ -48,6 +49,8 @@ const page = ref<Page>('plan')
 const review = ref<InstanceType<typeof Review>>()
 const outcome = ref<MoveOutcome>()
 const diskView = ref<DiskView>('folders')
+const disk = ref<InstanceType<typeof Disk>>()
+const landing = ref<DiskLanding>('usage')
 const tabIndex = computed(() => pages.findIndex(p => p.key === page.value))
 const title = computed(() => pages[tabIndex.value].label)
 const scope = ref<Scope>('all')
@@ -104,12 +107,28 @@ function go(target: Page, source: Scope = 'all', view: DiskView = 'folders') {
     subset.value = undefined
   }
   if (target === 'disk') {
+    landing.value = 'usage'
     diskView.value = view
     diskSource.value = source
   }
   if (target === 'plan') cleanupSource.value = source
   panel.value?.closest('.workspace')?.scrollTo(0, 0)
   panel.value?.scrollTo(0, 0)
+}
+function openVolume(target: DiskLanding) {
+  go('disk', 'all', 'volume')
+  landing.value = target
+  if (!diskReport.value && !diskProgress.value) void scanDisk()
+}
+function appCaches() {
+  go('plan', 'shared')
+  nextTick(() => review.value?.openRisk('safe'))
+}
+function runScan() {
+  if (summarizing.value) return stopSessionRead()
+  if (comparing.value) return cancelComparison()
+  if (page.value === 'disk' && !scanning.value) return scanDisk()
+  return scan()
 }
 function cleaned(result: MoveOutcome) {
   outcome.value = result
@@ -125,7 +144,7 @@ if (props.desktop) {
   const stop = listenToMac(command => {
     if (modal.value || viewingPicture.value || moving.value) return
     if (command === 'settings' || command === 'search') return openModal(command)
-    if (command === 'scan') return summarizing.value ? stopSessionRead() : comparing.value ? cancelComparison() : scan()
+    if (command === 'scan') return runScan()
     const target = pages.find(p => p.key === command)
     if (target) go(target.key)
   }, value => { material.value = value }, options => { menu.value = options }, (ticket, grant) => {
@@ -187,9 +206,9 @@ onBeforeUnmount(() => {
                 <Search :size="18"/>
               </button>
               <button class="pill primary scan" :class="{ scanning: scanning || !!comparing || !!summarizing }"
-                :disabled="!connected" @click="summarizing ? stopSessionRead() : comparing ? cancelComparison() : scan()">
-                <X v-if="progress || comparing || summarizing" :size="16"/><ScanLine v-else :size="17"/>
-                <span>{{ summarizing ? '停止读取' : comparing ? '停止比对' : progress ? '取消扫描' : '快速扫描' }}</span>
+                :disabled="!connected || moving" @click="runScan">
+                <X v-if="scanning || comparing || summarizing" :size="16"/><ScanLine v-else :size="17"/>
+                <span>{{ summarizing ? '停止读取' : comparing ? '停止比对' : scanning ? '取消扫描' : page === 'disk' ? '扫描整盘' : '快速扫描' }}</span>
               </button>
             </div>
           </header>
@@ -200,19 +219,20 @@ onBeforeUnmount(() => {
             <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
             <ActivityLog v-else-if="page === 'history'"/>
             <Review v-else-if="page === 'plan'" ref="review" :source="cleanupSource"
-              :glass="glass" @sessions="viewSessions"
+              :glass="glass" @sessions="viewSessions" @volume="openVolume"
               @reviewed="cleaned" @disk="(scope, view) => go('disk', scope, view)">
               <div v-if="notice" role="alert" class="notice">
                 <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
               </div>
               <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
             </Review>
+            <Disk v-else-if="page === 'disk'" ref="disk" :key="report?.snapshot" :source="diskSource" :view="diskView"
+              :landing="landing" @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"
+              @apps="go('apps')" @history="go('history')" @safe="appCaches"/>
             <div v-else-if="!report" class="empty">
               <ScanLine/>{{ progress ? '正在建立本地索引' : '暂无扫描结果' }}
               <button v-if="!progress" class="link-button" @click="scan()">快速扫描</button>
             </div>
-            <Disk v-else-if="page === 'disk'" :key="report.snapshot" :source="diskSource" :view="diskView"
-              @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"/>
             <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '') + subset" :subset="subset" :obscured="!!modal"
               v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"
               @reviewed="outcome = $event">
@@ -221,12 +241,18 @@ onBeforeUnmount(() => {
             <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
           <footer v-if="page !== 'plan'" class="status">
-            <span v-if="progress" role="status" class="scan-state">
+            <span v-if="diskProgress && !progress" role="status" class="scan-state">
+              <progress/>整盘扫描 · {{ diskProgress.files.toLocaleString() }} 个文件
+            </span>
+            <span v-else-if="progress" role="status" class="scan-state">
               <progress></progress>{{ progress.label }} · {{ progress.files.toLocaleString() }} 个文件
             </span>
             <span v-else-if="moving" role="status">正在核对清理结果</span>
+            <span v-else-if="page === 'disk' && disk?.whole && diskReport">
+              <CircleCheck :size="14"/>整盘扫描 {{ when(diskReport.when) }} · {{ diskReport.files.toLocaleString() }} 个文件
+            </span>
             <span v-else-if="report"><CircleCheck :size="14"/>上次扫描 {{ when(report.when, true) }}
-              <button v-if="total(report.skips)" class="link-button" @click="go('disk')">跳过 {{ total(report.skips) }} 项</button>
+              <button v-if="total(report.skips)" class="link-button" @click="go('disk', 'shared')">跳过 {{ total(report.skips) }} 项</button>
             </span>
             <span v-else>{{ connected ? '等待扫描' : '未连接本地数据' }}</span>
             <span v-if="analyzing" role="status"><progress></progress>正在分析清理项</span>

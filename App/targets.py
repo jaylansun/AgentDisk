@@ -116,7 +116,7 @@ def verify_files(selected):
     """Each run shares its descriptor only during a single, read-only preflight."""
     def location(item):
         if not isinstance(item.inventory, FileInventory):
-            raise Unavailable("无法核实图片位置")
+            raise Unavailable("无法核实文件位置")
         return item.path.parent, item.inventory.parents
 
     for (folder, parents), group in groupby(selected, location):
@@ -216,19 +216,19 @@ def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_t
         inspection.check()
         if inspection.verify_batch:
             inspection.verify_batch(selected)
-        pictures = inspection.kind in ("frames", "generated")
-        grouped = pictures and check_idle is idle
-        if pictures:
+        exact_files = inspection.kind in ("frames", "generated", "disk")
+        grouped = exact_files and check_idle is idle
+        if exact_files:
             verify_files(selected)
         for item in selected:
-            if not pictures:
+            if not exact_files:
                 verify(item)
             if not grouped and not check_idle(item.path):
                 raise Unavailable("项目正在使用或无法核实，请退出相关程序后重试")
         if grouped:
             for batch in path_batches(selected, lambda item: item.path):
                 if busy_files([item.path for item in batch]) != set():
-                    raise Unavailable("图片正在使用或无法核实，请退出相关程序后重试")
+                    raise Unavailable("文件正在使用或无法核实，请退出相关程序后重试")
     except (OSError, Unavailable) as exc:
         for item in selected:
             record(item, "skipped", str(exc) if isinstance(exc, Unavailable) else "项目已变化或没有权限", "")
@@ -239,9 +239,9 @@ def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_t
         if not blocked:
             try:
                 inspection.check()
-                parents = item.inventory.parents if pictures else ()
+                parents = item.inventory.parents if exact_files else ()
                 with open_directory(item.path.parent, expected=parents) as parent:
-                    if pictures:
+                    if exact_files:
                         info = item.inventory.check(parent, item.path.name)
                     else:
                         info = os.stat(item.path.name, dir_fd=parent, follow_symlinks=False)

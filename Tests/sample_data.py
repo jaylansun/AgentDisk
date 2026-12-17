@@ -35,6 +35,24 @@ def populate(home):
     put(home, ".codex/config.toml", b'model = "gpt-5.4"\n')
 
 
+def disk_samples(home):
+    """Whole-disk tests have no capability to enumerate outside this synthetic home."""
+    put(home, "Downloads/海报编辑器.dmg", b"a" * (3 * 1024**2), days=2)
+    put(home, "Downloads/字体素材.zip", b"b" * 65000, days=3)
+    put(home, "Downloads/未完成.zip.crdownload", days=3)
+    put(home, "Desktop/草稿.pdf", days=12)
+    put(home, "Documents/工作笔记/讨论稿.txt", days=3)
+    put(home, "Projects/实验/图纸.psd", days=1)
+    put(home, "Movies/旅行剪辑.mov", b"c" * (2 * 1024**2), days=3)
+    put(home, "Library/Developer/Xcode/DerivedData/Demo/Build/final.o", days=5)
+    put(home, "Library/Logs/Editor/历史.log", days=5)
+    put(home, "Library/Caches/PhotoDesk/写入中.bin")
+    put(home, "Library/Caches/PhotoDesk/账户.sqlite", days=3)
+    put(home, "Library/Caches/Google/Chrome/Default/Cache/Cache_Data/123456789abcdef0_0", days=3)
+    for i in range(62):
+        put(home, f"Library/Caches/PhotoDesk/Thumbnails/{i:03}.bin", b"x" * 8192, days=3)
+
+
 def lines(*events):
     return b"".join(json.dumps(row, ensure_ascii=False).encode() + b"\n" for row in events)
 

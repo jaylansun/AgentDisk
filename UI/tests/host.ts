@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-export const test = base.extend<{ scenario: '' | 'sessions' | 'session-pages' | 'discovery' | 'pictures' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
+export const test = base.extend<{ scenario: '' | 'sessions' | 'session-pages' | 'discovery' | 'pictures' | 'running' | 'first-use' | 'many' | 'startup' | 'disk' | 'plain' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
   scenario: ['', { option: true }],
   page: async ({ page, scenario }, use) => {
     const file = new URL('../dist/index.html', import.meta.url)
@@ -35,11 +35,12 @@ export const test = base.extend<{ scenario: '' | 'sessions' | 'session-pages' | 
         operations.push(JSON.parse(message).op)
         if (mode === 'startup' && operations.at(-1) === 'scan' && !operations.includes('cleanSafe')) {
           // Hold the first scan until the user has already started the one-click action.
-          Object.defineProperty(window, 'resumeScan', { value: () =>
-            window.dispatchEvent(new CustomEvent('agentdisk:data', {
-              detail: { request: JSON.parse(message).request, result: false },
-            })),
-          })
+          Object.defineProperty(window, 'resumeScan', { value: async () => {
+            const detail = operations.includes('cleanSafe') || operations.includes('cancel')
+              ? { request: JSON.parse(message).request, result: false }
+              : await host.localTestHost(message)
+            window.dispatchEvent(new CustomEvent('agentdisk:data', { detail }))
+          } })
           return
         }
         const detail = await host.localTestHost(message)
