@@ -17,6 +17,7 @@ export type QuickOffers = Partial<Record<CleanupSource, Amount & { token: string
 export type Retained = Amount & { name: string, id: string, key: string, source: Source, path: string }
 export type Purpose = Amount & { source: Source, family: string, old: number }
 export type Subset = '' | 'archived' | 'inactive'
+export const defaultSessionOrder = 'size'
 export type SessionUsage = Amount & {
   inactive: number, inactiveCount: number, archived: number, archivedCount: number, largest: number, saved: number,
 }

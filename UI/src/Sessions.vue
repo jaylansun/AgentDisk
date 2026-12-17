@@ -3,7 +3,7 @@ import { risk } from './risk'
 import { purposes } from './insights'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { ArrowLeft, Bookmark, BookmarkCheck, FolderSearch, Inbox, Pencil, ShieldCheck, Trash2 } from '@lucide/vue'
-import { size, sources, when, type Eligible, type Entry, type MoveOutcome, type Scope, type Session, type Subset } from './model'
+import { defaultSessionOrder, size, sources, when, type Eligible, type Entry, type MoveOutcome, type Scope, type Session, type Subset } from './model'
 import { call, finishMove, moving, notice, readSessions, report, reveal, scanning, snapshot, stopSessionRead,
          summarizing, updateEligible, usePage } from './library'
 import Mark from './Mark.vue'
@@ -15,12 +15,19 @@ const scope = defineModel<Scope>('scope', { required: true })
 const props = defineProps<{ focus?: Pick<Session, 'source' | 'id'>, subset?: Subset, obscured?: boolean }>()
 const emit = defineEmits<{ disk: [scope: Scope], cleanup: [scope: Scope], reviewed: [result: MoveOutcome] }>()
 const origin = computed(() => scope.value === 'codex' || scope.value === 'claude' ? scope.value : undefined)
-const order = ref(props.subset === undefined ? 'recent' : 'size')
+const order = ref(defaultSessionOrder)
 const subset = ref<Subset>(props.subset ?? '')
 watch(scope, () => { subset.value = '' })
 const minimum = ref(0)
 const selected = ref(props.focus?.id)
 const detailsOpen = ref(!!props.focus)
+// Jump to the search hit once. Changing filters or sort should start on page one.
+const anchor = ref(props.focus?.source === scope.value ? props.focus.id : '')
+watch([scope, order, minimum, subset], () => {
+  anchor.value = ''
+  selected.value = undefined
+  detailsOpen.value = false
+}, { flush: 'sync' })
 const scrollList = ref<HTMLElement>()
 const editing = ref(false)
 const alias = ref('')
@@ -28,7 +35,7 @@ const saving = ref(false)
 let lastScroll = 0
 const { data, offset, busy, load } = usePage<Session>('sessions', () => ({
   scope: scope.value, order: order.value, query: '', minimum: minimum.value, subset: subset.value,
-  anchor: props.focus?.source === scope.value && order.value === 'recent' && !minimum.value ? props.focus.id : '',
+  anchor: anchor.value,
 }))
 const active = computed(() => data.value.rows.find(s => s.id === selected.value) ?? data.value.rows[0])
 const began = computed(() => active.value?.created || active.value?.brief?.created || active.value?.brief?.firstAt)
@@ -138,10 +145,6 @@ async function removeRecord() {
 }
 
 
-watch([scope, order, minimum, subset], () => {
-  selected.value = undefined
-  detailsOpen.value = false
-})
 watch(() => active.value?.id, () => { editing.value = false })
 watch(data, () => nextTick(() => {
   scrollList.value?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
@@ -191,9 +194,9 @@ async function edit(saved: boolean, name: string) {
         <option value="saved">已保留</option>
       </select>
       <select v-model="order" aria-label="会话排序">
+        <option value="size">占用最大</option>
         <option value="recent">最近活动</option>
         <option value="created">创建时间</option>
-        <option value="size">占用最大</option>
       </select>
       <select v-model.number="minimum" aria-label="最小占用">
         <option :value="0">全部大小</option>

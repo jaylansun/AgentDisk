@@ -87,6 +87,11 @@ def main(home):
         sessions(home)
         title_index(home)
         native_sessions(home)
+    if scenario == "session-pages":
+        # The newest Codex record belongs on page two by allocated size.
+        for i in range(1, 52):
+            path = RECORD.replace("aaaa12345678", f"aaaa700000{i:02d}")
+            put(home, path, b"x" * (131072 if i == 51 else 65536), days=i)
     library = Library(home, confirm=lambda rows, deadline: True, reveal=lambda _: None, mover=mover, target_mover=manage)
     running = scenario == "running"
 

@@ -4,7 +4,7 @@ import {
   AppWindow, BrushCleaning, ChartPie, ChevronRight, CircleCheck, History,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
-import { size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
+import { defaultSessionOrder, size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
 import { analyzing, comparing, cancelComparison, connected, moving, notice, progress, quick, refreshVolume, report, scan,
          scanning, start, stopSessionRead, summarizing, usePage } from './library'
 import AgentAdvice from './AgentAdvice.vue'
@@ -65,7 +65,7 @@ const modal = ref<'search' | 'settings'>()
 const sheet = ref<HTMLElement>()
 const query = ref('')
 const { data: results, offset, load, busy } = usePage<Session>('sessions', () =>
-  modal.value === 'search' ? { scope: 'search', order: 'recent', query: query.value, minimum: 0 } : undefined)
+  modal.value === 'search' ? { scope: 'search', order: defaultSessionOrder, query: query.value, minimum: 0 } : undefined)
 watch(report, () => { focus.value = undefined })
 let previousFocus: HTMLElement | null = null
 

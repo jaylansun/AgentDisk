@@ -848,6 +848,7 @@ def main(*, startup=False, media=False, records=False):
         library = window.data_bridge.library
         library.target_mover = mover
         expect("automatic agent name", lambda: js("document.querySelector('.inspector h2')?.innerText") == "商城登录故障排查")
+        expect("largest sessions first", lambda: js("document.querySelector('[aria-label=会话排序]').value") == "size")
         native("no title sheet", lambda c: c.window.attachedSheet() is None)
         expect("two real dates", lambda: js("document.querySelectorAll('.session-dates time').length === 2"))
         expect("real activity", lambda: js("document.querySelector('.session-dates div:last-child time').dateTime"

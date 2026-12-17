@@ -165,6 +165,19 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(Cancelled):
             self.catalog(progress=lambda _: self.cancel.set()).scan()
 
+    def test_sessions_default_to_allocated_space_then_recent_activity(self):
+        put(self.home, RECORD, days=1)
+        put(self.home, CLAUDE_RECORD, b"x" * 65536, days=30)
+        older = "99999999-1234-1234-1234-aaaa99999999"
+        put(self.home, RECORD.replace(CODEX_ID, older), days=5)
+        c = self.catalog().scan()
+        rows = c.sessions(set(), {})["rows"]
+        self.assertGreater(rows[0]["amount"], rows[1]["amount"])
+        self.assertEqual(rows[1]["amount"], rows[2]["amount"])
+        self.assertEqual([row["uuid"] for row in rows], [CLAUDE_ID, CODEX_ID, older])
+        recent = c.sessions(set(), {}, order="recent")["rows"]
+        self.assertEqual([row["uuid"] for row in recent], [CODEX_ID, older, CLAUDE_ID])
+
     def test_pages_roots_and_stale_finder_items(self):
         for index in range(60):
             put(self.home, RECORD.replace("aaaa12345678", f"{index:012x}"), days=index)

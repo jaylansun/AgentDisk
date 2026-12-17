@@ -6,6 +6,35 @@ const press = (page: Page, name: string) => page.getByRole('button', { name, exa
 const calls = (page: Page) => page.evaluate(() => (window as Window & { testOperations: string[] }).testOperations)
 const switchPreview = (page: Page) => page.getByRole('switch', { name: '自动摘录' })
 
+test.describe('sessions across pages', () => {
+  test.use({ scenario: 'session-pages' })
+
+  test('largest first, search jumps to a smaller record, manual sorting returns to page one', async ({ page }) => {
+    const order = page.getByLabel('会话排序')
+    const active = page.locator('.inspector h2')
+    const pager = page.locator('.session-browser .pager')
+    await press(page, '会话中心')
+    await expect(order).toHaveValue('size')
+    await expect(active).toHaveText('Codex · 70000051')
+    await expect(page.locator('.pick').first()).toContainText('Codex · 70000051')
+    await expect(page.locator('.pick time').first()).toBeVisible()
+    await press(page, '搜索会话')
+    await page.getByRole('searchbox').fill('aaaa7')
+    await expect(page.locator('.search-results .file-row').first()).toContainText('Codex · 70000051')
+    await page.getByRole('searchbox').fill('aaaa12345678')
+    await page.locator('.search-results .file-row').filter({ hasText: '12345678' }).click()
+    await expect(pager).toContainText('51 – 52')
+    await expect(active).toHaveText('Codex · 12345678')
+    await expect(page.locator('.pick[aria-pressed=true]')).toContainText('12345678')
+    await order.selectOption('recent')
+    await expect(pager).toContainText('1 – 50')
+    await expect(page.locator('.pick').first()).toContainText('Codex · 12345678')
+    await order.selectOption('size')
+    await expect(active).toHaveText('Codex · 70000051')
+    await expect(pager).toContainText('1 – 50')
+  })
+})
+
 test('search finds the original name before opening sessions and never reads any messages', async ({ page }) => {
   await press(page, '搜索会话')
   await page.getByRole('searchbox').fill('商城登录')

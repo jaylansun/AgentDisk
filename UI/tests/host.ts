@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-export const test = base.extend<{ scenario: '' | 'sessions' | 'discovery' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
+export const test = base.extend<{ scenario: '' | 'sessions' | 'session-pages' | 'discovery' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
   scenario: ['', { option: true }],
   page: async ({ page, scenario }, use) => {
     const file = new URL('../dist/index.html', import.meta.url)

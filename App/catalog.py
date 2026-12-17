@@ -466,7 +466,7 @@ class Catalog:
         return dict(name=self.session_title(group, aliases), indexedTitle=original, titleKind=kind,
                     brief=self.briefs.get(group.number))
 
-    def sessions(self, saved, aliases, scope="all", order="recent", query="", minimum=0, offset=0,
+    def sessions(self, saved, aliases, scope="all", order="size", query="", minimum=0, offset=0,
                  anchor="", subset=""):
         matches, rank = [], {}
         query = query.strip().casefold()
@@ -501,12 +501,13 @@ class Catalog:
             matches.append(group)
 
         def sort_key(group):
-            if order == "size":
-                return group.amount, group.number
             header = self.header(group)
             if order == "created":
                 return header.created, group.modified, group.number
-            return header.activity or group.modified, group.number
+            recent = header.activity or group.modified
+            if order == "size":
+                return group.amount, recent, group.number
+            return recent, group.number
 
         matches.sort(key=sort_key, reverse=True)
         if scope == "search" and rank:
