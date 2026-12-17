@@ -124,7 +124,7 @@ class Journal:
                 UPDATE receipts SET status=?, reason=?, destination=?, fingerprint=? WHERE op=? AND node=?
             """, (status, reason, destination, fingerprint, op, item.node))
 
-    def record_cache_batch(self, op, results):
+    def record_batch(self, op, results):
         # All intentions already exist as pending. If the app is interrupted
         # before committing this batch, the receipts stay explicitly pending.
         with self.db:

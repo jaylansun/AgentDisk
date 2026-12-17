@@ -139,3 +139,43 @@ def install_peers(home, commands=("codex", "claude", "codex-acp")):
         path.write_text(f"#!{sys.executable}\n" + Path(__file__).with_name(peer).read_text())
         path.chmod(0o700)
     return home / ".test-agent-calls"
+
+
+def frame_run(task, count=64, *, start=1, pattern="work/frames/clip_{:04}_v2.pgm", days=1):
+    frames = []
+    for i in range(start, start + count):
+        ramp = bytes((v + i * 3) % 256 for v in range(128))
+        data = b"P5\n128 80\n255\n" + (ramp + ramp[::-1]) * 40
+        frames.append(put(task, pattern.format(i), data, days))
+    return frames
+
+
+def sample_png(seed=1, size=64):
+    """Create a valid disposable PNG without a third-party image dependency."""
+    import struct
+    import zlib
+
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+
+    header = struct.pack(">2I5B", size, size, 8, 2, 0, 0, 0)
+    pixels = bytearray()
+    for y in range(size):
+        pixels.append(0)
+        for x in range(size):
+            pixels.extend(((x + seed * 27) % 256, (y * 2 + seed * 3) % 256, (x + y + seed * 9) % 256))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"tEXt", b"Comment\x00sample-private-metadata")
+            + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+
+def picture_samples(home):
+    task = old_task(home, name="合成演示短片", days=1)
+    frame_run(task)
+    frame_run(task, 36, pattern="tmp/cut_{:04}.pgm", days=0)
+    shared = put(task, "outputs/export.png", sample_png())
+    os.link(shared, task / "work/shared.png")
+    for i in range(14):
+        put(home, f".codex/generated_images/{CLAUDE_ID}/draft-{i}.png",
+            sample_png(i, 150 if i == 0 else 72), days=0 if i == 1 else 10 + i)
+    put(home, RECORD.replace(CODEX_ID, "dddddddd-1234-1234-1234-aaaa12345678"), b"s" * 600000, days=46)
+    return task

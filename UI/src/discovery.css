@@ -142,3 +142,93 @@
   .ad-stage .allocation-row .ratio { display: none }
   .ad-stage .purpose-file { gap: 6px }
 }
+
+.ad-stage .suggestion-note { color: var(--sub); padding: 7px 0 0; font-size: 12px }
+.ad-stage .suggestion[data-action=frames] { --tone: light-dark(#066e87,#7cd3f9) }
+.ad-stage .suggestion[data-action=generated] { --tone: light-dark(#08776a,#69e2c8) }
+.ad-stage .insight-value .needs-review { color: light-dark(#90530a,#ffbc72) }
+.ad-stage .retained-actions { display: grid; justify-items: end }
+.ad-stage .retained-actions .link-button { font-size: 12px; padding-block: 2px }
+.ad-stage .picture-review { min-width: 0 }
+.desktop .workspace.cleaning:has(.picture-review) { scroll-padding-block: 123px 70px }
+.ad-stage.desktop .picture-review > .subhead {
+  position: sticky; top: 68px; z-index: 2; background: var(--bg); padding: 5px 0 14px;
+}
+.ad-stage .picture-review [aria-expanded=true] .frame-size { color: var(--accent) }
+.ad-stage .picture-review .subhead h3 { min-width: max-content }
+.ad-stage .frame-list .picture-group + .picture-group { border-top: 1px solid var(--line) }
+.ad-stage .frame-head { display: flex; align-items: center; gap: 12px }
+.ad-stage .frame-head > button:first-child {
+  flex: 1; display: flex; text-align: left; align-items: center; gap: 12px; min-height: 62px; padding: 9px 0;
+}
+.ad-stage .frame-head [aria-expanded=true] .disclosure { transform: rotate(90deg) }
+.ad-stage .frame-info { min-width: 0; flex: 1 }
+.ad-stage .frame-info b { display: block; font-size: 14px; font-weight: 590 }
+.ad-stage .frame-size { font-size: 14px; text-align: right; font-weight: 600; white-space: nowrap }
+.ad-stage .frame-head small, .ad-stage .generated-info small { display: block; margin-top: 3px; color: var(--sub) }
+.ad-stage .frame-head .frame-context { display: flex; gap: 8px; align-items: baseline }
+.ad-stage .frame-context time { flex: none }
+.ad-stage .frame-state, .ad-stage .picture-choice span {
+  display: flex; align-items: center; gap: 4px; color: var(--sub); font-size: 12px;
+}
+.ad-stage .frame-head > button:first-child:hover { color: var(--accent) }
+.ad-stage .sample-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+.ad-stage .picture-sample {
+  position: relative; aspect-ratio: 1.77; border-radius: 12px; overflow: hidden; background: var(--hover);
+  box-shadow: inset 0 0 0 .7px var(--line); cursor: zoom-in; width: 100%;
+}
+.ad-stage .picture-sample:disabled { opacity: 1; color: var(--sub); padding: 8px }
+.ad-stage .picture-sample img { display: block; object-fit: contain; position: absolute; inset: 0; width: 100%; height: 100% }
+.ad-stage .picture-sample span, .ad-stage .picture-sample svg {
+  position: absolute; left: 7px; bottom: 7px; font-size: 11px; padding: 3px 7px;
+  border-radius: 10px; background: #0e15279c; color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px)
+}
+.ad-stage .picture-sample svg { inset: 7px 7px auto auto; width: 24px; height: 24px; padding: 4px; opacity: 0 }
+.ad-stage .picture-sample:is(:hover,:focus-visible) svg { opacity: 1 }
+.ad-stage .picture-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; padding: 10px 0 15px }
+.ad-stage .picture-choice small { margin-left: auto; color: var(--sub) }
+.ad-stage .picture-choice .link-button { padding: 1px 0; font-size: inherit; vertical-align: middle }
+.ad-stage .picture-choice label { display: flex; min-height: 24px; align-items: center; gap: 7px; font-weight: 520 }
+.ad-stage .picture-choice label:has(:disabled) { color: var(--sub); cursor: default }
+.ad-stage .picture-choice input, .ad-stage .picture-viewer input { accent-color: var(--accent) }
+.ad-stage .picture-group.chosen .picture-sample { outline: 2px solid var(--accent); outline-offset: 1px }
+.ad-stage .generated-gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding-top: 5px }
+.ad-stage .generated-gallery .sample-strip { grid-template-columns: minmax(0, 1fr) }
+.ad-stage .generated-gallery .picture-sample { aspect-ratio: 1.25 }
+.ad-stage .generated-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-top: 5px }
+.ad-stage .generated-info .truncate { font-size: 13px; font-weight: 540 }
+.ad-stage .generated-info small { grid-column: 1 / -1; font-size: 11px; margin-top: 0 }
+.ad-stage .generated-gallery .picture-choice { min-height: 35px; padding: 3px 0 7px; align-items: start }
+.ad-stage .generated-gallery .picture-choice span { min-height: 24px }
+.ad-stage .picture-review [inert] { opacity: .5 }
+.ad-stage .picture-viewer {
+  width: min(780px, 88vw); max-height: 88vh; border: 1px solid var(--line); color: var(--ink);
+  border-radius: 20px; padding: 0 16px; box-shadow: 0 18px 55px #0004; background: var(--bg); margin: auto;
+}
+.ad-stage .picture-viewer::backdrop { background: #0b112364; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px) }
+.ad-stage .picture-viewer header, .ad-stage .picture-viewer footer { display: flex; align-items: center; gap: 12px; min-height: 50px }
+.ad-stage .picture-viewer header b { margin-right: auto; font-size: 14px }
+.ad-stage .picture-viewer .enlarged { display: grid; place-items: center; height: min(60vh, 540px); background: var(--hover); border-radius: 10px }
+.ad-stage .picture-viewer .enlarged img { width: 100%; height: min(60vh, 540px); object-fit: contain }
+.ad-stage .picture-viewer footer { color: var(--sub); font-size: 12px; flex-wrap: wrap; padding-block: 7px }
+.ad-stage .picture-viewer footer span:first-child { margin-right: auto }
+.ad-stage .picture-viewer footer input { width: min(160px, 24vw) }
+@container cleanup (max-width: 690px) {
+  .ad-stage .generated-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .ad-stage .picture-choice small { font-size: 11px }
+}
+@container cleanup (max-width: 510px) {
+  .ad-stage .generated-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ad-stage .frame-state { display: none }
+  .ad-stage .frame-head, .ad-stage .frame-head > button:first-child { gap: 6px }
+  .ad-stage .retained-row { flex-wrap: wrap }
+  .ad-stage .retained-actions { order: 1; width: 100%; display: flex; gap: 12px; padding-left: 36px }
+  .ad-stage .retained-actions:empty { display: none }
+  .ad-stage .sample-strip { gap: 5px }
+}
+.ad-stage.opaque .picture-viewer::backdrop { background: #0b1123b0; -webkit-backdrop-filter: none; backdrop-filter: none }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .ad-stage .picture-viewer::backdrop, .ad-stage .picture-sample span, .ad-stage .picture-sample svg {
+    background: #0b1123db; -webkit-backdrop-filter: none; backdrop-filter: none
+  }
+}

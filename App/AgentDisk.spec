@@ -32,6 +32,6 @@ app = BUNDLE(
     # on macOS 26 without modifying Mach-O headers or the user's preferences.
     info_plist={
         "UIDesignRequiresCompatibility": False,
-        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和所选文件夹大小。会话中心在本机显示标题和时间，可关闭自动摘录。比对媒体前会单独确认。",
+        "NSDocumentsFolderUsageDescription": "用于统计 Codex 工作目录和所选文件夹大小。打开图片预览时在本机读取图片，比对媒体前会单独确认。可关闭会话自动摘录。",
     },
 )

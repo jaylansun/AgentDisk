@@ -103,6 +103,27 @@ def open_directory(path, *, expected=()):
         os.close(fd)
 
 
+def validate_file(info, stamp, changed="文件已变化，已跳过"):
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+            or offline(info) or version(info) != stamp):
+        raise Unavailable(changed)
+
+
+@contextmanager
+def checked_stream(path, parents, stamp, changed="文件已变化，已跳过"):
+    """Read a single owned file by its scanned parent chain and exact version."""
+    with open_directory(path.parent, expected=parents) as folder:
+        validate_file(os.stat(path.name, dir_fd=folder, follow_symlinks=False), stamp, changed)
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(path.name, flags, dir_fd=folder), "rb", buffering=0) as stream:
+            validate_file(os.fstat(stream.fileno()), stamp, changed)
+            yield stream
+            validate_file(os.fstat(stream.fileno()), stamp, changed)
+    # A concurrent rename may have detached a still-valid descriptor.
+    with open_directory(path.parent, expected=parents) as folder:
+        validate_file(os.stat(path.name, dir_fd=folder, follow_symlinks=False), stamp, changed)
+
+
 @dataclass(frozen=True, slots=True)
 class Root:
     key: str

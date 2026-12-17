@@ -8,12 +8,14 @@ import time
 
 if __package__:
     from .catalog import Candidate
+    from .cleanup import path_batches
     from .entries import entries
     from .risk import permitted
     from .storage import (CACHE_RULES, DIRECTORY, Unavailable, allowed_kind, identity, offline,
                           open_directory, version)
 else:
     from catalog import Candidate
+    from cleanup import path_batches
     from entries import entries
     from risk import permitted
     from storage import (CACHE_RULES, DIRECTORY, Unavailable, allowed_kind, identity, offline,
@@ -111,15 +113,4 @@ def discover(home, roots, *, timeout=.75, limit=50_000):
 
 
 def batches(plan, selected):
-    """Keep the lsof argument list within the OS limit independently of page size."""
-    budget = min(256 * 1024, os.sysconf("SC_ARG_MAX") // 2)
-    batch, used = [], 0
-    for item in selected:
-        size = len(os.fsencode(plan.roots[item.root].path.joinpath(*item.parts))) + 1
-        if batch and (used + size > budget or len(batch) >= 512):
-            yield batch
-            batch, used = [], 0
-        batch.append(item)
-        used += size
-    if batch:
-        yield batch
+    return path_batches(selected, lambda item: plan.roots[item.root].path.joinpath(*item.parts))

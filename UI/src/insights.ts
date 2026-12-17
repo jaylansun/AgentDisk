@@ -1,19 +1,19 @@
-import { size, sources, type CleanupSource, type Insights, type Purpose, type RiskLevel, type Source, type Subset } from './model'
+import { size, sources, type CleanupSource, type Insights, type PictureKind, type Purpose, type RiskLevel, type Source, type Subset } from './model'
 
-export type Action = 'tasks' | 'logs' | 'media' | 'sessions' | 'timeline' | 'category' | 'safe'
+export type Action = 'tasks' | 'logs' | 'media' | 'sessions' | 'timeline' | 'category' | 'safe' | PictureKind
 export type Suggestion = {
   action: Action, title: string, detail: string, label: string, amount: number, level?: RiskLevel,
-  source?: Source, subset?: Subset, category?: Purpose,
+  source?: Source, subset?: Subset, category?: Purpose, delivered?: boolean, status?: string,
 }
 
 // Explanations are tied to on-disk purpose. Eligibility always comes from the native policy.
 export const purposes: Record<string, [string, string, string]> = {
   working: ['任务工作文件', 'work 和 tmp 可能包含唯一的源码和原始素材。先看交付物，再决定是否还需要编辑。', 'blue'],
   outputs: ['交付物', 'outputs 中的最终文件单独保留，清理工作目录时不会选中。', 'mint'],
-  sessions: ['会话记录', '可在会话中心查看概述。单独移走记录可能无法继续对话，原应用仍可能显示标题。', 'purple'],
+  sessions: ['会话记录', '可按标题、时间和大小核对。移走本地记录后可能无法继续对话，原应用仍可能显示标题。', 'purple'],
   archives: ['归档会话', '可在会话中心按标题核对归档，移走后可能无法继续对话。', 'purple'],
   tools: ['工具输出', '工具返回的大段内容可能被 Claude Code 会话引用，请先核对对应项目。', 'orange'],
-  generated: ['生成图片', '可能是生成结果的唯一副本。先导出要保留的图片，可用本机比对核对相同内容。', 'mint'],
+  generated: ['生成图片', '可能是唯一原图。可预览默认目录内的图片，确认已经另存或不再需要后再手选。', 'mint'],
   attachments: ['附件与粘贴内容', '对话可能引用原始素材。确认已另存再到原应用处理。', 'mint'],
   worktrees: ['Git 工作树', '可能含未提交的修改。请检查分支和本地改动后在原应用管理工作树。', 'blue'],
   shell: ['终端环境快照', '记录会话所用的终端环境。仅凭文件时间无法判断对应会话是否仍需要它。', 'orange'],
@@ -36,59 +36,76 @@ export function composition(values: Record<string, number>) {
 }
 
 export function suggestions(data: Insights, source: CleanupSource, logs: { amount: number, count: number }) {
-  const { tasks, media, pairs } = data
+  const { tasks, media, pairs, pictures: { frames, generated } } = data
   const list: Suggestion[] = []
-  if (source !== 'claude' && tasks.count) {
-    const detail = tasks.delivered === tasks.count
-      ? '已分开交付物 ' + size(tasks.outputs) + '。确认无需再编辑后，手选 work 或 tmp。'
-      : tasks.delivered
-        ? '先看有交付物的 ' + tasks.delivered + ' 个任务（工作文件 ' + size(tasks.deliveredAmount) + '），另有 ' + (tasks.count - tasks.delivered) + ' 个交付目录为空。'
-        : '交付目录为空，工作文件可能是唯一副本。请先检查并备份。'
-    list.push({ action: 'tasks', source: 'codex', level: 'danger', amount: tasks.amount,
-      title: tasks.count + ' 个旧任务的工作文件', detail, label: '核对任务' })
-  }
-  if (source !== 'claude' && media.count) {
-    list.push(pairs.copies ? {
-      action: 'media', source: 'codex', amount: pairs.working,
+  const more: Suggestion[] = []
+  if (source !== 'claude') {
+    if (frames.count) list.push({
+      action: 'frames', source: 'codex', amount: frames.amount,
+      title: frames.groups + ' 组连续图片', label: '预览核对',
+      status: frames.reviewable ? '逐组核对' : '仅预览',
+      detail: frames.count.toLocaleString() + ' 张连续编号的图片，可能是渲染中间帧。' +
+        (frames.reviewable ? '若已导出成片且无需重新编辑，可手选核对。' : '近期写入或受保护的图片仅供查看。'),
+    })
+    if (generated.count) list.push({
+      action: 'generated', source: 'codex', amount: generated.amount,
+      title: generated.count.toLocaleString() + ' 张 AI 生成图片', label: '预览图片',
+      status: generated.reviewable ? '逐张核对' : '仅预览',
+      detail: '可能是唯一原图。保留需要的版本，移走后会话中的图片链接可能失效。',
+    })
+    if (tasks.delivered) list.push({
+      action: 'tasks', source: 'codex', level: 'danger', amount: tasks.deliveredAmount, delivered: true,
+      title: tasks.delivered + ' 个已有交付物的旧任务', label: '核对任务',
+      detail: '保留交付物 ' + size(tasks.outputs) + '。确认无需再编辑后，手选工作文件或临时文件。',
+    })
+    if (tasks.count > tasks.delivered) (tasks.delivered ? more : list).push({
+      action: 'tasks', source: 'codex', level: 'danger', amount: tasks.amount - tasks.deliveredAmount, delivered: false,
+      title: (tasks.count - tasks.delivered) + ' 个未发现交付物的旧任务', label: '核对任务',
+      detail: '交付目录为空，工作文件可能是唯一副本。请先检查并备份。',
+    })
+    if (pairs.copies) list.push({
+      action: 'media', source: 'codex', amount: pairs.working, status: '待比对',
       title: pairs.copies + ' 份可能重复的工作文件', label: '本机比对',
       detail: '同任务的交付物中有同大小媒体。内容一致后，才可手选工作副本。',
-    } : {
-      action: 'media', source: 'codex', amount: media.amount,
+    })
+    else if (media.count) more.push({
+      action: 'media', source: 'codex', amount: media.amount, status: '待比对',
       title: media.groups + ' 组同大小的媒体', label: '查看线索',
-      detail: '涉及 ' + media.count + ' 份文件，没有可与独立交付物核对的旧任务副本。仅供查看。',
+      detail: '仅大小相同，可能包括连续帧。可在本机比对内容，保留原文件。',
+    })
+    if (tasks.recentCount || tasks.held) more.push({
+      action: 'timeline', source: 'codex', title: '保留中的任务文件', label: '查看任务',
+      amount: tasks.recent + tasks.held, detail: '含近期写入、已标记保留或无法完整核对的工作目录。可查看任务构成。',
     })
   }
   if (logs.count) list.push({ action: 'logs', amount: logs.amount, level: 'caution',
     title: logs.count + ' 份历史日志', label: '选择日志', detail: '用于排查运行问题。近期没有故障需要追查时，可手选移走。' })
-
-  const review: Suggestion[] = []
   for (const key of ['codex', 'claude'] as const) {
     if (source !== 'all' && source !== key) continue
     const stats = data.sessions[key]
-    const prefix = sources[key].label
-    if (stats.archivedCount) review.push({ action: 'sessions', source: key, subset: 'archived',
+    if (stats.dormantCount) list.push({
+      action: 'sessions', source: key, subset: 'dormant', amount: stats.dormant, status: '逐条核对',
+      title: stats.dormantCount + ' 个会话长期未写入', label: '查看会话',
+      detail: '超过 30 天没有新写入，含归档。按标题和时间确认哪些对话还需要继续。',
+    })
+    if (stats.archivedCount) more.push({ action: 'sessions', source: key, subset: 'archived',
       title: stats.archivedCount + ' 个会话含归档记录', label: '查看归档', amount: stats.archived,
-      detail: '可按标题和会话概述核对。确认不再需要时，单独删除本地记录。' })
-    if (stats.inactiveCount) review.push({ action: 'sessions', source: key, subset: 'inactive',
-      title: stats.inactiveCount + ' 个会话长期未写入', label: '查看会话', amount: stats.inactive,
-      detail: '超过 30 天没有新写入。仍需继续的对话可以标为保留。' })
-    if (!stats.inactiveCount && !stats.archivedCount && stats.amount > 0 && stats.amount > stats.saved) {
-      review.push({ action: 'sessions', source: key, subset: '',
-        title: prefix + ' 会话记录', label: '查看会话', amount: stats.amount,
+      detail: '仅统计归档文件，可能与长期未写入的会话重叠。移走记录后可能无法继续对话。' })
+    if (!stats.dormantCount && stats.amount > stats.saved) {
+      more.push({ action: 'sessions', source: key, subset: '',
+        title: sources[key].label + ' 会话记录', label: '查看会话', amount: stats.amount,
         detail: '最大会话占 ' + size(stats.largest) + '。需要继续对话时，请保留记录和索引。' })
     }
   }
-  if (source !== 'claude' && (tasks.recentCount || tasks.held)) {
-    review.push({ action: 'timeline', source: 'codex', title: '保留中的任务文件', label: '查看任务',
-      amount: tasks.recent + tasks.held, detail: '含近期写入、已标记保留或无法完整核对的工作目录。可查看任务构成。' })
-  }
-  const useful = ['tools', 'worktrees', 'generated', 'history', 'plugins', 'databases', 'runtime', 'attachments', 'shell']
+  const useful = ['tools', 'worktrees', 'history', 'plugins', 'databases', 'runtime', 'settings', 'attachments', 'shell']
+  if (!generated.count) useful.push('generated')
   for (const row of data.breakdown) {
     if (!row.amount || (source !== 'all' && source !== row.source) || !useful.includes(row.family)) continue
     const [title, detail] = purposes[row.family]
-    review.push({ action: 'category', category: row, source: row.source, title, detail,
+    more.push({ action: 'category', category: row, source: row.source, title, detail,
       amount: row.amount, label: '查看文件' })
   }
-  const prioritized = review.sort((a, b) => b.amount - a.amount)
-  return [...list, ...prioritized.slice(0, 3)]
+  // Explanatory totals can overlap the actionable shortlist. Never add them to the safe amount.
+  const bySize = (a: Suggestion, b: Suggestion) => b.amount - a.amount
+  return [...list.sort(bySize), ...more.sort(bySize)]
 }

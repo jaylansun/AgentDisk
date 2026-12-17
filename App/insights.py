@@ -11,7 +11,7 @@ else:
 
 
 VIDEO = frozenset("mp4 mov mkv webm m4v avi".split())
-IMAGE = frozenset("png jpg jpeg webp heic heif gif tif tiff avif".split())
+IMAGE = frozenset("png jpg jpeg webp heic heif gif tif tiff avif pgm bmp".split())
 AUDIO = frozenset("mp3 wav m4a aac flac ogg aiff".split())
 CODE = frozenset("py swift ts js tsx jsx vue svelte java rb go rs sh c cpp h cs sql html css ipynb".split())
 MEDIA = VIDEO | IMAGE | AUDIO
@@ -147,7 +147,7 @@ class Insights:
     def summary(self, catalog, risk, saved):
         # Count each thread once even when it has multiple rollout files.
         sessions = {key: dict(count=0, amount=0, inactive=0, inactiveCount=0, archived=0, archivedCount=0,
-                              largest=0, saved=0) for key in ("codex", "claude")}
+                              dormant=0, dormantCount=0, largest=0, saved=0) for key in ("codex", "claude")}
         for g in catalog.groups.values():
             if not g.uuid:
                 continue
@@ -157,7 +157,11 @@ class Insights:
             row["largest"] = max(row["largest"], g.amount)
             if g.key in saved:
                 row["saved"] += g.amount
-            elif g.archived:
+                continue
+            if g.modified <= self.cutoff:
+                row["dormant"] += g.amount
+                row["dormantCount"] += 1
+            if g.archived:
                 row["archived"] += g.archived
                 row["archivedCount"] += 1
             elif g.modified <= self.cutoff:
@@ -168,7 +172,7 @@ class Insights:
         pinned = [r for r in old if r["pinned"]]
         delivered = [r for r in todo if r["kept"]]
         return dict(breakdown=self.breakdown(), sessions=sessions, media=catalog.media.summary(),
-                    pairs=catalog.media.summary(risk),
+                    pairs=catalog.media.summary(risk), pictures=catalog.pictures.summary(catalog, risk, saved),
                     tasks=dict(count=len(todo), amount=sum(r["amount"] for r in todo),
                                outputs=sum(r["kept"] for r in todo), delivered=len(delivered),
                                deliveredAmount=sum(r["amount"] for r in delivered),

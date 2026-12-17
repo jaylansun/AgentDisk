@@ -25,7 +25,7 @@ def collect(catalog, days):
     before = date.fromtimestamp(cutoff)
     cursor = catalog.db.execute("""
         SELECT t.rowid AS number, t.fid, t.name, d.name AS day, t.modified, o.amount AS kept,
-               w.name AS child, w.amount, w.files, o.fid AS outputs
+               w.name AS child, w.amount, w.files, o.fid AS outputs, o.rowid AS output_node
         FROM nodes r JOIN nodes d ON d.parent=r.rowid AND d.folder=1
         JOIN nodes t ON t.parent=d.rowid AND t.folder=1
         JOIN nodes o ON o.parent=t.rowid AND o.folder=1 AND o.name='outputs'
@@ -47,7 +47,8 @@ def collect(catalog, days):
             composition = catalog.insights.composition.get((row["day"], row["name"]), {})
             items[number] = dict(number=number, name=row["name"], day=row["day"], modified=row["modified"],
                                  key=key, pinned=key in catalog.saved_tasks, composition=dict(composition),
-                                 kept=row["kept"], outputs=row["outputs"], recent=day > before or row["modified"] > cutoff,
+                                 kept=row["kept"], outputs=row["outputs"], output_node=row["output_node"],
+                                 recent=day > before or row["modified"] > cutoff,
                                  amount=0, held=0, files=0, blocked=0, children=[])
         item = items[number]
         if item["pinned"] or (row["day"], row["name"], row["child"]) in catalog.protected_work:

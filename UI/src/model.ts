@@ -16,10 +16,19 @@ export type Amount = { count: number, amount: number }
 export type QuickOffers = Partial<Record<CleanupSource, Amount & { token: string }>>
 export type Retained = Amount & { name: string, id: string, key: string, source: Source, path: string }
 export type Purpose = Amount & { source: Source, family: string, old: number }
-export type Subset = '' | 'archived' | 'inactive'
+export type Subset = '' | 'archived' | 'inactive' | 'dormant'
+export type PictureKind = 'frames' | 'generated'
+export type PictureUsage = Amount & { groups: number, reviewable: number }
+export type PictureSummary = Record<PictureKind, PictureUsage> & { limited: boolean }
+export type PictureGroup = Amount & {
+  id: string, name: string, folder: string, reveal: string, task: string, kept: number, modified: number,
+  recent: boolean, samples: number[], reason: string, output: string,
+}
+export type PictureSelection = Amount & { ids: string[], page: string }
 export const defaultSessionOrder = 'size'
 export type SessionUsage = Amount & {
-  inactive: number, inactiveCount: number, archived: number, archivedCount: number, largest: number, saved: number,
+  inactive: number, inactiveCount: number, dormant: number, dormantCount: number,
+  archived: number, archivedCount: number, largest: number, saved: number,
 }
 export type MediaSummary = Amount & { groups: number, limited: boolean, logical: number, copies: number, working: number }
 export type ComparedFile = { id: string, path: string, note: string, role: string, target: string, amount: number }
@@ -29,6 +38,7 @@ export type Comparison = Amount & {
   rows: MatchGroup[],
 }
 export type Insights = {
+  pictures: PictureSummary,
   breakdown: Purpose[], sessions: Record<'codex' | 'claude', SessionUsage>, media: MediaSummary, pairs: MediaSummary,
   tasks: Amount & {
     outputs: number, delivered: number, deliveredAmount: number, recent: number, recentCount: number, held: number, pinned: number, pinnedAmount: number,
@@ -41,7 +51,7 @@ export type Eligible = Amount & {
 }
 export type Analysis = {
   status: 'local' | 'available' | 'pending' | 'stopped' | 'done' | 'error', provider?: 'codex' | 'claude',
-  focus?: 'files' | 'tasks' | 'media' | 'sessions', reason?: string, error?: string,
+  focus?: 'files' | 'tasks' | 'media' | 'sessions' | PictureKind, reason?: string, error?: string,
 }
 export type Sample = { when: number, sizes: Record<Source, number> }
 export type Summary = Sample & {
@@ -78,7 +88,7 @@ export type Candidate = {
   path: string, source?: Source, impact: string, risk?: RiskLevel, rebuildable?: boolean, kind?: 'duplicate' | 'work' | 'app' | 'data' | 'profile' | 'codexData',
   files?: number, examples?: string[],
 }
-type InspectionKind = 'session' | 'duplicates' | 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task'
+type InspectionKind = 'session' | 'duplicates' | 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task' | PictureKind
 export type Inspection = {
   token: string, kind: InspectionKind, name: string, rows: Candidate[],
   blocked?: string, protected: { path: string, reason: string, name?: string, amount?: number, revealable?: boolean }[],

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import hashlib
+from itertools import groupby
 import os
 from pathlib import Path
 import secrets
@@ -11,11 +12,11 @@ import time
 from typing import Callable
 
 if __package__:
-    from .cleanup import busy_files, mac_trash
-    from .storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, version
+    from .cleanup import busy_files, mac_trash, path_batches
+    from .storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, validate_file, version
 else:
-    from cleanup import busy_files, mac_trash
-    from storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, version
+    from cleanup import busy_files, mac_trash, path_batches
+    from storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, validate_file, version
 
 
 @dataclass(frozen=True)
@@ -91,12 +92,45 @@ def inventory(path, kind):
     return inspect_tree(path, work=kind == "work", codex_data=kind in ("profile", "codexData"))
 
 
+@dataclass(frozen=True, slots=True)
+class FileInventory:
+    """An exact file version under an anchored, scanned chain of directories."""
+    parents: tuple
+    stamp: tuple
+    amount: int
+    files = 1
+
+    @property
+    def modified(self):
+        return self.stamp[2] / 1e9
+
+    def check(self, parent, name):
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        validate_file(info, self.stamp)
+        if info.st_blocks * 512 != self.amount:
+            raise Unavailable("文件占用已变化，请重新扫描")
+        return info
+
+
+def verify_files(selected):
+    """Each run shares its descriptor only during a single, read-only preflight."""
+    def location(item):
+        if not isinstance(item.inventory, FileInventory):
+            raise Unavailable("无法核实图片位置")
+        return item.path.parent, item.inventory.parents
+
+    for (folder, parents), group in groupby(selected, location):
+        with open_directory(folder, expected=parents) as fd:
+            for item in group:
+                item.inventory.check(fd, item.path.name)
+
+
 @dataclass(frozen=True)
 class Target:
     node: int
     name: str
     path: Path
-    inventory: Inventory
+    inventory: Inventory | FileInventory
     impact: str
     kind: str
     token: str = field(default_factory=lambda: secrets.token_hex(16))
@@ -182,10 +216,19 @@ def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_t
         inspection.check()
         if inspection.verify_batch:
             inspection.verify_batch(selected)
+        pictures = inspection.kind in ("frames", "generated")
+        grouped = pictures and check_idle is idle
+        if pictures:
+            verify_files(selected)
         for item in selected:
-            verify(item)
-            if not check_idle(item.path):
+            if not pictures:
+                verify(item)
+            if not grouped and not check_idle(item.path):
                 raise Unavailable("项目正在使用或无法核实，请退出相关程序后重试")
+        if grouped:
+            for batch in path_batches(selected, lambda item: item.path):
+                if busy_files([item.path for item in batch]) != set():
+                    raise Unavailable("图片正在使用或无法核实，请退出相关程序后重试")
     except (OSError, Unavailable) as exc:
         for item in selected:
             record(item, "skipped", str(exc) if isinstance(exc, Unavailable) else "项目已变化或没有权限", "")
@@ -196,9 +239,13 @@ def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_t
         if not blocked:
             try:
                 inspection.check()
-                with open_directory(item.path.parent) as parent:
-                    info = os.stat(item.path.name, dir_fd=parent, follow_symlinks=False)
-                    verify(item)
+                parents = item.inventory.parents if pictures else ()
+                with open_directory(item.path.parent, expected=parents) as parent:
+                    if pictures:
+                        info = item.inventory.check(parent, item.path.name)
+                    else:
+                        info = os.stat(item.path.name, dir_fd=parent, follow_symlinks=False)
+                        verify(item)
                     if version(os.lstat(item.path)) != version(info):
                         raise Unavailable("项目位置已变化")
                     status, reason, destination = move(item.path, info)

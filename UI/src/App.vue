@@ -6,7 +6,7 @@ import {
 } from '@lucide/vue'
 import { defaultSessionOrder, size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
 import { analyzing, comparing, cancelComparison, connected, moving, notice, progress, quick, refreshVolume, report, scan,
-         scanning, start, stopSessionRead, summarizing, usePage } from './library'
+         scanning, start, stopSessionRead, summarizing, usePage, viewingPicture } from './library'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
 import CleanupResult from './CleanupResult.vue'
@@ -70,7 +70,7 @@ watch(report, () => { focus.value = undefined })
 let previousFocus: HTMLElement | null = null
 
 function openModal(mode: 'settings' | 'search', trigger?: MouseEvent) {
-  if (moving.value || summarizing.value) return
+  if (moving.value || summarizing.value || viewingPicture.value) return
   if (!modal.value) previousFocus = (trigger?.currentTarget ?? document.activeElement) as HTMLElement | null
   modal.value = mode
   query.value = ''
@@ -123,7 +123,7 @@ function showResult(s?: Session) {
 }
 if (props.desktop) {
   const stop = listenToMac(command => {
-    if (modal.value || moving.value) return
+    if (modal.value || viewingPicture.value || moving.value) return
     if (command === 'settings' || command === 'search') return openModal(command)
     if (command === 'scan') return summarizing.value ? stopSessionRead() : comparing.value ? cancelComparison() : scan()
     const target = pages.find(p => p.key === command)
@@ -134,7 +134,8 @@ if (props.desktop) {
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
     page: page.value, quick: review.value?.ticket ?? '', count: Math.min(9999, cleanupCount.value),
-    scanning: scanning.value || !!comparing.value || !!summarizing.value, modal: !!modal.value || moving.value, theme: theme.value, opaque: opaque.value,
+    scanning: scanning.value || !!comparing.value || !!summarizing.value,
+    modal: !!modal.value || viewingPicture.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
 let timer: number | undefined

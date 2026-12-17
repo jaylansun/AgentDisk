@@ -211,6 +211,18 @@ class PlannerTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", json.dumps(result))
         self.assertFalse(self.calls.exists())
 
+    def test_picture_focus_requires_matching_local_counts(self):
+        self.bind("codex")
+        self.summary["Codex"]["待人工核对的旧任务数"] = 0
+        for key, focus in (("连续图片组数", "frames"), ("可供预览的生成图片数", "generated")):
+            answer = json.dumps({"focus": focus, "reason": "先在本机预览图片。"})
+            with patch.object(planner, "run_cli", return_value=answer):
+                self.assertEqual(self.analyze()["status"], "error")
+                self.summary["Codex"][key] = 1
+                self.assertEqual(self.analyze()["focus"], focus)
+                self.summary["Codex"][key] = 0
+        self.assertFalse(self.calls.exists())
+
     def test_rejects_actions_invalid_advice_and_unavailable_focus(self):
         valid = {"focus": "files", "reason": "核对缓存。"}
         self.assertEqual(planner.parse_answer(json.dumps(valid), {"files"}), valid)

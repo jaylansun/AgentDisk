@@ -5,7 +5,10 @@ type Sender = { postMessage: (body: string) => void }
 type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
 type Progress = { files: number, label: string, bytes: number }
 type Cleaning = { done: number, count: number }
-type Reply = { request: number, summarizing?: Cleaning, comparing?: { done: number, total: number }, progress?: Progress, cleaning?: Cleaning, result?: unknown, error?: string, cancelled?: boolean }
+type Reply = {
+  request: number, summarizing?: Cleaning, comparing?: { done: number, total: number }, progress?: Progress,
+  cleaning?: Cleaning, pictures?: Cleaning, result?: unknown, error?: string, cancelled?: boolean,
+}
 type Scan = { volume: Volume, report: Report, eligible: Eligible }
 type Params = Record<string, unknown>
 const channel = (window as Host).webkit?.messageHandlers?.agentDiskData
@@ -24,6 +27,8 @@ export const moving = ref(false)
 export const comparing = ref<Reply['comparing']>()
 export const summarizing = ref<Cleaning>()
 export const cleaning = ref<Cleaning>()
+export const pictureProgress = ref<Cleaning>()
+export const viewingPicture = ref(false)
 export const quick = shallowRef<QuickOffers>()
 export const analysis = shallowRef<Analysis>({ status: 'local' })
 export const analyzing = computed(() => analysis.value.status === 'pending')
@@ -40,6 +45,10 @@ window.addEventListener('agentdisk:data', event => {
   }
   if (data.comparing) {
     if (comparing.value) comparing.value = data.comparing
+    return
+  }
+  if (data.pictures) {
+    if (moving.value) pictureProgress.value = data.pictures
     return
   }
   if (data.cleaning) {
@@ -101,6 +110,7 @@ export async function analyze(prompt = false) {
   if (!snapshot.value || scanning.value || moving.value || analyzing.value) return
   const insights = eligible.value.insights
   if (!eligible.value.count && !eligible.value.taskCount && !insights?.media.count &&
+      !insights?.pictures.frames.count && !insights?.pictures.generated.count &&
       !insights?.sessions.claude.inactiveCount && !insights?.sessions.codex.inactiveCount && !insights?.sessions.codex.archivedCount) {
     analysis.value = { status: 'local' }
     return
@@ -126,6 +136,7 @@ export function updateEligible(next: Eligible) {
 export async function finishMove(token: string, reviewed: (result: MoveOutcome) => void) {
   moving.value = true
   const confirmed = await call<MoveOutcome | false>('confirm', { snapshot: snapshot.value, token })
+  pictureProgress.value = undefined
   moving.value = false
   if (confirmed === false) {
     notice.value = '已取消，未移动任何文件'

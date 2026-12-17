@@ -1,16 +1,14 @@
 """Session-specific permissions. A digest never grants the right to move data."""
 
-from contextlib import contextmanager
 import os
-import stat
 
 if __package__:
     from .session_brief import Brief, sample
-    from .storage import Cancelled, LABELS, Unavailable, offline, open_directory, overlaps, session_info, version
+    from .storage import Cancelled, LABELS, Unavailable, checked_stream, open_directory, overlaps, session_info, validate_file
     from .targets import Inspection
 else:
     from session_brief import Brief, sample
-    from storage import Cancelled, LABELS, Unavailable, offline, open_directory, overlaps, session_info, version
+    from storage import Cancelled, LABELS, Unavailable, checked_stream, open_directory, overlaps, session_info, validate_file
     from targets import Inspection
 
 
@@ -58,26 +56,6 @@ def members(catalog, group, *, main_only):
     return ids
 
 
-def validate(info, stamp):
-    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-            or offline(info) or version(info) != stamp):
-        raise Unavailable(CHANGED)
-
-
-@contextmanager
-def checked_stream(path, parents, stamp):
-    with open_directory(path.parent, expected=parents) as folder:
-        validate(os.stat(path.name, dir_fd=folder, follow_symlinks=False), stamp)
-        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        with os.fdopen(os.open(path.name, flags, dir_fd=folder), "rb", buffering=0) as stream:
-            validate(os.fstat(stream.fileno()), stamp)
-            yield stream
-            validate(os.fstat(stream.fileno()), stamp)
-    # A concurrent rename may have detached a still-valid descriptor.
-    with open_directory(path.parent, expected=parents) as folder:
-        validate(os.stat(path.name, dir_fd=folder, follow_symlinks=False), stamp)
-
-
 def location(catalog, group, node):
     root = catalog.roots[group.record_root]
     chain = catalog.ancestry(node)
@@ -96,13 +74,13 @@ def location(catalog, group, node):
 def checked_path(catalog, group, node):
     path, parents, stamp = location(catalog, group, node)
     with open_directory(path.parent, expected=parents) as folder:
-        validate(os.stat(path.name, dir_fd=folder, follow_symlinks=False), stamp)
+        validate_file(os.stat(path.name, dir_fd=folder, follow_symlinks=False), stamp, CHANGED)
     return path
 
 
 def read_record(catalog, group, node, brief, checkpoint):
     path, parents, stamp = location(catalog, group, node)
-    with checked_stream(path, parents, stamp) as stream:
+    with checked_stream(path, parents, stamp, CHANGED) as stream:
         sample(stream, path.suffix == ".zst", stamp[1], brief, group.source, group.uuid, checkpoint)
 
 

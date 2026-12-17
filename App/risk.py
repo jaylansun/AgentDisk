@@ -112,8 +112,11 @@ class RiskIndex:
         item = self.active.get(row["rowid"])
         return item.risk if item else "protected"
 
-    def task_page(self, offset=0):
-        return tasks.page(self.catalog, *self.tasks, offset)
+    def task_page(self, offset=0, *, delivered=None):
+        rows, recent, count = self.tasks
+        if delivered is not None:
+            rows = [r for r in rows if bool(r["kept"]) == delivered and r["files"]]
+        return tasks.page(self.catalog, rows, recent, count, offset)
 
     def public(self):
         all_data = self.scopes["all"]

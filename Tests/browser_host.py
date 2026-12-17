@@ -14,7 +14,8 @@ from App.cleanup import execute
 from App.library import Library
 from App.storage import Unavailable
 from App.targets import execute_targets
-from sample_data import CLAUDE_RECORD, RECORD, age_tree, app_bundle, app_data, install_peers, old_task, populate, put, native_sessions, sessions, title_index
+from sample_data import (CLAUDE_RECORD, RECORD, age_tree, app_bundle, app_data, install_peers, old_task,
+                         populate, put, native_sessions, picture_samples, sessions, title_index)
 
 
 class Preferences:
@@ -63,6 +64,12 @@ def main(home):
     agent = planner.Planner(home, preferences, lambda *args: "auto")
     earlier = old_task(home)
     old_task(home, "最近的任务", days=1)
+    if scenario == "pictures":
+        preferences.mode = "local"
+        picture_samples(home)
+        empty = old_task(home, "待整理草稿", outputs=False)
+        (empty / "outputs").mkdir()
+        age_tree(empty, 15)
     if scenario == "discovery":
         sample = b"v" * (1024 * 1024)
         put(earlier, "work/render.mp4", sample)

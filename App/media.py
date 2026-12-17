@@ -7,16 +7,15 @@ from functools import partial
 from hashlib import sha256
 import os
 import re
-import stat
 import time
 
 if __package__:
     from .insights import MEDIA
-    from .storage import Cancelled, Unavailable, UUID, offline, open_directory, overlaps, version
+    from .storage import Cancelled, Unavailable, UUID, open_directory, overlaps, validate_file, version
     from .targets import Inspection, inspect_tree
 else:
     from insights import MEDIA
-    from storage import Cancelled, Unavailable, UUID, offline, open_directory, overlaps, version
+    from storage import Cancelled, Unavailable, UUID, open_directory, overlaps, validate_file, version
     from targets import Inspection, inspect_tree
 
 
@@ -35,16 +34,10 @@ class MediaFile:
     task: tuple
 
 
-def validated(info, item):
-    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-            or offline(info) or version(info) != item.stamp):
-        raise Unavailable("文件已变化，已跳过")
-
-
 def current(catalog, item):
     path = catalog.reveal(catalog.token(item.node))
     with open_directory(path.parent) as folder:
-        validated(os.stat(path.name, dir_fd=folder, follow_symlinks=False), item)
+        validate_file(os.stat(path.name, dir_fd=folder, follow_symlinks=False), item.stamp)
     return path
 
 
@@ -55,7 +48,7 @@ def fingerprint(catalog, item, cancel, tick):
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
         fd = os.open(path.name, flags, dir_fd=folder)
         try:
-            validated(os.fstat(fd), item)
+            validate_file(os.fstat(fd), item.stamp)
             remaining = item.stamp[1]
             result = sha256()
             while remaining:
@@ -67,8 +60,8 @@ def fingerprint(catalog, item, cancel, tick):
                 remaining -= len(chunk)
                 result.update(chunk)
                 tick(len(chunk))
-            validated(os.fstat(fd), item)
-            validated(os.stat(path.name, dir_fd=folder, follow_symlinks=False), item)
+            validate_file(os.fstat(fd), item.stamp)
+            validate_file(os.stat(path.name, dir_fd=folder, follow_symlinks=False), item.stamp)
         finally:
             os.close(fd)
     return result.digest()

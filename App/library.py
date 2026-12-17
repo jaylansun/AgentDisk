@@ -13,6 +13,8 @@ if __package__:
     from .catalog import Catalog, PAGE
     from .cleanup import execute
     from .journal import Journal
+    from .pictures import PICTURE_KINDS
+    from .picture_review import PicturePage
     from .storage import Cancelled, LABELS, RETENTION_DAYS, Unavailable, roots, volume
     from .targets import execute_targets
 else:
@@ -24,6 +26,8 @@ else:
     from catalog import Catalog, PAGE
     from cleanup import execute
     from journal import Journal
+    from pictures import PICTURE_KINDS
+    from picture_review import PicturePage
     from storage import Cancelled, LABELS, RETENTION_DAYS, Unavailable, roots, volume
     from targets import execute_targets
 
@@ -60,7 +64,7 @@ class Library:
         self.target_mover = target_mover
         self.applications = Applications(self.home, system=home is None)
         self.catalog = self.extra = self.plan = self.inspection = None
-        self.risk = self.quick = self.comparison = None
+        self.risk = self.quick = self.comparison = self.pictures = None
         self.hold_next_scan = set()
         self.task_reviews = {}
         self.journal = Journal(self.home)
@@ -73,7 +77,7 @@ class Library:
         self.journal.db.close()
 
     def reset_reviews(self):
-        self.plan = self.inspection = self.comparison = None
+        self.plan = self.inspection = self.comparison = self.pictures = None
         self.task_reviews.clear()
 
     def scan(self, cancel, progress, extra):
@@ -141,7 +145,7 @@ class Library:
             for batch in safe_cleanup.batches(plan, selected):
                 results = []
                 self.mover(plan, batch, record)
-                self.journal.record_cache_batch(op, results)
+                self.journal.record_batch(op, results)
                 done += len(batch)
                 progress(done, len(selected))
             self.journal.end(op, free_space())
@@ -190,7 +194,7 @@ class Library:
         require(all(g.files > g.subrecords for g in groups))
         return session_records.summarize(c, groups, self.aliases, authorize, cancel, progress)
 
-    def request(self, op, args):
+    def request(self, op, args, *, picture_progress=None):
         if op == "boot":
             fields(args)
             if self.quick is None and not self.hold_next_scan:
@@ -221,7 +225,7 @@ class Library:
             args.setdefault("anchor", "")
             args.setdefault("subset", "")
             fields(args, scope=str, order=str, query=str, minimum=int, offset=int, anchor=str, subset=str)
-            require(args["subset"] in ("", "inactive", "archived"))
+            require(args["subset"] in ("", "inactive", "dormant", "archived"))
             require(args["scope"] in (*LABELS, "saved", "all", "search"))
             require(args["order"] in ("recent", "size", "created"))
             require(args["minimum"] in (0, 1, 10, 100, 1024))
@@ -296,7 +300,9 @@ class Library:
             def mib(amount):
                 return round(amount / 1048576, 3)
             data = {}
-            sessions = c.insights.summary(c, self.risk, self.saved)["sessions"]
+            insights = c.insights.summary(c, self.risk, self.saved)
+            sessions = insights["sessions"]
+            pictures = insights["pictures"]
             for source in ("codex", "claude"):
                 group = {"占用 MiB": mib(c.sizes[source])}
                 rows = self.choices(1, source)
@@ -315,9 +321,36 @@ class Library:
                 "受保护工作区 MiB": mib(old["held"]),
                 "近期任务数": old["recentCount"],
                 "近期工作区 MiB": mib(old["recent"]),
-                "未比对的同大小媒体数": c.media.summary()["count"],
+                "未比对的同大小媒体数": insights["media"]["count"],
+                "连续图片组数": pictures["frames"]["groups"],
+                "连续图片 MiB": mib(pictures["frames"]["amount"]),
+                "可供预览的生成图片数": pictures["generated"]["count"],
             })
             return data
+        if op == "picturePage":
+            fields(args, category=str, offset=int)
+            require(args["category"] in PICTURE_KINDS)
+            self.reset_reviews()
+            self.pictures = PicturePage(c, **args)
+            return self.pictures.public(self.risk, self.saved)
+        if op == "releasePictures":
+            fields(args, page=str)
+            if self.pictures and args["page"] == self.pictures.token:
+                self.pictures = None
+                if self.inspection and self.inspection.kind in PICTURE_KINDS:
+                    self.plan = self.inspection = None
+            return True
+        if op == "pictureThumbnail":
+            fields(args, page=str, id=str, index=int, large=bool)
+            require(self.pictures and self.pictures.token == args["page"])
+            return self.pictures.preview(args["id"], args["index"], args["large"])
+        if op == "previewPictures":
+            self.plan = None
+            fields(args, page=str, ids=list)
+            require(self.pictures and self.pictures.token == args["page"])
+            review = self.pictures.inspect(args["ids"], self.risk, self.saved)
+            self.inspection = review
+            return self.prepare([(review, review.targets)])
         if op in ("mediaPage", "mediaMembers"):
             fields(args, inspection=str, offset=int, **({"group": int} if op == "mediaMembers" else {}))
             require(self.comparison and self.inspection is self.comparison.inspection
@@ -347,9 +380,13 @@ class Library:
             return self.eligible()
         if op == "tasks":
             args.setdefault("days", tasks.AGES[0])
+            if "delivered" in args:
+                require(type(args["delivered"]) is bool)
+            delivered = args.pop("delivered", None)
             fields(args, days=int, offset=int)
             if args["days"] == tasks.AGES[0]:
-                return self.risk.task_page(args["offset"])
+                return self.risk.task_page(args["offset"], delivered=delivered)
+            require(delivered is None)
             return tasks.summary(c, **args)
         if op == "applications":
             fields(args)
@@ -406,7 +443,7 @@ class Library:
         if op == "previewTargets":
             self.plan = None
             fields(args, inspection=str, ids=list)
-            require(self.inspection and self.inspection.kind != "session")
+            require(self.inspection and self.inspection.kind not in ("session", *PICTURE_KINDS))
             selected = self.inspection.select(args["inspection"], args["ids"])
             return self.prepare([(self.inspection, selected)])
         if op == "preview":
@@ -460,7 +497,19 @@ class Library:
             operation = self.journal.begin_paths(
                 ((x.node, row["path"], row["amount"]) for x, row in zip(items, rows)), free_space(), kind)
             try:
+                pending = []
+                if kind == "frames" and picture_progress:
+                    picture_progress(0, len(rows))
+
                 def record(item, status, reason, destination):
+                    if kind == "frames":
+                        pending.append((item, status, reason, destination))
+                        if len(pending) == PAGE:
+                            self.journal.record_batch(operation, pending)
+                            pending.clear()
+                            if picture_progress:
+                                picture_progress(-item.node, len(rows))
+                        return
                     retain = (kind == "codexUninstall" and item.kind != "app" and status in ("failed", "skipped"))
                     self.journal.record(operation, item, status, reason, destination,
                                         fingerprint=item.inventory.stamp if retain else None)
@@ -469,6 +518,10 @@ class Library:
                         self.target_mover(review, selected, record)
                     else:
                         self.mover(c, selected, record)
+                if pending:
+                    self.journal.record_batch(operation, pending)
+                    if picture_progress:
+                        picture_progress(len(rows), len(rows))
                 self.journal.end(operation, free_space())
                 return self.journal.outcome(operation)
             finally:
@@ -479,12 +532,18 @@ class Library:
         return [x.public() if review else self.candidate(x) for review, items in batches for x in items]
 
     def prepare(self, batches):
-        require(0 < sum(len(items) for _, items in batches) <= PAGE)
+        count = sum(len(items) for _, items in batches)
+        # Only a complete server-built run can exceed the general selection cap.
+        review, targets = batches[0] if len(batches) == 1 else (None, None)
+        run = review and review.kind == "frames" and targets is review.targets
+        require(count > 0 and (count <= PAGE or run))
         # File node IDs are positive. Give each reviewed directory a distinct
         # negative receipt key, including work/tmp from different tasks.
-        keys = iter(range(-1, -PAGE - 1, -1))
+        keys = iter(range(-1, -count - 1, -1))
         groups = [(review, [replace(item, node=next(keys)) for item in items] if review else items)
                   for review, items in batches]
         token = secrets.token_hex(16)
         self.plan = (token, time.monotonic() + 120, groups)
+        if review and review.kind in PICTURE_KINDS:
+            return dict(token=token)  # Native confirmation owns the exact list of paths.
         return dict(token=token, rows=self.plan_rows(groups))

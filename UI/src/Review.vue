@@ -6,14 +6,16 @@ import Suggestions from './Suggestions.vue'
 import SpaceUsage from './SpaceUsage.vue'
 import TaskTimeline from './TaskTimeline.vue'
 import MediaReview from './MediaReview.vue'
+import PictureReview from './PictureReview.vue'
 import { ChevronDown, ChevronRight, CircleCheck, FolderSearch, ScanLine, Sparkles, Trash2 } from '@lucide/vue'
 import {
   size, sources, total, when, type Candidate, type CleanupSource, type DiskView, type MoveOutcome,
-  type ComparedFile, type OldTask, type Purpose, type Subset, type RiskLevel, type Scope, type WorkSelection,
+  type ComparedFile, type OldTask, type PictureKind, type PictureSelection, type Purpose, type Subset,
+  type RiskLevel, type Scope, type WorkSelection,
 } from './model'
 import {
   analysis, analyze, analyzing, call, cleaning, cleanSafe, comparing, eligible, finishMove, moving, notice, preparing, progress,
-  quick, report, reveal, scan, scanning, snapshot, stopAnalysis, usePage,
+  pictureProgress, quick, report, reveal, scan, scanning, snapshot, stopAnalysis, usePage,
 } from './library'
 import { risk, riskOrder } from './risk'
 import RiskFiles from './RiskFiles.vue'
@@ -29,7 +31,11 @@ const tabs = [
   { value: 'risk', label: '风险分级' },
 ]
 const view = ref('suggestions')
-const tab = computed(() => view.value === 'media' ? 'suggestions' : view.value === 'timeline' ? 'usage' : view.value)
+const pictureKind = computed<PictureKind | undefined>(() =>
+  view.value === 'frames' || view.value === 'generated' ? view.value : undefined)
+const pictures = ref<PictureSelection>()
+const tab = computed(() => view.value === 'media' || pictureKind.value ? 'suggestions' : view.value === 'timeline' ? 'usage' : view.value)
+const delivered = ref<boolean>()
 const category = ref<Purpose>()
 const media = ref<InstanceType<typeof MediaReview>>()
 const copies = ref<ComparedFile[]>([])
@@ -52,11 +58,11 @@ const retained = computed(() => eligible.value.retained?.filter(row => !filtered
 const offer = computed(() => quick.value?.[source.value])
 const safe = computed(() => levels.value?.safe ?? offer.value ?? (quick.value ? { count: 0, amount: 0 } : undefined))
 const ticket = computed(() => {
-  if (moving.value || view.value === 'media' || selection.value.length || (report.value && scanning.value)) return ''
+  if (moving.value || pictureKind.value || view.value === 'media' || selection.value.length || (report.value && scanning.value)) return ''
   return offer.value?.token ?? ''
 })
 const { data: tasks, offset: taskOffset, busy: loadingTasks, load: loadTasks } = usePage<OldTask>('tasks',
-  () => expanded.value.has('danger') ? {} : undefined)
+  () => expanded.value.has('danger') ? (delivered.value == null ? {} : { delivered: delivered.value }) : undefined)
 const provider = computed(() => analysis.value.provider && sources[analysis.value.provider].label)
 const agentResult = computed(() => analysis.value.status === 'done')
 const headline = computed(() => {
@@ -76,6 +82,8 @@ const advice = computed(() => {
 function navigate(target: string, item?: Purpose) {
   if (disabled.value || selection.value.length) return
   category.value = item
+  pictures.value = undefined
+  delivered.value = undefined
   view.value = target
   expanded.value.clear()
   home.value?.closest('.workspace')?.scrollTo(0, 0)
@@ -84,20 +92,23 @@ function navigate(target: string, item?: Purpose) {
 function switchTab(value: string | null) {
   if (value && tabs.some(t => t.value === value)) navigate(value)
 }
-function openRisk(level: RiskLevel) {
+function openRisk(level: RiskLevel, hasOutput?: boolean) {
   if (disabled.value || selection.value.length) return
   navigate('risk')
+  delivered.value = hasOutput
   if (levels.value?.[level].count) expanded.value.add(level)
   nextTick(() => home.value?.querySelector<HTMLElement>('.tier-' + level)?.scrollIntoView({ block: 'start' }))
 }
 function openSuggestion(item: Suggestion) {
   if (disabled.value || selection.value.length) return
-  if (item.level) return openRisk(item.level)
+  if (item.level) return openRisk(item.level, item.delivered)
+  if (item.action === 'frames' || item.action === 'generated') return navigate(item.action)
   if (item.action === 'sessions' && item.source) return emit('sessions', item.source, item.subset ?? '')
   if (item.action === 'category') return navigate('usage', item.category)
   if (item.action === 'timeline' || item.action === 'media') navigate(item.action)
 }
 function clear() {
+  pictures.value = undefined
   copies.value = []
   cacheRows.value = []
   logRows.value = []
@@ -112,12 +123,25 @@ watch([source, scanning, snapshot], () => {
   clear()
   expanded.value.clear()
   category.value = undefined
-  if (view.value === 'timeline' || view.value === 'media') view.value = 'suggestions'
+  delivered.value = undefined
+  if (pictureKind.value || view.value === 'timeline' || view.value === 'media') view.value = 'suggestions'
 })
 function runSafe(token: string, grant: string) {
   if (token && token === ticket.value) void cleanSafe(token, grant, result => emit('reviewed', result))
 }
 defineExpose({ ticket, runSafe })
+
+async function submitPictures() {
+  const selected = pictures.value
+  if (!selected || disabled.value || !pictureKind.value) return
+  moving.value = true
+  notice.value = ''
+  const plan = await call<{ token: string }>('previewPictures', {
+    snapshot: snapshot.value, page: selected.page, ids: selected.ids,
+  })
+  if (!plan) { moving.value = false; clear(); return }
+  await finishMove(plan.token, result => emit('reviewed', result))
+}
 
 async function submit() {
   if (!selection.value.length || disabled.value || remaining.value < 0) return
@@ -138,7 +162,7 @@ async function submit() {
 
 <template>
   <section ref="home" class="review-view checklist cleanup-plan">
-    <Overview :glass="glass" :safe="safe" :enabled="!!ticket" @disk="emit('disk', $event)" @clean="runSafe(ticket, '')"/>
+    <Overview v-if="!pictureKind" :glass="glass" :safe="safe" :enabled="!!ticket" @disk="emit('disk', $event)" @clean="runSafe(ticket, '')"/>
     <slot/>
     <div v-if="!report && !cleaning" class="empty startup">
       <p v-if="preparing" role="status">正在检查可重建缓存…</p>
@@ -150,7 +174,7 @@ async function submit() {
       <button v-else class="pill neutral" @click="scan()"><ScanLine :size="16"/>扫描本机 Agent 目录</button>
     </div>
     <template v-if="report && levels">
-      <div class="section-heading review-heading">
+      <div v-if="!pictureKind" class="section-heading review-heading">
         <div :inert="disabled || !!selection.length" class="view-switch">
           <GlassTabs v-if="glass" class="plan-tabs" :model-value="tab" :options="tabs" label="清理视图"
             highlight-class-name="tab-highlight" @update:model-value="switchTab"/>
@@ -182,9 +206,11 @@ async function submit() {
         <Suggestions v-if="view === 'suggestions'" :glass="glass" :key="source" :data="insights" :source="source" :disabled="disabled"
           :logs="levels.caution" @open="openSuggestion"/>
         <SpaceUsage v-else-if="view === 'usage'" :key="source + (category?.family ?? '')" :source="source"
-          :rows="insights.breakdown" :start="category" @tasks="navigate('timeline')"
+          :rows="insights.breakdown" :start="category" :pictures="insights.pictures" @pictures="navigate($event)" @tasks="navigate('timeline')"
           @sessions="(key, group) => emit('sessions', key, group)"/>
         <TaskTimeline v-else-if="view === 'timeline'" @back="navigate('usage')" @review="openRisk('danger')"/>
+        <PictureReview v-else-if="pictureKind" v-model="pictures" :key="pictureKind" :kind="pictureKind"
+          :summary="insights.pictures" @back="navigate('suggestions')"/>
         <MediaReview v-else-if="view === 'media'" ref="media" v-model="copies" :summary="insights.media" :pairs="insights.pairs"
           @back="navigate('suggestions')"/>
       </template>
@@ -208,15 +234,31 @@ async function submit() {
               :remaining="remaining" :disabled="disabled"/>
             <RiskFiles v-else-if="level === 'caution'" v-model="logRows" :source="source" :level="level"
               :remaining="remaining" :disabled="disabled"/>
-            <OldTasks v-else-if="level === 'danger'" v-model="work" :data="tasks" :offset="taskOffset"
-              :busy="loadingTasks" :at-limit="remaining <= 0" @load="loadTasks"/>
+            <template v-else-if="level === 'danger'">
+              <div v-if="delivered != null" class="session-filter">
+                <span>{{ delivered ? '已有交付物' : '未发现交付物' }} · 工作文件 {{ size(tasks.amount) }}</span>
+                <button class="link-button" :disabled="disabled || !!work.length" @click="delivered = undefined">显示全部旧任务</button>
+              </div>
+              <OldTasks :key="String(delivered)" v-model="work" :data="tasks" :offset="taskOffset"
+                :busy="loadingTasks" :at-limit="remaining <= 0" @load="loadTasks"/>
+            </template>
             <template v-else>
-              <p class="secondary">仅统计下列位置中受保护的文件。自选目录和用途不明的文件始终保留。</p>
+              <p class="secondary">以下位置按默认保护范围统计。可单独核对图片和会话，配置、数据库和交付物始终保留。</p>
               <div v-for="entry in retained" :key="entry.key" class="retained-row">
                 <Mark :kind="entry.source"/>
                 <span>{{ entry.name }}<small class="selectable" :title="entry.path">
                   {{ entry.count.toLocaleString() }} 个文件 · {{ entry.path }}
                 </small></span>
+                <div v-if="insights && (entry.key === 'work' || entry.key === 'codex' || entry.key === 'claude')" class="retained-actions">
+                  <button v-if="entry.key === 'work' && insights.pictures.frames.count" class="link-button"
+                    :disabled="disabled || !!selection.length" @click="navigate('frames')">预览连续图片</button>
+                  <button v-if="entry.key === 'codex' && insights.pictures.generated.count" class="link-button"
+                    :disabled="disabled || !!selection.length" @click="navigate('generated')">预览生成图片</button>
+                  <button v-if="(entry.key === 'codex' || entry.key === 'claude') && insights.sessions[entry.key].count"
+                    class="link-button" :disabled="disabled || !!selection.length" @click="emit('sessions', entry.source, '')">按会话查看</button>
+                  <button v-if="entry.key === 'work' && insights.tasks.recentCount" class="link-button"
+                    :disabled="disabled || !!selection.length" @click="navigate('timeline')">按任务查看</button>
+                </div>
                 <b>{{ size(entry.amount) }}</b>
                 <button class="finder" :aria-label="'在 Finder 中查看 ' + entry.name" @click="reveal(entry.id)">
                   <FolderSearch :size="16"/>
@@ -229,7 +271,18 @@ async function submit() {
       <div class="review-buttons">
         <span v-if="progress" class="scan-state" role="status"><progress/>{{ progress.label }} · {{ progress.files.toLocaleString() }} 个文件</span>
         <span v-else-if="cleaning" role="status">正在核对文件，跳过占用或已变化的项目…</span>
+        <span v-else-if="pictureProgress" role="status" class="scan-state">
+          <progress :max="pictureProgress.count" :value="pictureProgress.done" aria-label="连续图片处理进度"/>
+          正在处理连续图片 {{ pictureProgress.done }} / {{ pictureProgress.count }}
+        </span>
         <span v-else-if="moving" role="status">正在核对所选项目…</span>
+        <template v-else-if="pictures">
+          <span aria-live="polite">已选 {{ pictureKind === 'frames' ? '1 组 · ' : '' }}{{ pictures.count.toLocaleString() }} 张 · <b>{{ size(pictures.amount) }}</b></span>
+          <button class="link-button" :disabled="disabled" @click="clear">清空选择</button>
+          <button class="pill primary" :disabled="disabled" @click="submitPictures">
+            <Trash2 :size="15"/>移入废纸篓…
+          </button>
+        </template>
         <template v-else-if="selection.length">
           <span aria-live="polite">已选 {{ selection.length }} 项 · <b>{{ size(amount) }}</b>{{ remaining <= 0 ? '（已达上限）' : '' }}</span>
           <button class="link-button" :disabled="disabled" @click="clear">清空选择</button>
@@ -238,11 +291,14 @@ async function submit() {
           </button>
         </template>
         <template v-else>
-          <span class="scan-summary">
+          <span v-if="pictureKind" class="picture-hint">
+            {{ pictureKind === 'frames' ? '每次核对一组，保留交付物和共享文件。' : '只处理本页手选的原图，保留会话和附件。' }}
+          </span>
+          <span v-else class="scan-summary">
             <CircleCheck :size="14"/>{{ report.complete ? '扫描于' : '部分未读' }} {{ when(report.when) }}
             <button v-if="total(report.skips)" class="link-button" @click="emit('disk', 'all')">跳过 {{ total(report.skips) }} 项</button>
           </span>
-          <button class="link-button" :disabled="disabled" @click="emit('disk', source, 'largest')">查看大文件<ChevronRight :size="14"/></button>
+          <button v-if="!pictureKind" class="link-button" :disabled="disabled" @click="emit('disk', source, 'largest')">查看大文件<ChevronRight :size="14"/></button>
         </template>
       </div>
     </template>

@@ -92,6 +92,13 @@ class DataBridge(NS.NSObject):
         warning = "不会清空废纸篓，磁盘可用空间可能不变。"
         if any(row.get("kind") == "work" for row in rows):
             warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。" + warning
+        if rows[0].get("kind") == "frame":
+            title = f"将这一组 {len(rows)} 张连续图片移入废纸篓？"
+            warning = ("编号连续只是线索。将移走整组，包括未预览的图片，可能影响重新渲染。"
+                       "保留原目录、其他工作文件和 outputs。" + warning)
+        if rows[0].get("kind") == "generated":
+            title = f"将这 {len(rows)} 张生成原图移入废纸篓？"
+            warning = "图片可能是唯一副本，相关会话中的原图链接可能失效。保留会话记录和附件。" + warning
         if rows[0].get("kind") == "duplicate":
             warning = "保留同任务的 outputs 副本。工作文件被移走后，脚本中的原路径可能失效。" + warning
         if rows[0].get("kind") == "transcript":
@@ -242,6 +249,16 @@ class DataBridge(NS.NSObject):
                 def moving(done, count):
                     AppHelper.callAfter(self.send, dict(cleaning=dict(done=done, count=count)))
                 result = self.library.clean_safe(args["ticket"], moving)
+            elif op == "confirm":
+                next_update = 0
+
+                def pictures(done, count):
+                    nonlocal next_update
+                    if done == count or time.monotonic() >= next_update:
+                        AppHelper.callAfter(self.send, dict(pictures=dict(done=done, count=count)))
+                        next_update = time.monotonic() + .25
+
+                result = self.library.request(op, args, picture_progress=pictures)
             elif op == "agentStatus":
                 fields(args)
                 result = self.planner.status()

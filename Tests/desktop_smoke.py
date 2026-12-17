@@ -19,7 +19,8 @@ from App.catalog import Catalog
 from App.cleanup import execute
 from App.targets import execute_targets
 from App.chrome import PAGES
-from sample_data import install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task, populate, native_sessions, sessions, title_index
+from sample_data import (install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task,
+                         populate, native_sessions, picture_samples, sessions, title_index)
 from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
@@ -190,7 +191,7 @@ def check_search_surface(window):
         js("document.querySelector('#text-probe')?.remove()")
 
 
-def main(*, startup=False, media=False, records=False):
+def main(*, startup=False, media=False, records=False, pictures=False):
     suite = "app.agentdisk.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
     temp = tempfile.TemporaryDirectory()
@@ -202,6 +203,9 @@ def main(*, startup=False, media=False, records=False):
         code, claude = sessions(home)
         index = title_index(home)
         native_sessions(home)
+    if pictures:
+        preferences.setObject_forKey_("local", "cleanupAnalyzer")
+        recent = picture_samples(home)
     if media:
         preferences.setObject_forKey_("local", "cleanupAnalyzer")
         sample = b"media" * 220000
@@ -943,9 +947,90 @@ def main(*, startup=False, media=False, records=False):
         assert (home / CACHE).exists() and not calls.exists()
         print("media review", len(checks), "checks passed")
 
+    def verify_pictures():
+        def answer(code):
+            on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), code))
+
+        def move(path, _):
+            assert path.parent == recent / "work/frames"
+            destination = home / "test-trash" / path.name
+            destination.parent.mkdir(exist_ok=True)
+            path.rename(destination)
+            return "moved", "已核对", str(destination)
+
+        def mover(review, selected, record):
+            assert review.kind == "frames" and len(selected) == 64
+            execute_targets(review, selected, record, check_idle=lambda path: path.is_relative_to(home), move=move)
+
+        def sheet_contains(c, title, text):
+            if not c.window.attachedSheet():
+                return False
+            views = [c.window.attachedSheet().contentView()]
+            for view in views:
+                views.extend(view.subviews())
+            return (any(title in v.stringValue() for v in views if isinstance(v, NS.NSTextField))
+                    and any(text in v.string() and str(recent / "outputs") not in v.string()
+                            for v in views if isinstance(v, NS.NSTextView) and not v.isEditable()))
+
+        expect("picture suggestions", lambda: js("!!document.querySelector('[data-action=frames] button')"))
+        window.data_bridge.library.target_mover = mover
+        assert window.data_bridge.library.pictures is None
+        js("document.querySelector('[data-action=frames] button').click()")
+        expect("ImageIO PGM samples visible", lambda: js("""
+          document.querySelectorAll('.picture-sample img').length === 3 &&
+          [...document.querySelectorAll('.picture-sample img')].every(i=>i.naturalWidth>0)
+        """))
+        native("no automatic cache action in review", lambda c: c.buttons["quick"].isHidden())
+        expect("focused picture view", lambda: js("!document.querySelector('.overview,.plan-tabs')"))
+        expect("no preselected images", lambda: js("""
+          !document.querySelector('.picture-choice input:checked') &&
+          document.querySelector('.picture-choice')?.innerText.includes('近期任务')
+        """))
+        js("document.querySelector('.picture-sample').click()")
+        expect("larger preview", lambda: js("document.querySelector('dialog[open] img')?.naturalWidth > 0"))
+        native("toolbar does not cover preview", lambda c: c.actions.isHidden() and c.state["modal"])
+        js("document.querySelector('dialog').close(); document.querySelector('.picture-choice input').click()")
+        expect("group selected", lambda: js("!!document.querySelector('.review-buttons .primary')"))
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("exact group and paths", lambda c: sheet_contains(c, "64 张连续图片", "clip_0064_v2.pgm"))
+        answer(NS.NSAlertFirstButtonReturn)
+        expect("cancel group", lambda: js("!!document.querySelector('.notice')"))
+        assert len(list((recent / "work/frames").iterdir())) == 64
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("requires fresh consent", lambda c: sheet_contains(c, "64 张连续图片", "clip_0001_v2.pgm"))
+        answer(NS.NSAlertSecondButtonReturn)
+        expect("synthetic group moved", lambda: js("document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 64 项')"))
+        assert len(list((home / "test-trash").iterdir())) == 64
+        assert (recent / "work/shared.png").samefile(recent / "outputs/export.png")
+        assert len(list((recent / "tmp").glob("*.pgm"))) == 36
+        expect("rescan", lambda: js("!!document.querySelector('[data-action=generated] button')"))
+        js("document.querySelector('[data-action=generated] button').click()")
+        expect("generated PNG thumbnails", lambda: js("""
+          document.querySelectorAll('.generated-gallery img').length === 12 &&
+          [...document.querySelectorAll('.generated-gallery img')].every(i=>i.naturalWidth>0)
+        """))
+        on_main(lambda: window.native.setContentSize_(NS.NSMakeSize(760, 580)))
+        expect("checkbox visible at minimum window size", lambda: js("""
+          window.innerHeight <= 580 && document.querySelector('.picture-choice input').getBoundingClientRect().bottom <
+            document.querySelector('.review-buttons').getBoundingClientRect().top
+        """))
+        js("document.querySelector('.picture-choice input').click()")
+        expect("one original selected", lambda: js("!!document.querySelector('.review-buttons .primary')"))
+        js("document.querySelector('.review-buttons .primary').click()")
+        native("original warning", lambda c: sheet_contains(c, "1 张生成原图", "draft-0.png"))
+        answer(NS.NSAlertFirstButtonReturn)
+        expect("cancel original", lambda: js("!!document.querySelector('.notice')"))
+        assert len(list((home / ".codex/generated_images").glob("*/*.png"))) == 14
+        assert (home / CACHE).exists() and not calls.exists()
+        print("picture review", len(checks), "checks passed")
+
     def tests():
         try:
-            if records:
+            if pictures:
+                if not window.events.loaded.wait(20):
+                    raise RuntimeError("Preview did not load")
+                verify_pictures()
+            elif records:
                 if not window.events.loaded.wait(20):
                     raise RuntimeError("Preview did not load")
                 verify_sessions()
@@ -991,4 +1076,5 @@ def main(*, startup=False, media=False, records=False):
 
 
 if __name__ == "__main__":
-    main(startup="--startup" in sys.argv, media="--media" in sys.argv, records="--sessions" in sys.argv)
+    main(startup="--startup" in sys.argv, media="--media" in sys.argv, records="--sessions" in sys.argv,
+         pictures="--pictures" in sys.argv)

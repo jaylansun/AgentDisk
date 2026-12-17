@@ -24,7 +24,7 @@ MODES = ("local", *PROVIDERS, *(f"{name}-acp" for name in PROVIDERS))
 SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
-        "focus": {"type": "string", "enum": ["files", "tasks", "media", "sessions"]},
+        "focus": {"type": "string", "enum": ["files", "tasks", "media", "sessions", "frames", "generated"]},
         "reason": {"type": "string"},
     },
     "required": ["focus", "reason"],
@@ -32,8 +32,10 @@ SCHEMA = {
 INSTRUCTION = (
     '你负责 AgentDisk 的磁盘清理建议。只根据末尾分类统计输出单个 JSON 对象，'
     '例如 {"focus":"tasks","reason":"工作文件占用较多，请先核对并备份需要保留的源码。"}。'
-    'focus 只能为 files（缓存与日志）、tasks（待核对的旧任务）、media（同大小媒体）或 sessions（归档或长期未写入会话）。'
-    '同大小媒体只能建议本机比对，不能断言重复。会话只能建议去会话中心查看概述，不可推荐删除。'
+    'focus 只能为 files（缓存与日志）、tasks（旧任务）、media（同大小媒体）、sessions（归档或长期未写入会话）、'
+    'frames（连续图片）或 generated（生成图片）。连续图片可能是渲染帧，包含在工作区中，统计有重叠。'
+    '图片只能建议本机预览，不能断言重复或无用。优先核对占用大的组。'
+    '同大小媒体只能建议本机比对，不能断言重复。会话只能建议查看标题和时间，不可推荐删除。'
     '可重建缓存和历史日志分开统计。受保护和近期工作区不可选。'
     '只推荐清理可重建缓存，日志和工作文件需要用户按需核对，不要求用户选择保留天数。'
     'reason 用一句简短中文说明为什么以及如何核对，限 60 字。不要复述数字或路径。'
@@ -193,6 +195,10 @@ class Planner:
             choices.add("tasks")
         if summary["Codex"].get("未比对的同大小媒体数"):
             choices.add("media")
+        if summary["Codex"].get("连续图片组数"):
+            choices.add("frames")
+        if summary["Codex"].get("可供预览的生成图片数"):
+            choices.add("generated")
         if any(group.get("待核对会话数") for group in summary.values()):
             choices.add("sessions")
         mode = self.mode()

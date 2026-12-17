@@ -13,6 +13,7 @@ if __package__:
     from .entries import entries as directory_entries
     from .insights import Insights, family_for
     from .media import MediaIndex
+    from .pictures import PictureIndex
     from . import session_index, session_records
     from .storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
                           digest, identity, offline, open_directory, overlaps, protected_work, session_info, version)
@@ -20,6 +21,7 @@ else:
     from entries import entries as directory_entries
     from insights import Insights, family_for
     from media import MediaIndex
+    from pictures import PictureIndex
     import session_index
     import session_records
     from storage import (Cancelled, LABELS, POLICY, DIRECTORY, Unavailable, allowed_kind, cache_kind,
@@ -105,6 +107,7 @@ class Catalog:
         self.started = time.time()
         self.insights = Insights(self.started)
         self.media = MediaIndex()
+        self.pictures = PictureIndex()
         self.saved_tasks = set()
         self.start_clock = time.monotonic()
         self.next_update = 0
@@ -209,6 +212,7 @@ class Catalog:
         finally:
             self.db.set_progress_handler(None, 0)
         self.insights.link(self)
+        self.pictures.finish()
         self.finished = time.time()
         self.complete = not (BLOCKING & self.skips.keys())
         self.scope = digest(POLICY, self.device, [(r["key"], str(self.roots[r["key"]].path))
@@ -230,6 +234,7 @@ class Catalog:
             external = self.roots.get("external")
             if protected_work(name, info) or (external and overlaps(root.path.joinpath(*work), external.path)):
                 self.protected_work.add(work)
+                self.pictures.blocked.add(work)
         chain += (identity(info),)
         try:
             with directory_entries(fd) as entries:
@@ -240,7 +245,11 @@ class Catalog:
                         entry.name.encode("utf-8")
                         item = entry.stat(follow_symlinks=False)
                         mode = item.st_mode
-                        if work and (protected_work(entry.name, item) or (stat.S_ISREG(mode) and item.st_nlink > 1)):
+                        if work and protected_work(entry.name, item):
+                            self.protected_work.add(work)
+                            self.pictures.blocked.add(work)
+                        elif work and stat.S_ISREG(mode) and item.st_nlink > 1:
+                            # A shared sibling blocks removal of the tree, not unrelated single-link frames.
                             self.protected_work.add(work)
                         if offline(item):
                             self.skips["云端占位"] += 1
@@ -298,9 +307,12 @@ class Catalog:
             self.skips["读取失败"] += 1
         if work and len(parts) == 3 and self.work_errors() > errors:
             self.protected_work.add(work)
+            self.pictures.blocked.add(work)
         self.db.execute("UPDATE nodes SET amount=?,logical=?,files=?,modified=? WHERE rowid=?",
                         (amount, logical, files, modified, directory))
         self.insights.directory(root.key, parts, directory, files, amount)
+        if work:
+            self.pictures.finish_directory(directory, self.cancel)
         return directory, amount, logical, files, modified
 
     def work_errors(self):
@@ -356,6 +368,7 @@ class Catalog:
                 self.session_stamps[node] = version(item)
         if ext:
             self.media.observe(self, root, parts, node, item, ext, amount)
+            self.pictures.observe(self, root, parts, directory, node, item, ext, amount)
         # Recheck the age and allowlist both at review and at execution.
         candidate = allowed_kind(root.key, parts, item, self.started, days=1)
         # Empty log placeholders still belong to the usage index but
@@ -482,6 +495,8 @@ class Catalog:
             if subset == "archived" and not group.archived:
                 continue
             if subset == "inactive" and (group.archived or group.modified > self.insights.cutoff):
+                continue
+            if subset == "dormant" and group.modified > self.insights.cutoff:
                 continue
             if group.amount < minimum:
                 continue

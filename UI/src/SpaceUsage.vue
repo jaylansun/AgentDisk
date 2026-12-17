@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ArrowLeft, ChevronRight, FolderSearch, LockKeyhole } from '@lucide/vue'
-import { size, sources, type CleanupSource, type Entry, type Purpose, type Source, type Subset } from './model'
+import { size, sources, type CleanupSource, type Entry, type PictureKind, type PictureSummary, type Purpose, type Source, type Subset } from './model'
 import { purposes } from './insights'
 import { reveal, usePage } from './library'
 import { risk } from './risk'
 import Pager from './Pager.vue'
 
-const props = defineProps<{ rows: Purpose[], source: CleanupSource, start?: Purpose }>()
-const emit = defineEmits<{ tasks: [], sessions: [source: Source, subset: Subset] }>()
+const props = defineProps<{ rows: Purpose[], source: CleanupSource, start?: Purpose, pictures: PictureSummary }>()
+const emit = defineEmits<{ tasks: [], sessions: [source: Source, subset: Subset], pictures: [kind: PictureKind] }>()
 const current = ref(props.start)
 const breakdown = computed(() => props.rows.filter(r => props.source === 'all' || props.source === r.source))
 const total = computed(() => breakdown.value.reduce((n, r) => n + r.amount, 0))
@@ -40,6 +40,10 @@ const { data, busy, load, offset } = usePage<Entry>('items', () => current.value
       <div class="subhead">
         <button class="link-button" @click="current = undefined"><ArrowLeft :size="15"/>空间去向</button>
         <h3>{{ purposes[current.family][0] }} · {{ size(current.amount) }}</h3>
+        <button v-if="current.family === 'working' && pictures.frames.count" class="link-button"
+          @click="emit('pictures', 'frames')">预览连续图片</button>
+        <button v-if="current.family === 'generated' && pictures.generated.count" class="link-button"
+          @click="emit('pictures', 'generated')">预览生成图片</button>
         <button v-if="current.family === 'working'" class="link-button" @click="emit('tasks')">按任务查看</button>
         <button v-if="current.family === 'archives' || current.family === 'sessions'" class="link-button"
           @click="emit('sessions', current.source, current.family === 'archives' ? 'archived' : '')">

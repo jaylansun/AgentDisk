@@ -12,6 +12,21 @@ else:
     from storage import DIRECTORY, Unavailable, allowed_kind, identity, offline, open_directory, version
 
 
+def path_batches(selected, path_for):
+    """Bound each lsof invocation by both encoded path length and item count."""
+    budget = min(256 * 1024, os.sysconf("SC_ARG_MAX") // 2)
+    batch, used = [], 0
+    for item in selected:
+        size = len(os.fsencode(path_for(item))) + 1
+        if batch and (used + size > budget or len(batch) >= 512):
+            yield batch
+            batch, used = [], 0
+        batch.append(item)
+        used += size
+    if batch:
+        yield batch
+
+
 def busy_files(paths, *, confirm_mixed=True):
     """Check only the selected targets. Unknown or incomplete answers fail closed."""
     if not paths:

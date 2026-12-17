@@ -1,17 +1,20 @@
 import { test as base } from '@playwright/test'
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-export const test = base.extend<{ scenario: '' | 'sessions' | 'session-pages' | 'discovery' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
+export const test = base.extend<{ scenario: '' | 'sessions' | 'session-pages' | 'discovery' | 'pictures' | 'running' | 'first-use' | 'many' | 'startup' | 'safe-partial' | 'partial' | 'uninstall-partial' }>({
   scenario: ['', { option: true }],
   page: async ({ page, scenario }, use) => {
     const file = new URL('../dist/index.html', import.meta.url)
     const html = (await readFile(file, 'utf8'))
       .replace('<div id="agentdisk-app"', '<div id="agentdisk-app" data-channel="test"')
       .replace('<head>', '<head><link rel="icon" href="data:,">')
-    const child = spawn('python3', [fileURLToPath(new URL('../../Tests/browser_host.py', import.meta.url))],
+    const venv = fileURLToPath(new URL('../../.venv/bin/python3', import.meta.url))
+    const python = scenario === 'pictures' && existsSync(venv) ? venv : 'python3'
+    const child = spawn(python, [fileURLToPath(new URL('../../Tests/browser_host.py', import.meta.url))],
       { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, AGENTDISK_TEST_SCENARIO: scenario } })
     const lines = createInterface({ input: child.stdout })
     const pending = new Map<number, (reply: unknown) => void>()
