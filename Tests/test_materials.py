@@ -37,6 +37,26 @@ class MaterialTests(unittest.TestCase):
         self.assertEqual(materials.material_mode(False, self.workspace), "vibrancy")
 
     @patch.object(materials, "NS")
+    def test_glass_follows_the_selection_and_leaves_the_sidebar_flush(self, kit):
+        controls = Mock()
+        backdrop = materials.surface(controls, "liquid", sidebar=True)
+        self.assertIs(backdrop, kit.NSVisualEffectView.alloc().initWithFrame_.return_value)
+        backdrop.setBlendingMode_.assert_called_once_with(kit.NSVisualEffectBlendingModeBehindWindow)
+        backdrop.addSubview_.assert_called_once_with(controls)
+        controls.setFrame_.assert_called_once_with(backdrop.bounds())
+        kit.NSClassFromString.assert_not_called()
+
+        frame = Mock()
+        frame.size.height = 38
+        selection = materials.sidebar_selection(frame, "liquid")
+        kit.NSClassFromString.assert_called_once_with("NSGlassEffectView")
+        glass = kit.NSClassFromString.return_value.alloc()
+        glass.initWithFrame_.assert_called_once_with(frame)
+        self.assertIs(selection, glass.initWithFrame_.return_value)
+        selection.setCornerRadius_.assert_called_once_with(19)
+        selection.setTintColor_.assert_not_called()
+
+    @patch.object(materials, "NS")
     def test_supported_api_receives_the_controls_as_content(self, kit):
         glass, container = Mock(), Mock()
         kit.NSClassFromString.side_effect = {

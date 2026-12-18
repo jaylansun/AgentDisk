@@ -1,11 +1,10 @@
-"""AppKit materials for view trees that actually own the controls they display."""
+"""Window backdrop, navigation selection and toolbar materials."""
 
 import AppKit as NS
 import Quartz
 
 
 STRETCH = NS.NSViewWidthSizable | NS.NSViewHeightSizable
-SIDEBAR_RADIUS = 17
 
 
 def _dark(appearance):
@@ -34,29 +33,6 @@ def _rim(rect, radius, strength):
     NS.NSGradient.alloc().initWithColors_(stops).drawInBezierPath_angle_(edge, -55)
 
 
-class SidebarRim(NS.NSView):
-    """A non-interactive frame around the older AppKit backdrop."""
-
-    def hitTest_(self, point):
-        return None
-
-    def drawRect_(self, dirty):
-        bounds = self.bounds()
-        panel = NS.NSInsetRect(bounds, 4, 4)
-        # Cover just the outside corners and gutter with the document material.
-        # Keeping the blur full-size prevents transparent seams over other apps.
-        outside = NS.NSBezierPath.bezierPathWithRect_(bounds)
-        outside.appendBezierPath_(_rounded(panel, SIDEBAR_RADIUS))
-        outside.setWindingRule_(NS.NSEvenOddWindingRule)
-        NS.NSColor.textBackgroundColor().setFill()
-        outside.fill()
-        outline = _rounded(panel, SIDEBAR_RADIUS)
-        NS.NSColor.separatorColor().setStroke()
-        outline.setLineWidth_(1)
-        outline.stroke()
-        _rim(panel, SIDEBAR_RADIUS, .58 if _dark(self.effectiveAppearance()) else .88)
-
-
 class SidebarSelection(NS.NSView):
     """Moving highlight over the live sidebar, without a second backdrop pass."""
 
@@ -71,14 +47,21 @@ class SidebarSelection(NS.NSView):
         base = NS.NSColor.blackColor() if dark else NS.NSColor.whiteColor()
         base.colorWithAlphaComponent_(.26 if dark else .54).setFill()
         pill.fill()
-        NS.NSColor.blackColor().colorWithAlphaComponent_(.13 if dark else .08).setStroke()
-        pill.setLineWidth_(1)
-        pill.stroke()
-        _rim(rect, radius, .57 if dark else .94)
+        _rim(rect, radius, .36 if dark else .65)
+
+
+def _glass(frame):
+    effect = glass_class().alloc().initWithFrame_(frame)
+    effect.setCornerRadius_(frame.size.height / 2)
+    return effect
 
 
 def sidebar_selection(frame, mode):
-    if mode != "solid":
+    # Only the selection moves. Keep native buttons in their original positions
+    # above it, including during the transition between rows.
+    if mode == "liquid":
+        return _glass(frame)
+    if mode == "vibrancy":
         return SidebarSelection.alloc().initWithFrame_(frame)
     selection = NS.NSBox.alloc().initWithFrame_(frame)
     selection.setBoxType_(NS.NSBoxCustom)
@@ -118,36 +101,17 @@ def host_content(host, content):
 
 def surface(content, mode, *, sidebar=False):
     frame = content.frame()
-    radius = SIDEBAR_RADIUS if sidebar else frame.size.height / 2
-    if mode == "liquid":
-        effect = glass_class().alloc().initWithFrame_(frame)
-        effect.setCornerRadius_(radius)
-        return host_content(effect, content)
+    if mode == "liquid" and not sidebar:
+        return host_content(_glass(frame), content)
 
-    if mode == "vibrancy":
+    if mode != "solid":
         effect = NS.NSVisualEffectView.alloc().initWithFrame_(frame)
-        # Sidebar samples the actual desktop. The floating controls sample
-        # our own scrolling document, never other windows through the document.
-        # The popover material preserves more of the actual background color
-        # than the legacy sidebar material without reducing blur opacity.
+        # Let the window clip the full-height sidebar. AppKit controls how much
+        # background shows through, so no unblurred text leaks through a gap.
         effect.setMaterial_(NS.NSVisualEffectMaterialPopover)
         effect.setBlendingMode_(NS.NSVisualEffectBlendingModeBehindWindow if sidebar
                                 else NS.NSVisualEffectBlendingModeWithinWindow)
         effect.setState_(NS.NSVisualEffectStateActive)
-        if sidebar:
-            # Lowering the view's alpha would also pass unblurred pixels from
-            # windows underneath. Let AppKit alone choose the translucency.
-            rail = NS.NSView.alloc().initWithFrame_(frame)
-            effect.setFrame_(rail.bounds())
-            effect.setAutoresizingMask_(STRETCH)
-            rail.addSubview_(effect)
-            rim = SidebarRim.alloc().initWithFrame_(rail.bounds())
-            rim.setAutoresizingMask_(STRETCH)
-            rail.addSubview_(rim)
-            content.setFrame_(rail.bounds())
-            content.setAutoresizingMask_(STRETCH)
-            rail.addSubview_(content)
-            return rail
     else:
         effect = NS.NSBox.alloc().initWithFrame_(frame)
         effect.setBoxType_(NS.NSBoxCustom)
@@ -156,7 +120,7 @@ def surface(content, mode, *, sidebar=False):
         effect.setFillColor_(NS.NSColor.windowBackgroundColor())
     if not sidebar:
         effect.setWantsLayer_(True)
-        effect.layer().setCornerRadius_(radius)
+        effect.layer().setCornerRadius_(frame.size.height / 2)
         effect.layer().setCornerCurve_(Quartz.kCACornerCurveContinuous)
         effect.layer().setMasksToBounds_(True)
         effect.layer().setBorderWidth_(0.75)

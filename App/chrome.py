@@ -111,7 +111,8 @@ class WindowChrome(NS.NSObject):
             rail.addSubview_(mark)
             rail.addSubview_(label("AgentDisk", 19, RECT(59, height - 90, 139, 26)))
 
-        self.selection = sidebar_selection(RECT(12, 0, width - 24, 38), self.mode)
+        selection_width = 38 if compact else width - 24
+        self.selection = sidebar_selection(RECT((width - selection_width) / 2, 0, selection_width, 38), self.mode)
         self.selection.setAutoresizingMask_(TOP)
         rail.addSubview_(self.selection)
 
@@ -207,7 +208,7 @@ class WindowChrome(NS.NSObject):
             y = self.buttons[state["page"]].frame().origin.y
             animate = self.selected is not None and not self.workspace.accessibilityDisplayShouldReduceMotion()
             target = self.selection.animator() if animate else self.selection
-            target.setFrameOrigin_((12, y))
+            target.setFrameOrigin_((self.selection.frame().origin.x, y))
             self.selected = state["page"]
         if changed and self.ready:
             self.send(mode)

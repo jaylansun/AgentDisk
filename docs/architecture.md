@@ -32,9 +32,9 @@ macOS 版已接入磁盘管理、旧任务检查、应用卸载和扫描后自�
 
 `UI/scripts/icon.mjs` 从 `UI/artwork/AppIcon.png` 生成 Finder 和 Dock 使用的十种尺寸。侧栏、菜单面板和网页预览单独使用 `UI/artwork/AgentDisk.png`，网页只内嵌 64 像素的小图。`App/artwork.py` 分别缓存两套图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
 
-`App/materials.py` 先检查系统辅助功能和用户偏好，再检查运行系统及公开 API。支持时将真实控件交给 `NSGlassEffectView.contentView`，相邻的两个工具按钮放在 `NSGlassEffectContainerView` 内。参见 [Apple 的 AppKit 玻璃接入示例](https://developer.apple.com/videos/play/wwdc2025/310/)。
+`App/materials.py` 先检查系统辅助功能和用户偏好，再检查运行系统及公开 API。透明模式下，侧栏用一层 `NSVisualEffectView` 铺满左侧区域，轮廓由窗口统一裁剪。材质为 `popover`，混合模式为 `behindWindow`，`alphaValue` 保持为 1，由系统控制透光和模糊，避免混入未模糊的窗口文字。降低透明度或增强对比度时回退到实色控件。
 
-macOS 15 的侧栏使用 `NSVisualEffectView` 的 `popover` 材质和 `behindWindow` 混合模式。视图的 `alphaValue` 保持为 1，由系统控制背景透光和模糊，避免混入未模糊的窗口文字。圆角边框和选中项单独绘制，忽略鼠标命中测试。切换选中项只移动高亮层。降低透明度或增强对比度时回退到实色控件。
+导航按钮位置固定，切换页面时只移动按钮下方的高亮层。macOS 15 在这层绘制选区，支持 Liquid Glass 时改用 `NSGlassEffectView`。搜索和扫描按钮分别由 `NSGlassEffectView.contentView` 承载，两个按钮共用 `NSGlassEffectContainerView`。参见 [Apple 的 AppKit 玻璃接入示例](https://developer.apple.com/videos/play/wwdc2025/310/)。
 
 桌面版各页工具栏高 68 点，正文左右各留 24 点，原生搜索和扫描按钮与网页标题共用同一水平中线。文件行通过 CSS Grid 为风险、容量和操作分列，长路径只在名称列中截断。窄面板将风险标签移到容量下方，保留文件名的可用宽度。
 

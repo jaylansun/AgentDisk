@@ -157,12 +157,12 @@ python3 -m venv .venv
 
 ### 窗口材质
 
-侧栏和搜索、扫描按钮均使用原生 AppKit 控件。「设置」会显示本机实际启用的材质。可以把窗口拖到不同背景上观察侧栏，再在空间清理页按 ⌘F 观察弹层边缘。
+侧栏背景直接延伸到窗口边缘。当前页以胶囊形高亮标出，收起侧栏后高亮缩为图标下方的圆形。导航和搜索、扫描按钮均使用原生 AppKit 控件。「设置」会显示本机实际启用的材质。
 
 | 环境 | 实际绘制方式 |
 | --- | --- |
-| macOS 26 及以上，系统提供玻璃 API | 使用 [NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview) 承载控件，临近的工具按钮共用玻璃容器。 |
-| macOS 15 | 圆角侧栏通过 [NSVisualEffectView 的 behindWindow 模式](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow) 实时模糊背后的窗口。背景色随窗口位置变化，工具按钮只模糊应用内的内容。 |
+| macOS 26 及以上，系统提供玻璃 API | 侧栏实时模糊背后的窗口。选中项和工具按钮使用 [NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview)，相邻的工具按钮共用玻璃容器。 |
+| macOS 15 | 侧栏通过 [NSVisualEffectView 的 behindWindow 模式](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow) 实时模糊背后的窗口。只有选中项带有高光。工具按钮只模糊应用内的内容。 |
 | 开启降低透明度或系统增强对比度 | 显示实色控件并停用弹层折射。 |
 
 首页使用 [LiquidGlass-Vue](https://github.com/TuDouPn/LiquidGlass-Vue) 0.5.3 的 `GlassCard`、`GlassTabs` 和 `GlassButton`，分别用于容量环、视图切换和建议操作。WebGL2 不可用时保留静态样式。降低透明度或增强对比度时使用普通控件。组件和许可文件随应用打包，运行时无需联网加载。侧栏、菜单栏和授权一键清理的按钮继续使用 AppKit。
@@ -199,7 +199,7 @@ open dist/AgentDisk.app
 | --- | --- |
 | 1A · macOS 优先 | 先用 Intel Mac 验收。把文件系统、后台调度、废纸篓和文件定位封装为平台接口，预留 Windows 实现。 |
 | 3C · 使用本机 CLI | 用户主动选择已安装的 Codex 或 Claude Code。应用不另设 API Key、模型 SDK 或本地模型服务。CLI 不可用时仍能独立扫描。 |
-| 5B · macOS 窗口材质 | 支持时为侧栏和工具按钮使用系统 Liquid Glass，保留不透明的容量和文件列表。支持键盘、减少动态效果和窄窗口。 |
+| 5B · macOS 窗口材质 | 支持时为侧栏选中项和工具按钮使用系统 Liquid Glass，保留不透明的容量和文件列表。支持键盘、减少动态效果和窄窗口。 |
 | Agent 会话管理中心 | 支持会话占用、标题、本机概述、关联文件、保护、定位及单条会话的本地记录清理。 |
 
 ## 从这里开始

@@ -37,7 +37,6 @@
   --radius: 27px;
   --rail-width: clamp(194px, 21cqi, 229px);
   --gutter: clamp(24px, 3.1cqi, 42px);
-  --inset: 9px;
   --button-height: 36px;
   --row-height: 39px;
   --amount-width: 76px;
@@ -115,8 +114,6 @@
 .ad-stage .layout { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); min-height: 674px; background: var(--bg) }
 .ad-stage .side {
   position: relative;
-  border-radius: calc(var(--radius) - var(--inset) + 3px);
-  margin: var(--inset) 0 var(--inset) var(--inset);
   padding: 0 12px 13px;
   min-width: 0;
   display: flex;
@@ -144,6 +141,8 @@
   inset: 0 0 auto;
   z-index: -1;
   border-radius: 30px;
+  width: var(--selection-width, auto);
+  margin-inline: auto;
   height: var(--row-height);
   transform: translateY(calc(var(--tab) * (100% + 4px)));
   transition: transform .31s cubic-bezier(.23, .92, .36, 1.16);
@@ -170,12 +169,9 @@
 .ad-stage nav::before {
   background: var(--selected);
 }
-.ad-stage .glass-side {
-  box-shadow: inset 0 0 0 1px var(--line), inset 1px 1px 2px light-dark(#fffd,#fff4);
-}
 .ad-stage .glass-side nav::before {
   background: light-dark(#ffffffba,#0004);
-  box-shadow: inset 0 1px 1px light-dark(#fffe,#fff6), 0 0 0 .5px var(--line), var(--control-shadow);
+  box-shadow: inset 0 1px 1px light-dark(#fffa,#fff5), var(--control-shadow);
 }
 .ad-stage .glass-side .rail-link[aria-current] { color: light-dark(#0057bb,#fff) }
 .ad-stage .rail-link[aria-current] svg { stroke-width: 2.05 }
@@ -472,7 +468,7 @@
 }
 .desktop .content { flex: 1 0 auto }
 .desktop .status { flex-shrink: 0; position: sticky; bottom: 0; z-index: 1; background: var(--bg) }
-.ad-stage .compact { --rail-width: 82px }
+.ad-stage .compact { --rail-width: 82px; --selection-width: var(--row-height) }
 .ad-stage .compact .side { padding-inline: 9px }
 .ad-stage .compact .rail-top { height: auto; flex-direction: column; padding: 15px 0 10px }
 .ad-stage .compact .brand, .ad-stage .compact .rail-link span, .ad-stage .compact .rail-link small { display: none }
@@ -490,7 +486,7 @@
   #agentdisk-app:not([data-inline]) .pick { padding-block: 7px }
 }
 @container agentdisk (max-width: 970px) {
-  .ad-stage { --rail-width: 183px; --gutter: 23px; --radius: 24px; --inset: 8px; font-size: 13px; padding-inline: 2.8cqi }
+  .ad-stage { --rail-width: 183px; --gutter: 23px; --radius: 24px; font-size: 13px; padding-inline: 2.8cqi }
   .ad-stage .side { padding-inline: 8px }
   .ad-stage .brand strong { font-size: 17px }
   .ad-stage .rail-link { padding-inline: 11px; font-size: 13.5px; gap: 9px }
@@ -508,7 +504,7 @@
   .ad-stage .toolbar { min-height: 68px; padding-block: 13px }
 }
 @container agentdisk (max-width: 784px) {
-  .ad-stage { --row-height: 37px; --rail-width: 159px; --gutter: 18px; --button-height: 33px; --inset: 7px }
+  .ad-stage { --row-height: 37px; --rail-width: 159px; --gutter: 18px; --button-height: 33px }
   .ad-stage .rail-link { font-size: 13px; min-height: 37px; gap: 7px; padding-inline: 8px }
   .ad-stage .brand { gap: 5px; padding: 10px 3px 20px }
   .ad-stage .brand .mark { width: 31px; height: 31px }
@@ -525,7 +521,7 @@
   .ad-stage .part-row { min-height: 51px }
 }
 @container agentdisk (max-width: 695px) {
-  .ad-stage { --rail-width: 73px }
+  .ad-stage { --rail-width: 73px; --selection-width: var(--row-height) }
   .ad-stage .sidebar-toggle, .ad-stage .rail-link span, .ad-stage .rail-link small,
   .ad-stage .brand strong { display: none }
   .ad-stage .rail-top { padding: 0; justify-content: center; height: 38px }
@@ -534,17 +530,18 @@
   .ad-stage .rail-link, .ad-stage .brand { padding-inline: 0; justify-content: center }
 }
 @container agentdisk (max-width: 590px) {
-  .ad-stage { --radius: 21px; --gutter: 16px; --inset: 6px; --button-height: 32px; padding-inline: 2.5cqi }
+  .ad-stage { --radius: 21px; --gutter: 16px; --button-height: 32px; padding-inline: 2.5cqi }
   .ad-stage .ad-window { --rail-width: 0px }
   .ad-stage .layout { display: flex; flex-direction: column; min-height: 0 }
   .ad-window:has(.shade) .layout { min-height: 430px }
   .ad-stage .side, .ad-stage .compact .side {
-    flex-direction: row; padding: 5px; align-items: center; margin: var(--inset); border-radius: 16px;
+    flex-direction: row; padding: 7px 9px; align-items: center;
   }
   .ad-stage .side .brand, .ad-stage .side .rail-top { display: none }
   .ad-stage .side nav { display: flex; flex: 1; gap: 2px }
   .ad-stage nav::before {
     width: calc((100% - 8px) / 5);
+    margin-inline: 0;
     height: 100%;
     border-radius: 12px;
     transform: translateX(calc(var(--tab) * (100% + 2px)));

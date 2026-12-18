@@ -4,6 +4,36 @@ import { test } from './host'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const widths = [1060, 760, 375, 320]
 
+test('navigation shares the window edges in expanded, icon and horizontal layouts', async ({ page }) => {
+  async function check(mode: 'expanded' | 'icons' | 'horizontal') {
+    const side = page.locator('.side')
+    await expect(side).toBeVisible()
+    const result = await side.evaluate(el => {
+      const bounds = el.getBoundingClientRect()
+      const layout = el.parentElement!.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      const highlight = getComputedStyle(el.querySelector('nav')!, '::before')
+      return {
+        top: bounds.top - layout.top, left: bounds.left - layout.left,
+        bottom: layout.bottom - bounds.bottom, right: layout.right - bounds.right,
+        radius: style.borderRadius, shadow: style.boxShadow,
+        round: highlight.width === highlight.height,
+      }
+    })
+    expect(result).toMatchObject({ left: 0, top: 0, radius: '0px', shadow: 'none' })
+    if (mode === 'horizontal') expect(result.right).toBe(0)
+    else expect(result).toMatchObject({ bottom: 0, round: mode === 'icons' })
+  }
+  await check('expanded')
+  await button(page, '收起侧栏').click()
+  await check('icons')
+  await button(page, '展开侧栏').click()
+  await page.setViewportSize({ width: 640, height: 780 })
+  await check('icons')
+  await page.setViewportSize({ width: 375, height: 780 })
+  await check('horizontal')
+})
+
 async function column(cells: Locator) {
   await expect(cells.nth(1)).toBeVisible()
   const boxes = await cells.evaluateAll(nodes => nodes.map(el => {

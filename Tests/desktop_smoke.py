@@ -22,7 +22,7 @@ from App.targets import execute_targets
 from App.chrome import PAGES
 from sample_data import (install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task,
                          disk_samples, populate, native_sessions, picture_samples, sessions, title_index)
-from App.materials import SidebarRim, SidebarSelection, material_mode
+from App.materials import SidebarSelection, material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
 
@@ -457,29 +457,42 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         native("native toolbar inset and centerline", toolbar_aligned)
         baseline = on_main(lambda: material_mode(False, window.chrome.workspace))
         native("system material", lambda c: c.mode == baseline)
+
+        def flush_sidebar(c):
+            controls = c.buttons["plan"].superview()
+            return (c.sidebar.frame() == NS.NSMakeRect(0, 0, c.web.frame().origin.x, c.web.frame().size.height)
+                    and controls.frame() == c.sidebar.bounds()
+                    and c.selection.superview() == controls
+                    and NS.NSMidX(c.selection.frame()) == c.sidebar.bounds().size.width / 2
+                    and NS.NSMidY(c.selection.frame()) == NS.NSMidY(c.buttons[c.selected].frame())
+                    and c.selection.frame().size.width == (38 if c.compact else c.sidebar.bounds().size.width - 24))
+
+        native("sidebar flush with window", flush_sidebar)
+        if baseline != "solid":
+            def check_material(c):
+                effect = c.sidebar
+                layer = effect.layer()
+                return (isinstance(effect, NS.NSVisualEffectView)
+                        and effect.blendingMode() == NS.NSVisualEffectBlendingModeBehindWindow
+                        and effect.material() == NS.NSVisualEffectMaterialPopover
+                        and effect.state() == NS.NSVisualEffectStateActive
+                        and effect.alphaValue() == 1 and effect.maskImage() is None
+                        and (layer is None or layer.borderWidth() == layer.cornerRadius() == 0)
+                        and c.buttons["plan"].superview().superview() == effect)
+            native("single edge-to-edge sidebar backdrop", check_material)
         if baseline == "liquid":
             native("actual glass content", lambda c:
-                   c.sidebar.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
-                   and c.buttons["plan"].isDescendantOf_(c.sidebar.contentView())
+                   c.selection.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
+                   and c.selection.cornerRadius() == 19
                    and c.actions.isKindOfClass_(NS.NSClassFromString("NSGlassEffectContainerView"))
                    and all(any(view.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
                                and view.contentView() == c.buttons[key]
                                for view in c.actions.contentView().subviews())
                            for key in ("search", "scan")))
         elif baseline == "vibrancy":
-            def check_material(c):
-                effect, rim, controls = c.sidebar.subviews()
-                return (isinstance(effect, NS.NSVisualEffectView)
-                        and effect.blendingMode() == NS.NSVisualEffectBlendingModeBehindWindow
-                        and effect.material() == NS.NSVisualEffectMaterialPopover
-                        and effect.state() == NS.NSVisualEffectStateActive
-                        and effect.alphaValue() == controls.alphaValue() == 1
-                        and isinstance(rim, SidebarRim) and rim.frame() == effect.frame()
-                        and isinstance(c.selection, SidebarSelection)
-                        and all(v.hitTest_((12, 12)) is None for v in (rim, c.selection))
-                        and c.buttons["plan"].isDescendantOf_(controls)
-                        and c.buttons["scan"].superview().blendingMode() == NS.NSVisualEffectBlendingModeWithinWindow)
-            native("desktop and document blending", check_material)
+            native("highlight and toolbar blending", lambda c:
+                   isinstance(c.selection, SidebarSelection) and c.selection.hitTest_((12, 12)) is None
+                   and c.buttons["scan"].superview().blendingMode() == NS.NSVisualEffectBlendingModeWithinWindow)
 
         expect("no backdrop or web chrome", lambda: js("""
           !!document.querySelector('.desktop .toolbar.pywebview-drag-region') &&
@@ -538,12 +551,14 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         native("unblocked", lambda c: c.buttons["plan"].isEnabled() and not c.actions.isHidden())
         click("toggle")
         native("compact sidebar", lambda c: c.compact and c.web.frame().origin.x == c.sidebar.frame().size.width < 100)
+        native("flush sidebar with circular selection", lambda c: flush_sidebar(c) and c.selection.frame().size.height == 38)
         native("centered compact icons", lambda c: all(
             b.frame().origin.x + b.frame().size.width / 2 == c.sidebar.frame().size.width / 2
             and not b.title() for key, b in c.buttons.items() if key in (*PAGES, "settings")))
-        click("toggle")
-        native("alignment after restoring sidebar", aligned)
         click("sessions")
+        native("circular selection follows active icon", lambda c: c.selected == "sessions" and flush_sidebar(c))
+        click("toggle")
+        native("alignment after restoring sidebar", lambda c: aligned(c) and flush_sidebar(c))
         expect("sessions from native control", lambda: js("!!document.querySelector('.inspector h2')"))
         js("""(() => {
           const filter = document.querySelector('[aria-label="会话来源"]')
@@ -747,10 +762,11 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect("growth links to source", lambda: js("""document.querySelector('[aria-label="会话来源"]')?.value""") == "codex")
         on_main(lambda: window.native.setContentSize_((760, 580)))
         native("controls at minimum size", lambda c: toolbar_aligned(c)
-               and c.sidebar.frame().size.height == c.web.frame().size.height == 580)
+               and flush_sidebar(c) and c.web.frame().size.height == 580)
         expect("narrow document", lambda: js("innerWidth === 544 && innerHeight === 580"))
         for key, (name, _) in PAGES.items():
             click(key)
+            native(f"{name} sidebar selection", lambda c: c.selected == key and flush_sidebar(c))
             expect(name, lambda: js("document.querySelector('h1').textContent") == name and js("""
               (() => {
                 const area = document.querySelector('.workspace')
