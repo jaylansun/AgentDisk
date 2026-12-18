@@ -65,7 +65,9 @@
   .ad-stage .record-summary .measure { font-size: 21px }
   .ad-stage .session-brief { padding: 12px }
 }
-@container session (max-width: 503px) {
+@container session (max-width: 580px) {
+  .ad-stage .session-view .session-controls { gap: 6px }
+  .ad-stage .session-view .select-glass select { padding-inline: 9px 24px }
   .ad-stage .brief-batch { margin: 0 0 8px }
   .ad-stage .excerpt-toggle { margin: 0 0 0 auto }
   .ad-stage .session-dates { gap: 8px 16px }

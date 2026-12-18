@@ -162,7 +162,7 @@ python3 -m venv .venv
 | 环境 | 实际绘制方式 |
 | --- | --- |
 | macOS 26 及以上，系统提供玻璃 API | 使用 [NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview) 承载控件，临近的工具按钮共用玻璃容器。 |
-| macOS 15 | 侧栏通过 [NSVisualEffectView 的 behindWindow 模式](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow) 显示窗口后方的内容。工具按钮使用窗口内毛玻璃。 |
+| macOS 15 | 圆角侧栏通过 [NSVisualEffectView 的 behindWindow 模式](https://developer.apple.com/documentation/appkit/nsvisualeffectview/blendingmode-swift.enum/behindwindow) 实时模糊背后的窗口。背景色随窗口位置变化，工具按钮只模糊应用内的内容。 |
 | 开启降低透明度或系统增强对比度 | 显示实色控件并停用弹层折射。 |
 
 首页使用 [LiquidGlass-Vue](https://github.com/TuDouPn/LiquidGlass-Vue) 0.5.3 的 `GlassCard`、`GlassTabs` 和 `GlassButton`，分别用于容量环、视图切换和建议操作。WebGL2 不可用时保留静态样式。降低透明度或增强对比度时使用普通控件。组件和许可文件随应用打包，运行时无需联网加载。侧栏、菜单栏和授权一键清理的按钮继续使用 AppKit。

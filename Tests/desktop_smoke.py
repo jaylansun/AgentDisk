@@ -22,7 +22,7 @@ from App.targets import execute_targets
 from App.chrome import PAGES
 from sample_data import (install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task,
                          disk_samples, populate, native_sessions, picture_samples, sessions, title_index)
-from App.materials import material_mode
+from App.materials import SidebarRim, SidebarSelection, material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
 
@@ -448,6 +448,13 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                     and all(b.image().isTemplate() for b in rows))
 
         native("common sidebar text column", aligned)
+        def toolbar_aligned(c):
+            width, height = c.root.bounds().size
+            actions = c.actions.frame()
+            return (NS.NSMaxX(actions) == width - 24 and NS.NSMidY(actions) == height - 34
+                    and NS.NSMidY(c.buttons["toggle"].frame()) == NS.NSMidY(actions))
+
+        native("native toolbar inset and centerline", toolbar_aligned)
         baseline = on_main(lambda: material_mode(False, window.chrome.workspace))
         native("system material", lambda c: c.mode == baseline)
         if baseline == "liquid":
@@ -461,12 +468,15 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                            for key in ("search", "scan")))
         elif baseline == "vibrancy":
             def check_material(c):
-                effect, controls = c.sidebar.subviews()
+                effect, rim, controls = c.sidebar.subviews()
                 return (isinstance(effect, NS.NSVisualEffectView)
                         and effect.blendingMode() == NS.NSVisualEffectBlendingModeBehindWindow
-                        and effect.material() == NS.NSVisualEffectMaterialSidebar
+                        and effect.material() == NS.NSVisualEffectMaterialPopover
                         and effect.state() == NS.NSVisualEffectStateActive
-                        and 0 < effect.alphaValue() < 1 and controls.alphaValue() == 1
+                        and effect.alphaValue() == controls.alphaValue() == 1
+                        and isinstance(rim, SidebarRim) and rim.frame() == effect.frame()
+                        and isinstance(c.selection, SidebarSelection)
+                        and all(v.hitTest_((12, 12)) is None for v in (rim, c.selection))
                         and c.buttons["plan"].isDescendantOf_(controls)
                         and c.buttons["scan"].superview().blendingMode() == NS.NSVisualEffectBlendingModeWithinWindow)
             native("desktop and document blending", check_material)
@@ -506,7 +516,8 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         js("document.querySelectorAll('.theme-options button')[2].click()")
         native("appearance sync", lambda c: c.window.appearance() and c.window.appearance().name() == NS.NSAppearanceNameDarkAqua)
         js("document.querySelector('[role=switch]').click()")
-        native("opaque fallback", lambda c: c.mode == 'solid' and isinstance(c.sidebar, NS.NSBox))
+        native("opaque fallback", lambda c: c.mode == 'solid' and isinstance(c.sidebar, NS.NSBox)
+               and isinstance(c.selection, NS.NSBox))
         expect("optics disabled", lambda: js("!document.querySelector('.sheet-lens')"))
         js("document.querySelector('[role=switch]').click()")
         native("restore material", lambda c: c.mode == baseline)
@@ -707,6 +718,13 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect("folder drilldown", lambda: js("!!document.querySelector('.crumbs')"))
         js("document.querySelector('.tab-group button:nth-child(2)').click()")
         expect("largest file", lambda: js("document.querySelector('.entry')?.innerText.includes('rollout-')"))
+        expect("risk, size and Finder columns", lambda: js("""
+          ['.entry .risk-label', '.entry .file-row > b', '.entry .finder'].every(sel => {
+            const cells = [...document.querySelectorAll(sel)].map(el => el.getBoundingClientRect())
+            return cells.length > 1 && cells.every(r => r.width > 0 &&
+              r.left === cells[0].left && r.right === cells[0].right)
+          })
+        """))
         if baseline != "solid":
             check_scrolling_search(".entry-list")
         original = DiskIndex.scan
@@ -728,7 +746,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         native("state from web content", lambda c: c.selected == "sessions")
         expect("growth links to source", lambda: js("""document.querySelector('[aria-label="会话来源"]')?.value""") == "codex")
         on_main(lambda: window.native.setContentSize_((760, 580)))
-        native("controls at minimum size", lambda c: c.actions.frame().origin.x == 760 - 181
+        native("controls at minimum size", lambda c: toolbar_aligned(c)
                and c.sidebar.frame().size.height == c.web.frame().size.height == 580)
         expect("narrow document", lambda: js("innerWidth === 544 && innerHeight === 580"))
         for key, (name, _) in PAGES.items():
@@ -736,7 +754,9 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
             expect(name, lambda: js("document.querySelector('h1').textContent") == name and js("""
               (() => {
                 const area = document.querySelector('.workspace')
-                return area.scrollWidth <= area.clientWidth &&
+                const h = area.querySelector('h1').getBoundingClientRect()
+                return h.left === 24 && Math.abs(h.top + h.height / 2 - 34) < .5 &&
+                  area.scrollWidth <= area.clientWidth &&
                   Array.from(area.querySelectorAll('button,select,.status,h2')).every(el => {
                     const r = el.getBoundingClientRect()
                     if (!r.width) return true

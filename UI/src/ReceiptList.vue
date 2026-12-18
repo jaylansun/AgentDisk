@@ -24,7 +24,7 @@ async function load(start: number) {
 
 <template>
   <div v-for="row in page?.rows ?? items" :key="row.original" class="receipt selectable">
-    {{ states[row.status] }} · {{ size(row.amount) }} · {{ row.reason }}
+    <span>{{ states[row.status] }}</span><span>{{ row.reason }}</span><b>{{ size(row.amount) }}</b>
     <small>{{ row.original }}</small><small v-if="row.destination">→ {{ row.destination }}</small>
   </div>
   <Pager :offset="offset" :length="page?.rows.length ?? items.length" :more="page?.more ?? more" @load="load"/>

@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
   <div class="ad-stage" :class="[{ desktop, opaque }, theme]">
     <div class="ad-window" :class="{ compact }">
       <div class="layout" :inert="!!modal">
-        <aside v-if="!desktop" class="side" aria-label="AgentDisk 侧栏">
+        <aside v-if="!desktop" class="side" :class="{ 'glass-side': glass }" aria-label="AgentDisk 侧栏">
           <div class="rail-top pywebview-drag-region">
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
             <button class="sidebar-toggle" :aria-label="compact ? '展开侧栏' : '收起侧栏'"
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
             <p class="secondary" role="status">
               <template v-if="!desktop">浏览器只预览布局和弹层折射。系统窗口材质仅在 Mac 应用中可用。</template>
               <template v-else-if="material === 'liquid'">侧栏和工具按钮使用 macOS 原生 Liquid Glass。</template>
-              <template v-else-if="material === 'vibrancy'">侧栏使用系统毛玻璃，弹层使用局部折射。原生 Liquid Glass 需要 macOS 26 或更高版本。</template>
+              <template v-else-if="material === 'vibrancy'">侧栏使用系统实时模糊和玻璃边缘，弹层使用局部折射。原生 Liquid Glass 需要 macOS 26 或更高版本。</template>
               <template v-else-if="material === 'solid'">{{ opaque ? '已关闭窗口透光。' : '系统辅助功能已关闭窗口透光。' }}</template>
             </p>
             <AgentAdvice v-if="connected"/>

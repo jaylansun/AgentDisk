@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { RefreshCw } from '@lucide/vue'
+import { ChevronDown, RefreshCw } from '@lucide/vue'
 import { analysis, analyze, analyzing, call, moving, scanning, stopAnalysis } from './library'
 import { sources } from './model'
 
@@ -58,18 +58,21 @@ onBeforeUnmount(cancel)
 <template>
   <section v-if="settings" class="menu-options agent-settings">
     <label class="toggle-row">清理计划分析
-      <select aria-label="清理计划分析" :value="settings.mode" :disabled="disabled" @change="configure">
-        <option v-if="settings.mode === 'ask'" value="ask" disabled>{{ settings.once ? '仅本次授权' : '首次使用时询问' }}</option>
-        <option value="local">仅本机规则</option>
-        <option v-for="p in settings.providers" :key="p.id" :value="p.id" :disabled="!p.cli">
-          {{ sources[p.id].label }} · CLI{{ p.cli ? '' : '（未找到）' }}
-        </option>
-        <template v-for="p in settings.providers" :key="p.id + '-acp'">
-          <option v-if="p.adapter || settings.mode === p.id + '-acp'" :value="p.id + '-acp'" :disabled="!p.adapter">
-            {{ sources[p.id].label }} · ACP{{ p.adapter ? '' : '（未找到）' }}
+      <span class="select-glass">
+        <select aria-label="清理计划分析" :value="settings.mode" :disabled="disabled" @change="configure">
+          <option v-if="settings.mode === 'ask'" value="ask" disabled>{{ settings.once ? '仅本次授权' : '首次使用时询问' }}</option>
+          <option value="local">仅本机规则</option>
+          <option v-for="p in settings.providers" :key="p.id" :value="p.id" :disabled="!p.cli">
+            {{ sources[p.id].label }} · CLI{{ p.cli ? '' : '（未找到）' }}
           </option>
-        </template>
-      </select>
+          <template v-for="p in settings.providers" :key="p.id + '-acp'">
+            <option v-if="p.adapter || settings.mode === p.id + '-acp'" :value="p.id + '-acp'" :disabled="!p.adapter">
+              {{ sources[p.id].label }} · ACP{{ p.adapter ? '' : '（未找到）' }}
+            </option>
+          </template>
+        </select>
+        <ChevronDown :size="13"/>
+      </span>
     </label>
     <p class="secondary">CLI 使用本机登录，不续接会话。应用仅提供分类统计，CLI 可能附加运行环境信息、联网并消耗额度。</p>
     <button v-if="analyzing" class="link-button" @click="stopAnalysis">停止本次分析</button>

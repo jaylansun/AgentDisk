@@ -40,6 +40,8 @@
   --inset: 9px;
   --button-height: 36px;
   --row-height: 39px;
+  --amount-width: 76px;
+  --finder-width: 32px;
   position: relative;
   isolation: isolate;
   display: grid;
@@ -81,9 +83,9 @@
   justify-content: center;
   gap: 7px;
   min-width: 0;
-  /* An inactive WKWebView can freeze an inherited text-color transition
-     halfway through a theme change. Switch foreground colors immediately. */
-  transition: background-color .15s, box-shadow .18s, transform .18s;
+  /* Inactive WKWebViews can pause color transitions on a theme change.
+     Change the foreground and its background together. */
+  transition: box-shadow .18s, transform .18s;
 }
 .ad-stage :is(button, input, select, summary):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }
 .ad-stage button:disabled { cursor: default; opacity: .46 }
@@ -168,6 +170,14 @@
 .ad-stage nav::before {
   background: var(--selected);
 }
+.ad-stage .glass-side {
+  box-shadow: inset 0 0 0 1px var(--line), inset 1px 1px 2px light-dark(#fffd,#fff4);
+}
+.ad-stage .glass-side nav::before {
+  background: light-dark(#ffffffba,#0004);
+  box-shadow: inset 0 1px 1px light-dark(#fffe,#fff6), 0 0 0 .5px var(--line), var(--control-shadow);
+}
+.ad-stage .glass-side .rail-link[aria-current] { color: light-dark(#0057bb,#fff) }
 .ad-stage .rail-link[aria-current] svg { stroke-width: 2.05 }
 .ad-stage .rail-link small {
   margin-left: auto;
@@ -316,7 +326,7 @@
   gap: 11px;
 }
 .ad-stage .file-row > span, .ad-stage .disk-row > span, .ad-stage .part-row > span,
-.ad-stage .plan-item label > span { flex: 1; overflow-wrap: anywhere; font-weight: 500 }
+.ad-stage .plan-item label > span:not(.risk-label) { flex: 1; overflow-wrap: anywhere; font-weight: 500 }
 .ad-stage .file-row b, .ad-stage .part-row b, .ad-stage .disk-row b, .ad-stage .plan-item label > b { font-size: 13px; text-align: right; font-weight: 560; white-space: nowrap }
 .ad-stage .disk-view, .ad-stage .review-view, .ad-stage .log { padding-block: 13px }
 .ad-stage .stack { display: flex; width: 100%; height: 10px; background: var(--neutral); gap: 2px; border-radius: 6px; overflow: hidden }
@@ -338,21 +348,15 @@
   margin: 3px 0 14px;
   border-bottom: 1px solid var(--line);
 }
-.ad-stage .session-controls select {
-  padding: 5px 9px;
-  min-width: 0;
-  border-radius: 9px;
-  background: var(--hover);
-  font-size: 13px;
-}
+.ad-stage .session-controls select { min-width: 0 }
 .ad-stage .session-panes { display: grid; grid-template-columns: minmax(188px, 36%) minmax(0, 1fr); gap: 20px }
-.ad-stage .session-list { border-right: .7px solid var(--line); padding-right: 13px; margin-left: -7px }
+.ad-stage .session-list { border-right: .7px solid var(--line); padding-right: 13px }
 .ad-stage .pick {
   display: block; width: 100%; padding: 11px 10px; border-radius: 12px; margin-bottom: 3px;
 }
 .ad-stage .pick > span, .ad-stage .pick small { display: flex; align-items: center; justify-content: space-between; gap: 4px }
 .ad-stage .pick small { margin-top: 6px; font-size: 11.5px }
-.ad-stage .pick small span { margin-left: auto }
+.ad-stage .pick small > span { margin-left: auto; white-space: nowrap }
 .ad-stage .pick .mark { width: 16px; height: 16px; filter: none }
 .ad-stage .pick b { font-size: 13.5px; font-weight: 540 }
 .ad-stage .inspector { padding: 6px 0 12px 4px }
@@ -371,7 +375,9 @@
 .ad-stage .review-buttons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: end }
 .ad-stage .review-buttons span { margin-right: auto; color: var(--sub); font-size: 13px }
 .ad-stage .log h2 { margin-bottom: 12px }
-.ad-stage .log .file-row { min-height: 72px }
+.ad-stage .log .file-row { min-height: 72px; padding-block: 14px; align-items: flex-start }
+.ad-stage .log .file-row > svg, .ad-stage .log .file-row time { margin-top: 2px }
+.ad-stage .log .file-row time { white-space: nowrap }
 .ad-stage .log svg { color: var(--accent) }
 .ad-stage time { font-size: 12px }
 
@@ -458,13 +464,14 @@
 .ad-stage.desktop { padding: 0; height: 100svh; min-height: 0; background: transparent }
 .desktop .ad-window { max-width: none; height: 100%; border-radius: 0; box-shadow: none }
 .ad-stage.desktop .layout { display: block; height: 100%; min-height: 0 }
-.desktop .workspace { height: 100%; overflow-y: auto }
+/* Match the native 24 pt inset and the 34 pt centerline of the AppKit buttons. */
+.desktop .workspace { --gutter: 24px; height: 100%; overflow-y: auto; scroll-padding-block: 72px 60px }
 .ad-stage.desktop .workspace .toolbar {
-  min-height: 72px; padding: 15px 165px 15px 0; position: sticky; top: 0; z-index: 2; background: var(--bg)
+  height: 68px; min-height: 68px; flex: none; padding: 0 165px 0 0;
+  position: sticky; top: 0; z-index: 3; background: var(--bg)
 }
 .desktop .content { flex: 1 0 auto }
 .desktop .status { flex-shrink: 0; position: sticky; bottom: 0; z-index: 1; background: var(--bg) }
-.desktop .workspace { scroll-padding-block: 76px 60px }
 .ad-stage .compact { --rail-width: 82px }
 .ad-stage .compact .side { padding-inline: 9px }
 .ad-stage .compact .rail-top { height: auto; flex-direction: column; padding: 15px 0 10px }
@@ -587,7 +594,7 @@
   .ad-stage h2 { font-size: 15px }
   .ad-stage .search-results .mark { display: none }
 }
-@container session (max-width: 503px) {
+@container session (max-width: 470px) {
   .ad-stage .session-panes { display: block }
   .ad-stage .session-list { margin: 0; border: 0; padding: 0 }
   .ad-stage .mobile-back { display: inline-flex; padding: 0 0 16px }
@@ -635,7 +642,7 @@
 .ad-stage .tab-group { padding: 3px; border-radius: 12px; background: var(--hover); gap: 3px }
 .ad-stage .tab-group button { padding: 4px 12px; border-radius: 10px; font-size: 13px }
 .ad-stage .tab-group [aria-pressed=true] { color: var(--ink); background: var(--control); box-shadow: var(--control-shadow) }
-.ad-stage .disk-tabs select { margin-right: auto; min-width: 0; max-width: 120px }
+.ad-stage .disk-tabs .select-glass { margin-right: auto }
 .ad-stage .crumbs { flex-wrap: wrap; gap: 5px; color: var(--sub); overflow-wrap: anywhere }
 .ad-stage .entry-list { overflow: auto; max-height: max(232px, 100svh - 344px) }
 .ad-stage .entry { border-bottom: .7px solid var(--line); gap: 4px }
@@ -644,9 +651,52 @@
 .ad-stage .entry .file-row .mark { width: 27px; height: 27px }
 .ad-stage .entry .file-row small, .ad-stage .member-list small { font-size: 11.5px }
 .ad-stage .entry svg, .ad-stage .member-list svg { color: var(--accent) }
-.ad-stage .finder { color: var(--accent); padding: 8px; border-radius: 10px }
+.ad-stage .finder {
+  color: var(--accent); flex: none; justify-content: center; width: var(--finder-width);
+  min-height: 32px; padding: 7px; border-radius: 10px
+}
 .ad-stage .finder:hover { background: var(--hover) }
-.ad-stage .session-list { overflow-y: auto; max-height: max(250px, 100svh - 232px) }
+/* Reserve the same tracks even when a badge, disclosure or Finder action is absent. */
+.ad-stage .entry-list .entry, .ad-stage .apps-view > .entry {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--finder-width)
+}
+.ad-stage .file-columns {
+  display: grid; align-items: center; gap: 10px;
+  grid-template-areas: "name risk amount action";
+  grid-template-columns: minmax(0, 1fr) 60px var(--amount-width) var(--finder-width);
+}
+.ad-stage .entry-list .file-columns {
+  grid-template-areas: "icon name risk amount action";
+  grid-template-columns: 27px minmax(0, 1fr) 60px var(--amount-width) 14px;
+}
+.ad-stage .entry-list .file-columns > :first-child { grid-area: icon; justify-self: center }
+.ad-stage .file-columns > span:first-of-type { grid-area: name; min-width: 0 }
+.ad-stage .file-columns > .risk-label { grid-area: risk }
+.ad-stage .file-columns > b { grid-area: amount; white-space: nowrap; text-align: right }
+.ad-stage .file-columns > b small { white-space: normal; overflow-wrap: anywhere }
+.ad-stage .file-columns > :last-child:is(svg, .finder) { grid-area: action; justify-self: center }
+.ad-stage .member-list {
+  container: members / inline-size; max-height: max(180px, 100svh - 455px); overflow: auto; font-size: 13px
+}
+.ad-stage .member-list .file-columns { grid-template-columns: minmax(0, 1fr) 96px var(--amount-width) 15px }
+@container members (max-width: 380px) {
+  .ad-stage .member-list .file-columns {
+    grid-template-areas: "name amount action" "name risk action";
+    grid-template-columns: minmax(0, 1fr) 96px 15px; gap: 3px 8px
+  }
+}
+@container agentdisk (max-width: 410px) {
+  .ad-stage .purpose-file.file-columns {
+    grid-template-areas: "name amount action" "name risk action";
+    grid-template-columns: minmax(0, 1fr) var(--amount-width) var(--finder-width); gap: 3px 6px
+  }
+  .ad-stage .entry-list .file-columns {
+    grid-template-areas: "icon name amount action" "icon name risk action";
+    grid-template-columns: 27px minmax(0, 1fr) var(--amount-width) 14px; gap: 3px 6px
+  }
+  .ad-stage :is(.entry-list, .space-usage) .file-columns > .risk-label { justify-self: end; width: 60px }
+}
+.ad-stage .session-list { container: picks / inline-size; overflow-y: auto; max-height: max(250px, 100svh - 232px) }
 .ad-stage .session-controls { flex-wrap: wrap; align-items: center }
 .ad-stage .session-controls span { margin-left: auto; font-size: 12px }
 .ad-stage .session-allocation {
@@ -654,17 +704,25 @@
   font-size: 13px; color: var(--sub);
 }
 .ad-stage .session-browser, .ad-stage .session-list, .ad-stage .inspector { min-width: 0 }
-.ad-stage .session-list .pick small { flex-wrap: wrap }
+.ad-stage .session-list .pick small { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto }
+@container picks (max-width: 270px) {
+  .ad-stage .session-list .pick small { grid-template-columns: 16px 1fr; gap: 3px 5px }
+  .ad-stage .session-list .pick small > span { grid-area: 1 / 2 }
+  .ad-stage .session-list .pick time { grid-area: 2 / 1 / auto / -1; white-space: normal; text-align: left }
+}
 .ad-stage .inspector h2 { overflow-wrap: anywhere; min-width: 0 }
-.ad-stage .member-list { max-height: max(180px, 100svh - 455px); overflow: auto; font-size: 13px }
 .ad-stage .alias input { flex: 1; min-width: 0; background: var(--hover); border-radius: 8px; padding: 6px 8px }
 .ad-stage .log .outcomes { display: flex; gap: 6px 14px; flex-wrap: wrap }
-.ad-stage .log .receipt { margin-top: 10px }
+.ad-stage .log .receipt {
+  display: grid; grid-template-columns: 3.5em minmax(0, 1fr) var(--amount-width);
+  gap: 2px 8px; margin-top: 12px; font-size: 13px;
+}
+.ad-stage .log .receipt small { grid-column: 1 / -1; margin: 0 }
 .ad-stage .log details { padding: 6px 0 }
 .ad-stage .status { flex-wrap: wrap; gap: 4px; padding-block: 6px }
 .ad-stage .status .link-button { font-size: inherit }
 .ad-stage .status > span { flex-wrap: wrap }
-@container session (max-width: 503px) {
+@container session (max-width: 470px) {
   .ad-stage .detail-active .session-browser { display: none }
   .ad-stage .session-view:not(.detail-active) .session-controls { gap: 5px }
 }
@@ -672,7 +730,7 @@
   .ad-stage .log .file-row { flex-wrap: wrap }
   .ad-stage .log .file-row time { width: 100%; margin-left: 29px }
   .ad-stage .session-controls span { display: none }
-  .ad-stage .session-controls select { font-size: 12px; padding-inline: 3px }
+  .ad-stage .session-controls select { font-size: 12px; padding-inline: 8px 24px }
   .ad-stage .entry .file-row { padding-inline: 1px }
 }
 
@@ -728,7 +786,7 @@
 .ad-stage .expanded-task > p + p { color: var(--ink) }
 .ad-stage .task-row .entry .file-row, .ad-stage .file-group { font-size: 14px }
 .ad-stage .task-row .file-row b, .ad-stage .cleanup-plan .file-group label > b { font-size: 14px }
-.ad-stage .task-row .finder, .ad-stage .file-group .finder { width: 34px; justify-content: center; color: var(--sub) }
+.ad-stage .task-row .finder, .ad-stage .file-group .finder { color: var(--sub) }
 .ad-stage .file-group .finder:hover, .ad-stage .task-row .finder:hover { color: var(--accent) }
 .ad-stage .old-tasks { margin-bottom: 8px }
 .ad-stage .old-tasks .more-tasks { margin-top: 7px; padding-block: 7px }
@@ -742,8 +800,7 @@
 .ad-stage .clean-state h2 { color: var(--ink) }
 .ad-stage .clean-state svg { color: var(--accent) }
 /* Keep the reserved button slot aligned with the AppKit control during scrolling. */
-.desktop .workspace.cleaning { --gutter: 24px; scroll-padding-block: 196px 70px }
-.ad-stage.desktop .workspace.cleaning .toolbar { min-height: 68px; height: 68px; flex: none; z-index: 3 }
+.desktop .workspace.cleaning { scroll-padding-block: 196px 70px }
 .ad-stage.desktop .cleanup-plan .overview {
   position: sticky; top: 68px; z-index: 2; height: 124px; padding: 0; background: var(--bg); flex-wrap: nowrap
 }
@@ -777,14 +834,18 @@
 .ad-stage .risk-icon { width: 38px; height: 38px; border-radius: 12px }
 .ad-stage span.risk-label { font-size: 11px; line-height: 18px; font-weight: 590; padding: 0 7px; border-radius: 6px; white-space: nowrap; flex: none }
 .ad-stage .risk-copy, .ad-stage .retained-row > span { min-width: 0; flex: 1 }
-.ad-stage .risk-title { font-size: 15px; font-weight: 580; display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.ad-stage .risk-title {
+  font-size: 15px; font-weight: 580; display: grid; grid-template-columns: 7em 50px; align-items: center; gap: 8px
+}
 .ad-stage .risk-header small, .ad-stage .retained-row small { display: block; margin-top: 4px; color: var(--sub); line-height: 1.4 }
 .ad-stage .risk-size { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums }
 .ad-stage .risk-size b, .ad-stage .retained-row b { font-weight: 570; font-size: 14px }
 .ad-stage .risk-detail { padding: 2px 0 13px 50px }
 .ad-stage .retained-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; font-size: 13px }
 .ad-stage .retained-row small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.ad-stage .retained-row b { white-space: nowrap; font-size: 13px }
+.ad-stage .retained-row b, .ad-stage .plan-item label > b {
+  flex: 0 0 var(--amount-width); white-space: nowrap; font-size: 13px; text-align: right;
+}
 .ad-stage .review-view .secondary { margin: 5px 0 10px }
 .ad-stage .review-view .empty { padding-block: 36px }
 .ad-stage .review-view .empty svg { width: 29px; height: 29px }
@@ -793,16 +854,19 @@
 .ad-stage .plan-item label { display: flex; align-items: center; flex: 1; min-width: 0; gap: inherit }
 .ad-stage .plan-item .finder, .ad-stage .protected-item .finder, .ad-stage .plan-item input { flex: none }
 .ad-stage .plan-item label > span, .ad-stage .review-view .file-row > span { min-width: 0 }
-.ad-stage .plan-item label > svg, .ad-stage .protected-item svg { color: var(--sub) }
+.ad-stage .plan-item label > svg { width: 22px; color: var(--sub) }
+.ad-stage .protected-item svg { color: var(--sub) }
 .ad-stage .plan-item label:has(input:checked) > svg { color: var(--accent) }
 .ad-stage .plan-item .file-examples { color: var(--ink) }
 .ad-stage .protected-item {
-  display: flex; align-items: flex-start; gap: 9px; padding: 9px 0; font-size: 13px;
+  display: grid; grid-template-columns: 17px minmax(0, 1fr) auto var(--finder-width);
+  align-items: flex-start; gap: 11px; padding: 9px 0; font-size: 13px;
 }
+.ad-stage .protected-item .finder { grid-column: 4 }
 .ad-stage .protected-item > svg { margin-top: 2px }
 .ad-stage .protected-item span { flex: 1; min-width: 0 }
 .ad-stage .protected-item small { display: block; margin-top: 3px; color: var(--sub) }
-.ad-stage .plan-item .risk-label { margin-left: 6px }
+.ad-stage .plan-item .risk-label { min-width: 50px }
 .ad-stage .plan-item.sensitive label small:last-child { color: var(--ink) }
 .ad-stage .uninstall-note { font-size: 13px; line-height: 1.55 }
 .ad-stage .uninstall-status {
@@ -830,10 +894,10 @@
 .ad-stage .apps-view .app-filter { margin-bottom: 12px }
 .ad-stage .apps-view > h2 span { display: inline-block; color: var(--sub); font-size: 13px; font-weight: 470; margin-left: 9px }
 .ad-stage .app-row .version { max-width: 32%; text-align: right; overflow-wrap: anywhere }
+.ad-stage .app-row > svg:first-child { width: 27px }
 .ad-stage .sheet.settings-sheet { overflow-y: auto; overscroll-behavior: contain }
-.ad-stage .agent-settings select {
-  max-width: 57%; padding: 5px 7px; background: var(--hover); border-radius: 8px; font-size: 13px;
-}
+.ad-stage .agent-settings .select-glass { max-width: 62% }
+.ad-stage .agent-settings select { min-width: 0; text-overflow: ellipsis }
 .ad-stage .agent-settings details { margin-top: 7px; font-size: 13px }
 .ad-stage .agent-settings summary { color: var(--sub); padding: 3px 0; cursor: pointer }
 .ad-stage .agent-settings details .secondary { margin: 6px 0 9px }
@@ -861,6 +925,7 @@
 @container cleanup (max-width: 375px) {
   .ad-stage .risk-icon { display: none }
   .ad-stage .risk-header .risk-size b { font-size: 13px }
+  .ad-stage .risk-title { display: flex; flex-wrap: wrap }
 }
 @container cleanup (max-width: 480px) {
   .ad-stage .overview { flex-wrap: wrap; gap: 8px 13px }

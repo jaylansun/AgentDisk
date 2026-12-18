@@ -33,7 +33,7 @@
   gap: 16px; min-height: 85px; padding: 15px 0;
 }
 .ad-stage .suggestion + .suggestion, .ad-stage .allocation-row + .allocation-row,
-.ad-stage .timeline-task + .timeline-task, .ad-stage .purpose-file + .purpose-file,
+.ad-stage .timeline-task + .timeline-task,
 .ad-stage .media-group + .media-group { border-top: 1px solid var(--line) }
 .ad-stage .suggestion { --tone: var(--accent) }
 .ad-stage .suggestion:is([data-action=media],[data-action=sessions]) { --tone: light-dark(#7249d2,#c1a2ff) }
@@ -76,22 +76,23 @@
 .ad-stage .allocation-strip { display: flex; height: 14px; border-radius: 5px; overflow: hidden; margin-bottom: 10px }
 .ad-stage .allocation-strip span + span { box-shadow: inset 1px 0 var(--bg) }
 .ad-stage .allocation-row {
-  display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 97px 16px;
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) 54px 97px 16px;
   align-items: center; gap: 14px; padding: 11px 0; width: 100%; text-align: left;
 }
 .ad-stage .allocation-row:hover { color: var(--accent) }
 .ad-stage .allocation-row i { width: 10px; height: 10px; border-radius: 50% }
-.ad-stage .allocation-row b { text-align: right }
+.ad-stage .allocation-row b, .ad-stage .allocation-row .ratio, .ad-stage .timeline-task b { text-align: right }
 .ad-stage .allocation-row small, .ad-stage .purpose-file small, .ad-stage .media-file small {
   display: block; font-size: 12px; color: var(--sub); margin-top: 3px;
 }
 .ad-stage .allocation-row .ratio, .ad-stage .allocation-row svg, .ad-stage .timeline-task small {
   color: var(--hint); font-size: 12px;
 }
-.ad-stage .purpose-file, .ad-stage .media-file, .ad-stage .media-file label {
+.ad-stage .purpose-file { padding: 10px 0; font-size: 13px }
+.ad-stage .media-file, .ad-stage .media-file label {
   display: flex; gap: 12px; align-items: center; min-width: 0; padding: 10px 0; font-size: 13px
 }
-.ad-stage .purpose-file .selectable, .ad-stage .media-file label { flex: 1; min-width: 0 }
+.ad-stage .media-file label { flex: 1; min-width: 0 }
 .ad-stage .purpose-file .selectable, .ad-stage .purpose-file small {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis
 }
@@ -100,7 +101,7 @@
   border-radius: 13px; background: var(--hover); margin: 0 0 10px; line-height: 1.6;
 }
 .ad-stage .timeline-task {
-  display: grid; grid-template-columns: minmax(0, 1fr) max-content 80px 30px; align-items: center; gap: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 90px 80px var(--finder-width); align-items: center; gap: 12px;
   padding: 14px 0;
 }
 .ad-stage .timeline-task h3 { margin-bottom: 4px }
@@ -136,7 +137,8 @@
   .ad-stage .insight-copy { grid-column: 1; grid-row: 1 / 3 }
   .ad-stage .insight-value { text-align: center }
   .ad-stage .insight-value small { display: none }
-  .ad-stage .timeline-task { grid-template-columns: minmax(0, 1fr) auto 30px; gap: 6px }
+  .ad-stage .timeline-task { grid-template-columns: minmax(0, 1fr) 80px var(--finder-width); gap: 6px }
+  .ad-stage .timeline-task b { text-align: left }
   .ad-stage .timeline-task > div { grid-column: 1 / -1 }
   .ad-stage .allocation-row { grid-template-columns: 10px minmax(0, 1fr) 80px 15px; gap: 8px }
   .ad-stage .allocation-row .ratio { display: none }

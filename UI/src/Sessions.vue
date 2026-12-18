@@ -2,7 +2,7 @@
 import { risk } from './risk'
 import { purposes } from './insights'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
-import { ArrowLeft, Bookmark, BookmarkCheck, FolderSearch, Inbox, Pencil, ShieldCheck, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Bookmark, BookmarkCheck, ChevronDown, FolderSearch, Inbox, Pencil, ShieldCheck, Trash2 } from '@lucide/vue'
 import { defaultSessionOrder, size, sources, when, type Eligible, type Entry, type MoveOutcome, type Scope, type Session, type Subset } from './model'
 import { call, finishMove, moving, notice, readSessions, report, reveal, scanning, snapshot, stopSessionRead,
          summarizing, updateEligible, usePage } from './library'
@@ -186,22 +186,31 @@ async function edit(saved: boolean, name: string) {
   <section class="session-view" :class="{ 'detail-active': detailsOpen && active }">
     <slot/>
     <div class="session-controls" :inert="!!summarizing || pending || moving">
-      <select v-model="scope" aria-label="会话来源">
-        <option value="all">全部会话</option>
-        <option value="codex">Codex</option>
-        <option value="claude">Claude Code</option>
-        <option value="shared">共享与未归属</option>
-        <option value="saved">已保留</option>
-      </select>
-      <select v-model="order" aria-label="会话排序">
-        <option value="size">占用最大</option>
-        <option value="recent">最近活动</option>
-        <option value="created">创建时间</option>
-      </select>
-      <select v-model.number="minimum" aria-label="最小占用">
-        <option :value="0">全部大小</option>
-        <option v-for="n in [1,10,100,1024]" :key="n" :value="n">≥ {{ n }} MiB</option>
-      </select>
+      <label class="select-glass">
+        <select v-model="scope" aria-label="会话来源">
+          <option value="all">全部会话</option>
+          <option value="codex">Codex</option>
+          <option value="claude">Claude Code</option>
+          <option value="shared">共享与未归属</option>
+          <option value="saved">已保留</option>
+        </select>
+        <ChevronDown :size="13"/>
+      </label>
+      <label class="select-glass">
+        <select v-model="order" aria-label="会话排序">
+          <option value="size">占用最大</option>
+          <option value="recent">最近活动</option>
+          <option value="created">创建时间</option>
+        </select>
+        <ChevronDown :size="13"/>
+      </label>
+      <label class="select-glass">
+        <select v-model.number="minimum" aria-label="最小占用">
+          <option :value="0">全部大小</option>
+          <option v-for="n in [1,10,100,1024]" :key="n" :value="n">≥ {{ n }} MiB</option>
+        </select>
+        <ChevronDown :size="13"/>
+      </label>
       <span class="secondary">{{ data.count ?? 0 }} 项</span>
       <label v-if="scope !== 'shared' && data.autoPreview != null" class="toggle-row excerpt-toggle"
         title="仅在本机预览当前会话的对话片段，关闭后清除本次摘录">
@@ -329,7 +338,7 @@ async function edit(saved: boolean, name: string) {
         </div>
         <h3>{{ active.uuid ? '会话文件' : '相关文件' }}</h3>
         <div v-if="!members.busy.value" class="member-list">
-          <button v-for="file in files.rows" :key="file.id" class="file-row" :title="file.path"
+          <button v-for="file in files.rows" :key="file.id" class="file-row file-columns" :title="file.path"
             :aria-label="'在 Finder 中显示 ' + file.name" @click="reveal(file.id)">
             <span class="truncate">{{ file.name }}<small class="truncate">{{ file.kind }} · {{ file.path }}</small></span>
             <span v-if="active.uuid && !active.protection" class="risk-label risk-protected">不参与一键清理</span>

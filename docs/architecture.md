@@ -32,7 +32,11 @@ macOS 版已接入磁盘管理、旧任务检查、应用卸载和扫描后自�
 
 `UI/scripts/icon.mjs` 从 `UI/artwork/AppIcon.png` 生成 Finder 和 Dock 使用的十种尺寸。侧栏、菜单面板和网页预览单独使用 `UI/artwork/AgentDisk.png`，网页只内嵌 64 像素的小图。`App/artwork.py` 分别缓存两套图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
 
-`App/materials.py` 先检查系统辅助功能和用户偏好，再检查运行系统及公开 API。支持时将真实控件交给 `NSGlassEffectView.contentView`，相邻的两个工具按钮放在 `NSGlassEffectContainerView` 内。旧系统只让侧栏的 `NSVisualEffectView` 透光，文字和按钮保持完整不透明度。参见 [Apple 的 AppKit 玻璃接入示例](https://developer.apple.com/videos/play/wwdc2025/310/)。
+`App/materials.py` 先检查系统辅助功能和用户偏好，再检查运行系统及公开 API。支持时将真实控件交给 `NSGlassEffectView.contentView`，相邻的两个工具按钮放在 `NSGlassEffectContainerView` 内。参见 [Apple 的 AppKit 玻璃接入示例](https://developer.apple.com/videos/play/wwdc2025/310/)。
+
+macOS 15 的侧栏使用 `NSVisualEffectView` 的 `popover` 材质和 `behindWindow` 混合模式。视图的 `alphaValue` 保持为 1，由系统控制背景透光和模糊，避免混入未模糊的窗口文字。圆角边框和选中项单独绘制，忽略鼠标命中测试。切换选中项只移动高亮层。降低透明度或增强对比度时回退到实色控件。
+
+桌面版各页工具栏高 68 点，正文左右各留 24 点，原生搜索和扫描按钮与网页标题共用同一水平中线。文件行通过 CSS Grid 为风险、容量和操作分列，长路径只在名称列中截断。窄面板将风险标签移到容量下方，保留文件名的可用宽度。
 
 `UI/src/App.vue` 维护唯一的会话搜索弹层。工具栏与 ⌘F 共用入口，应用名称筛选与会话搜索复用 `SearchField.vue`。弹层打开时，下层页面进入 `inert` 状态并暂停独立滚动层，避免 WebKit 绕过滤镜直接合成文字。`UI/src/SheetLens.vue` 只在搜索或设置弹层打开时生成圆角边缘的折射方向和模糊范围。SVG 滤镜先模糊页面采样，再做位移。搜索结果改变尺寸时同步替换滤镜，等新贴图解码后再显示透明表面，避免旧文字穿出。降低透明度或增强对比度时停用。桌面测试在内存里检查测试页面的边缘位移，以及明暗模式下搜索列表缩放前后的条纹对比度，不捕获桌面。
 

@@ -9,10 +9,10 @@ import objc
 
 if __package__:
     from .artwork import app_icon, symbol
-    from .materials import STRETCH, action_group, material_mode, surface
+    from .materials import STRETCH, action_group, material_mode, sidebar_ink, sidebar_selection, surface
 else:
     from artwork import app_icon, symbol
-    from materials import STRETCH, action_group, material_mode, surface
+    from materials import STRETCH, action_group, material_mode, sidebar_ink, sidebar_selection, surface
 
 
 PAGES = {
@@ -55,6 +55,7 @@ class WindowChrome(NS.NSObject):
         self.window.makeFirstResponder_(self.web)
         self.workspace = NS.NSWorkspace.sharedWorkspace()
         self.compact = False
+        self.active_ink = NS.NSColor.colorWithName_dynamicProvider_(None, sidebar_ink)
         self.state = dict(page="plan", count=0, modal=False, quick="",
                           scanning=False, opaque=False, theme="auto")
         self.grant = None
@@ -98,7 +99,7 @@ class WindowChrome(NS.NSObject):
         rail = NS.NSView.alloc().initWithFrame_(RECT(0, 0, width, height))
         compact = self.compact
         toggle = self.button("toggle", "展开侧栏" if compact else "收起侧栏", "sidebar.left",
-                             RECT(29 if compact else width - 47, height - (79 if compact else 46), 30, 30),
+                             RECT(29 if compact else width - 47, height - (79 if compact else 49), 30, 30),
                              icon=True)
         rail.addSubview_(toggle)
         if not compact:
@@ -110,11 +111,7 @@ class WindowChrome(NS.NSObject):
             rail.addSubview_(mark)
             rail.addSubview_(label("AgentDisk", 19, RECT(59, height - 90, 139, 26)))
 
-        self.selection = NS.NSBox.alloc().initWithFrame_(RECT(12, 0, width - 24, 38))
-        self.selection.setBoxType_(NS.NSBoxCustom)
-        self.selection.setBorderWidth_(0)
-        self.selection.setCornerRadius_(14)
-        self.selection.setFillColor_(NS.NSColor.quaternaryLabelColor())
+        self.selection = sidebar_selection(RECT(12, 0, width - 24, 38), self.mode)
         self.selection.setAutoresizingMask_(TOP)
         rail.addSubview_(self.selection)
 
@@ -138,7 +135,8 @@ class WindowChrome(NS.NSObject):
 
     @objc.python_method
     def build_actions(self, width, height):
-        group = NS.NSView.alloc().initWithFrame_(RECT(width - 181, height - 55, 156, 38))
+        # The document toolbar is 68 pt tall, with a shared 24 pt right inset.
+        group = NS.NSView.alloc().initWithFrame_(RECT(width - 180, height - 53, 156, 38))
         search = self.button("search", "搜索会话", "magnifyingglass", RECT(0, 0, 38, 38), icon=True)
         search.setKeyEquivalent_("f")
         scan = self.button("scan", "快速扫描", "viewfinder", RECT(48, 0, 108, 38), center=True)
@@ -188,7 +186,7 @@ class WindowChrome(NS.NSObject):
             selected = key == state["page"]
             if key in PAGES:
                 button.setAccessibilitySelected_(selected)
-                color = NS.NSColor.controlAccentColor() if selected else NS.NSColor.labelColor()
+                color = self.active_ink if selected else NS.NSColor.labelColor()
                 button.setContentTintColor_(color)
         quick = self.buttons["quick"]
         visible = self.ready and state["page"] == "plan" and bool(state["quick"]) and not state["modal"]

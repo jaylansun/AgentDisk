@@ -53,7 +53,7 @@ const { data, busy, load, offset } = usePage<Entry>('items', () => current.value
       <p class="context-note"><LockKeyhole :size="15"/>{{ purposes[current.family][1] }}</p>
       <p v-if="current.old" class="secondary">其中 {{ size(current.old) }} 已超过 30 天未写入</p>
       <p v-if="busy" role="status">正在读取文件列表…</p>
-      <div v-for="row in data.rows" :key="row.id" class="purpose-file entry">
+      <div v-for="row in data.rows" :key="row.id" class="purpose-file entry file-columns">
         <span class="selectable">{{ row.name }}<small :title="row.path">{{ row.path }}</small></span>
         <span v-if="row.risk && row.risk !== 'mixed'" class="risk-label" :class="'risk-' + row.risk">{{ risk[row.risk].title }}</span>
         <b>{{ size(row.amount) }}</b>

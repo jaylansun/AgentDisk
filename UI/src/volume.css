@@ -82,11 +82,17 @@
 .ad-stage .volume-crumbs { flex: 1; min-width: 0; max-width: 100% }
 .ad-stage .volume-crumbs .truncate { display: block; max-width: min(210px,100%); text-align: left }
 .ad-stage .volume-list { min-height: 0; max-height: max(195px,100svh - 366px); scroll-padding-block: 6px }
-.ad-stage .volume-file { gap: 3px; min-height: 58px; padding: 0 4px }
+.ad-stage .volume-file {
+  display: grid; grid-template-columns: 0 minmax(0, 1fr) var(--finder-width); gap: 4px; min-height: 58px;
+}
+.ad-stage .volume-list:has(.volume-check) .volume-file { grid-template-columns: 26px minmax(0, 1fr) var(--finder-width) }
 .ad-stage .volume-file:is(:hover,.marked) { background: var(--hover); border-radius: 10px }
 .ad-stage .volume-file.marked { background: var(--selected) }
-.ad-stage .volume-file .volume-main { flex: 1; justify-content: start; padding: 10px 4px; gap: 10px }
-.ad-stage .volume-main > .volume-name { flex: 1; font-size: 13px }
+.ad-stage .volume-file .volume-main {
+  grid-column: 2; display: grid; grid-template-columns: 18px minmax(0, 1fr) 100px 14px;
+  padding: 10px 6px; gap: 10px;
+}
+.ad-stage .volume-main > .volume-name { grid-column: 2; font-size: 13px }
 .ad-stage .volume-main > .volume-name .protection { font-size: 11.5px; color: var(--hint) }
 .ad-stage .volume-main .muted, .ad-stage .volume-check { color: var(--hint) }
 .ad-stage .volume-check { display: grid; place-items: center; min-width: 26px; min-height: 40px }
@@ -126,4 +132,5 @@
   .ad-stage .volume-shortcuts { margin-left: 0 }
   .ad-stage .volume-invite .inspect-button { padding-inline: 9px; font-size: 12px }
   .ad-stage .volume-main > svg:first-child { display: none }
+  .ad-stage .volume-file .volume-main { grid-template-columns: 0 minmax(0, 1fr) 83px 14px; padding-inline: 0; gap: 5px }
 }

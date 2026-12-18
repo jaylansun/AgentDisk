@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { risk } from './risk'
 import { computed, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, ChevronRight, File, Folder, FolderPlus, FolderSearch, ShieldCheck } from '@lucide/vue'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, File, Folder, FolderPlus, FolderSearch, ShieldCheck } from '@lucide/vue'
 import { distribution, size, total, when, type DiskView, type Entry, type Scope } from './model'
 import { diskProgress, diskReport, report, reveal, scan, scanDisk, scanning, usePage, volume } from './library'
 import type { DiskLanding } from './volume'
@@ -98,10 +98,13 @@ function inspect(key: string) {
         <button :aria-pressed="largest" @click="show('', 'largest')">大文件</button>
         <button :aria-pressed="view === 'trends'" @click="show('', 'trends')">占用趋势</button>
       </div>
-      <select v-if="view === 'folders' && !parent" v-model="filter" aria-label="目录来源">
-        <option value="all">全部来源</option><option value="codex">Codex</option>
-        <option value="claude">Claude Code</option>
-      </select>
+      <label v-if="view === 'folders' && !parent" class="select-glass">
+        <select v-model="filter" aria-label="目录来源">
+          <option value="all">全部来源</option><option value="codex">Codex</option>
+          <option value="claude">Claude Code</option>
+        </select>
+        <ChevronDown :size="13"/>
+      </label>
       <button v-if="view !== 'trends'" class="link-button" @click="descending = !descending">
         按大小<component :is="descending ? ArrowDown : ArrowUp" :size="14"/>
       </button>
@@ -120,7 +123,7 @@ function inspect(key: string) {
       </p>
       <div ref="list" class="entry-list" :aria-busy="busy">
         <div v-for="row in rows" :key="row.key || row.id" class="entry">
-          <button class="file-row" :disabled="!row.id || busy" :title="row.path"
+          <button class="file-row file-columns" :disabled="!row.id || busy" :title="row.path"
             @click="row.key || row.folder ? show(row.id) : reveal(row.id)">
             <Mark v-if="row.key" :kind="row.source"/><Folder v-else-if="row.folder" :size="19"/>
             <File v-else :size="18"/>
