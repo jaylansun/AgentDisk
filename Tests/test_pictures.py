@@ -118,6 +118,21 @@ class PictureTests(unittest.TestCase):
     def generated(self, uuid=CLAUDE_ID, name="draft.png", data=None, days=10):
         return put(self.home, f".codex/generated_images/{uuid}/{name}", data or sample_png(), days=days)
 
+    def test_browsing_frames_keeps_only_required_sample_state_and_does_not_select(self):
+        picture_samples(self.home)
+        self.scan()
+        group = self.open()[0]
+        for index in range(group["count"]):
+            if index not in group["samples"]:
+                self.assertIn("src", self.preview(group, index))
+        self.assertFalse(self.lib.pictures.seen)
+        with self.assertRaises(Unavailable):
+            self.prepare(group["id"])
+        self.sample(group)
+        self.assertEqual(len(self.lib.pictures.seen), 3)
+        self.assertFalse(self.moves)
+        self.confirm.assert_not_called()
+
     def test_scan_is_metadata_only_no_double_counting_no_image_inputs_to_agent(self):
         task = picture_samples(self.home)
         with patch("App.picture_review.checked_stream", side_effect=AssertionError), \

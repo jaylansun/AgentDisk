@@ -178,6 +178,21 @@
 }
 .ad-stage .frame-head > button:first-child:hover { color: var(--accent) }
 .ad-stage .sample-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+.ad-stage .frame-toolbar, .ad-stage .frame-pages {
+  display: flex; align-items: center; gap: 5px; color: var(--sub); font-size: 12px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ad-stage .frame-toolbar { gap: 4px 13px; min-height: 32px; flex-wrap: wrap; margin-bottom: 6px }
+.ad-stage .frame-toolbar > :first-child { margin-right: auto }
+.ad-stage .frame-pages .link-button { width: 28px; height: 28px; justify-content: center }
+.ad-stage .frame-pages input {
+  appearance: textfield; font: inherit; text-align: center; color: var(--ink);
+  background: var(--hover); border: 1px solid var(--line); border-radius: 6px; padding: 3px 2px;
+}
+.ad-stage .frame-pages input::-webkit-inner-spin-button { -webkit-appearance: none }
+.ad-stage .frame-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px }
+.ad-stage .frame-grid .picture-sample { min-width: 0; max-height: 18vh }
+.ad-stage .frame-grid small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
 .ad-stage .picture-sample {
   position: relative; aspect-ratio: 1.77; border-radius: 12px; overflow: hidden; background: var(--hover);
   box-shadow: inset 0 0 0 .7px var(--line); cursor: zoom-in; width: 100%;
@@ -219,7 +234,7 @@
 .ad-stage .picture-viewer footer span:first-child { margin-right: auto }
 .ad-stage .picture-viewer footer input { width: min(160px, 24vw) }
 @container cleanup (max-width: 690px) {
-  .ad-stage .generated-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .ad-stage .generated-gallery, .ad-stage .frame-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .ad-stage .picture-choice small { font-size: 11px }
 }
 @container cleanup (max-width: 510px) {
@@ -230,6 +245,10 @@
   .ad-stage .retained-actions { order: 1; width: 100%; display: flex; gap: 12px; padding-left: 36px }
   .ad-stage .retained-actions:empty { display: none }
   .ad-stage .sample-strip { gap: 5px }
+}
+@container cleanup (max-width: 395px) {
+  .ad-stage .frame-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ad-stage .frame-pages { margin-left: auto }
 }
 .ad-stage.opaque .picture-viewer::backdrop { background: #0b1123b0; -webkit-backdrop-filter: none; backdrop-filter: none }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

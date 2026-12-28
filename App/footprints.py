@@ -57,6 +57,43 @@ class Footprints:
         self.cursor = ""
         self.offset = 0
         self.tracked = []
+        self.bodies = {}
+        self.body_snapshot = None
+
+    def restore_sizes(self, rows, snapshot, refresh):
+        """Only reuse a measured bundle with the same identity during this scan."""
+        if refresh or snapshot != self.body_snapshot:
+            self.bodies.clear()
+        self.body_snapshot = snapshot
+        self.bodies = {app: self.bodies[app] for app in self.apps.installed.values() if app in self.bodies}
+        for row in rows:
+            app = self.apps.installed.get(row["id"])
+            if app in self.bodies:
+                row["body"] = self.bodies[app]
+
+    def bundle_size(self, token, app):
+        if app in self.bodies:
+            return self.bodies[app]
+        result = measure(app.path, timeout=.6)
+        self.apps.lookup(token)
+        if result is not None:
+            self.bodies[app] = result[0]
+            return result[0]
+        return None
+
+    def bundle_sizes(self, tokens, seconds=.2):
+        """Read app packages only. Yield between packages to keep the worker responsive."""
+        deadline = time.monotonic() + seconds
+        rows = []
+        for token in tokens:
+            if rows and time.monotonic() >= deadline:
+                break
+            try:
+                body = self.bundle_size(token, self.apps.lookup(token))
+            except (OSError, Unavailable):
+                body = None
+            rows.append(dict(id=token, body=body))
+        return rows
 
     def note(self):
         """Persist only a hash and last observation time. Never store a path to reopen."""
@@ -157,7 +194,7 @@ class Footprints:
                     limited=self.limited, cursor=self.cursor, scanned=self.offset, total=len(apps))
 
     def measure_app(self, token, app, unique):
-        body = measure(app.path, timeout=.45)
+        body = self.bundle_size(token, app)
         key = app.identifier
         if unique and key == CODEX_ID:
             unique = self.apps.verify_codex(app.path)
@@ -181,5 +218,5 @@ class Footprints:
         if complete:
             with self.db:
                 self.changes.record(Location(app.path, app.name + " · 关联数据", "app", key), related)
-        return dict(id=token, body=body[0] if body else None, related=related if unique else None,
-                    complete=bool(body and complete), parts=sorted(parts, key=lambda r: -r["amount"]))
+        return dict(id=token, body=body, related=related if unique else None,
+                    complete=body is not None and complete, parts=sorted(parts, key=lambda r: -r["amount"]))

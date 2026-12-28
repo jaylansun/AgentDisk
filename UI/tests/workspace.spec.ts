@@ -206,11 +206,32 @@ test('MCP manifest cannot trigger approval, includes manual inspection and retai
   await expect(button(page, '核对临时文件')).toHaveCount(0)
 })
 
-test('app sizing is explicit, uncertain leftovers are Finder-only and still need an app for uninstall', async ({ page }) => {
+test('package sizes appear in descending order, survive navigation and refresh on demand', async ({ page }) => {
   await button(page, '应用管理').click()
-  await expect(page.locator('.app-row')).toHaveCount(2)
+  const ready = page.locator('.app-row .app-size[data-ready=true]')
+  await expect(ready).toHaveCount(2)
+  await expect(page.locator('.app-row').first()).toContainText('Paper Garden')
+  await expect(ready.first()).toHaveText(/\d+(\.\d+)? KiB/)
+  await expect(page.locator('.app-row').first()).toContainText('2.4.0')
+  const calls = async () => (await op(page)).filter(op => op === 'appBundleSizes').length
+  const first = await calls()
+  expect(first).toBeGreaterThan(0)
+  await button(page, '首页').click()
+  await button(page, '应用管理').click()
+  await expect(ready).toHaveCount(2)
+  expect(await calls()).toBe(first)
+  await button(page, '刷新列表').click()
+  await expect.poll(calls).toBeGreaterThan(first)
+  await expect(ready).toHaveCount(2)
+  expect(await op(page)).not.toContain('inspectApp')
   expect(await op(page)).not.toContain('appSizes')
-  await button(page, '统计占用').click()
+})
+
+test('associated folders are opt-in and uncertain leftovers stay Finder-only', async ({ page }) => {
+  await button(page, '应用管理').click()
+  await expect(page.locator('.app-size[data-ready=true]')).toHaveCount(2)
+  expect(await op(page)).not.toContain('appSizes')
+  await button(page, '统计关联数据').click()
   await expect(page.locator('.app-row').first()).toContainText('本体')
   await page.locator('.apps-view details summary').click()
   const hint = page.locator('.apps-view .goal-row')
@@ -222,6 +243,39 @@ test('app sizing is explicit, uncertain leftovers are Finder-only and still need
   await expect(page.locator('.review-buttons')).toContainText('请先勾选应用本体')
 })
 
+test.describe('batching the application list', () => {
+  test.use({ scenario: 'many' })
+  test('leaving during sizing stops subsequent batches and a reopened list finishes them', async ({ page }) => {
+    // Hold one real response until its component has been unmounted.
+    await page.evaluate(() => {
+      const host = window as Window & { localTestHost: (message: string) => Promise<unknown>, resumeSizing?: () => void }
+      const send = host.localTestHost
+      host.localTestHost = async message => {
+        const result = await send(message)
+        if (JSON.parse(message).op === 'appBundleSizes') {
+          host.localTestHost = send
+          await new Promise<void>(resolve => { host.resumeSizing = resolve })
+        }
+        return result
+      }
+    })
+    await button(page, '应用管理').click()
+    await page.waitForFunction(() => 'resumeSizing' in window)
+    await expect(page.locator('.app-size[data-ready=false]')).toHaveCount(18)
+    await button(page, '首页').click()
+    await expect(page.locator('.apps-view')).toHaveCount(0)
+    await page.evaluate(() => (window as Window & { resumeSizing?: () => void }).resumeSizing?.())
+    await expect(page.locator('.plan-tabs')).toBeVisible()
+    const calls = async () => (await op(page)).filter(op => op === 'appBundleSizes').length
+    expect(await calls()).toBe(1)
+    await button(page, '应用管理').click()
+    await expect(page.locator('.app-size[data-ready=true]')).toHaveCount(18)
+    expect(await calls()).toBeGreaterThanOrEqual(3)
+    expect(await op(page)).not.toContain('appSizes')
+    expect(await op(page)).not.toContain('inspectApp')
+  })
+})
+
 test('dark compact workspace layouts keep the interactive columns inside the viewport', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   await button(page, '目标清理').click()
@@ -231,7 +285,7 @@ test('dark compact workspace layouts keep the interactive columns inside the vie
     if (item === '项目管理') await expect(page.locator('.project-entry')).toHaveCount(3)
     if (item === 'Agent 登记') await page.locator('.project-extra summary').click()
     if (item === '应用管理') {
-      await button(page, '统计占用').click()
+      await button(page, '统计关联数据').click()
       await page.locator('.apps-view details summary').click()
     }
     for (const width of [320, 375, 760, 1060]) {

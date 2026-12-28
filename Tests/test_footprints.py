@@ -2,8 +2,10 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from App.library import Library
+from App.measure import measure
 from App.storage import Unavailable
 from sample_data import APP_ID, app_bundle, app_data, put
 
@@ -25,6 +27,59 @@ class FootprintTests(unittest.TestCase):
 
     def call(self, op, **params):
         return self.lib.request(op, dict(snapshot=self.lib.catalog.snapshot, **params))
+
+    def test_bundle_sizes_only_read_installed_apps_and_reuse_the_current_scan(self):
+        row = self.call("applications")[0]
+        self.assertNotIn("body", row)
+        expected = sum(p.stat().st_blocks * 512 for p in self.app.rglob("*") if p.is_file())
+        with patch("App.footprints.measure", wraps=measure) as read, \
+                patch("App.footprints.library_locations", side_effect=AssertionError), \
+                patch.object(self.lib.footprints, "leftovers", side_effect=AssertionError):
+            sizes = self.call("appBundleSizes", ids=[row["id"]])
+            self.assertEqual(sizes, [{"id": row["id"], "body": expected}])
+            reopened = self.call("applications")[0]
+            self.assertNotEqual(row["id"], reopened["id"])
+            self.assertEqual(reopened["body"], expected)
+            self.call("appBundleSizes", ids=[reopened["id"]])
+            read.assert_called_once()
+            self.assertEqual(read.call_args.args, (self.app,))
+        self.assertFalse([r for r in self.lib.changes.rows.values() if r["kind"] == "app"])
+        self.assertEqual(self.call("appSizes")["rows"][0]["body"], expected)
+        put(self.app, "Contents/Resources/extra", b"x" * 16384)
+        refreshed = self.call("applications", refresh=True)[0]
+        self.assertNotIn("body", refreshed)
+        self.assertGreater(self.call("appBundleSizes", ids=[refreshed["id"]])[0]["body"], expected)
+        self.lib.scan(threading.Event(), lambda _: None, None)
+        with self.assertRaises(Unavailable):
+            self.call("appBundleSizes", ids=[refreshed["id"]])
+        self.assertNotIn("body", self.call("applications")[0])
+
+    def test_automatic_size_requests_are_bounded_and_use_only_live_ids(self):
+        for n in range(8):
+            app_bundle(self.home, f"App{n}", f"test.app{n}")
+        expired = self.call("applications")[0]["id"]
+        keys = [row["id"] for row in self.call("applications")]
+        for ids in ([], [str(self.app)], [expired], keys, keys[:1] * 2, [True], [[]]):
+            with self.subTest(ids=ids), self.assertRaises(Unavailable):
+                self.call("appBundleSizes", ids=ids)
+        with self.assertRaises(Unavailable):
+            self.call("applications", refresh=1)
+        first = self.lib.footprints.bundle_sizes(keys[:8], seconds=0)
+        self.assertEqual([row["id"] for row in first], keys[:1])
+        self.assertTrue(first[0]["body"])
+
+    def test_unreadable_changed_and_zero_byte_sizes_are_distinct(self):
+        app_bundle(self.home, "Another", "test.another")
+        keys = [row["id"] for row in self.call("applications")]
+        with patch("App.footprints.measure", side_effect=[None, (0, 0)]):
+            rows = self.call("appBundleSizes", ids=keys)
+        self.assertEqual([row["body"] for row in rows], [None, 0])
+        another, paper = self.call("applications")
+        self.assertNotIn("body", another)
+        self.assertEqual(paper["body"], 0)
+        self.app.rename(self.home / "outside.app")
+        changed = self.call("appBundleSizes", ids=[paper["id"]])
+        self.assertIsNone(changed[0]["body"])
 
     def test_exact_associations_only(self):
         self.call("applications")

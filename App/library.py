@@ -576,11 +576,20 @@ class Library:
             require(delivered is None)
             return tasks.summary(c, **args)
         if op == "applications":
-            fields(args)
+            args.setdefault("refresh", False)
+            fields(args, refresh=bool)
             self.reset_reviews()
             rows = self.applications.list(self.journal.codex_leftovers())
             self.footprints.note()
+            self.footprints.restore_sizes(rows, c.snapshot, args["refresh"])
             return rows
+        if op == "appBundleSizes":
+            fields(args, ids=list)
+            ids = args["ids"]
+            require(self.footprints.body_snapshot == c.snapshot and 1 <= len(ids) <= 8
+                    and all(type(key) is str and key in self.applications.installed for key in ids)
+                    and len(set(ids)) == len(ids))
+            return self.footprints.bundle_sizes(ids)
         if op == "appSizes":
             args.setdefault("cursor", "")
             fields(args, cursor=str)

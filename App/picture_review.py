@@ -103,7 +103,10 @@ class PicturePage:
         except Exception:
             # A codec error is scoped to this sample, never an authorization.
             return dict(reason="无法解码这张图片，请在 Finder 中核对")
-        self.seen.add(item.node)
+        # Only the required samples gate selection. Browsing a long sequence
+        # must not accumulate per-frame state in the review.
+        if index in group.samples:
+            self.seen.add(item.node)
         return dict(**result, name=path.name, reveal=self.catalog.token(item.node), amount=item.amount)
 
     def inspect(self, ids, risk, saved):

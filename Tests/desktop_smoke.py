@@ -1045,6 +1045,27 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
           !document.querySelector('.picture-choice input:checked') &&
           document.querySelector('.picture-choice')?.innerText.includes('近期任务')
         """))
+        js("document.querySelector('.frame-browse').click()")
+        expect("first twelve frames", lambda: js("""
+          document.querySelectorAll('.frame-grid img').length === 12 &&
+          [...document.querySelectorAll('.frame-grid img')].every(i => i.naturalWidth > 0)
+        """))
+        js("document.querySelector('.frame-pages button:last-child').click()")
+        expect("next twelve frames", lambda: js("""
+          document.querySelector('.frame-grid span')?.innerText === '13' &&
+          document.querySelectorAll('.frame-grid img').length === 12
+        """))
+        js("document.querySelector('.frame-grid button:nth-child(7)').click()")
+        expect("selected thumbnail opens at its index", lambda: js("""
+          document.querySelector('dialog[open] img')?.alt === 'clip_0019_v2.pgm'
+        """))
+        js("document.querySelector('dialog').close()")
+        native("returned to thumbnails", lambda c: not c.state["modal"])
+        js("document.querySelector('.frame-toolbar button').click()")
+        expect("samples retained with no selection", lambda: js("""
+          document.querySelectorAll('.sample-strip img').length === 3 &&
+          !document.querySelector('.picture-choice input:checked')
+        """))
         js("document.querySelector('.picture-sample').click()")
         expect("larger preview", lambda: js("document.querySelector('dialog[open] img')?.naturalWidth > 0"))
         native("toolbar does not cover preview", lambda c: c.actions.isHidden() and c.state["modal"])
@@ -1229,6 +1250,14 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                 assert expected.exists()
 
         expect("workspace boot", lambda: js("!!document.querySelector('.home-tools')"))
+        positions = """['.overview','.home-tools','.volume-shortcut','.plan-tabs','.review-heading select']
+          .map(s => document.querySelector(s)?.getBoundingClientRect().top ?? -1).join(',')"""
+        initial = js(positions)
+        assert "-1" not in initial
+        for index, selector in [(1, ".space-usage"), (2, ".risk-list"), (0, ".suggestions")]:
+            js(f"document.querySelectorAll('.plan-tabs [role=radio], .plan-tabs button')[{index}].click()")
+            expect("home tab " + selector, lambda: js(f"!!document.querySelector('{selector}')?.offsetHeight"))
+            assert js(positions) == initial
         bridge = window.data_bridge
         assert not bridge.watcher.stream and bridge.library.home == home
         bridge.library.target_mover = lambda review, selected, record: execute_targets(
@@ -1280,6 +1309,10 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         dependency = home / "Projects/海报编辑器/node_modules"
         handoff(dependency, "选中的项目依赖", False)
         click("apps")
+        expect("automatic application sizes", lambda: js("""
+          document.querySelectorAll('.app-size[data-ready=true]').length > 0 &&
+          !document.querySelector('.app-related')
+        """))
         press(".apps-view .project-tools .link-button")
         expect("separate application sizes", lambda: js("document.querySelector('.app-row')?.innerText.includes('关联')"))
         click("projects")

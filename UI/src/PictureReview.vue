@@ -1,20 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue'
-import { ArrowLeft, ChevronRight, FolderSearch, LockKeyhole, ShieldCheck, ZoomIn } from '@lucide/vue'
-import { size, when, type PictureGroup, type PictureKind, type PictureSelection, type PictureSummary } from './model'
+import { ArrowLeft, ChevronRight, FolderSearch, Grid2X2, LockKeyhole, ShieldCheck, ZoomIn } from '@lucide/vue'
+import { size, when, type PictureGroup, type PictureKind, type PictureSample, type PictureSelection, type PictureSummary } from './model'
 import { call, moving, reveal, scanning, snapshot } from './library'
+import FrameGallery from './FrameGallery.vue'
 import PictureViewer from './PictureViewer.vue'
 import Pager from './Pager.vue'
 
 type Page = { token: string, rows: PictureGroup[], count: number, pageSize: number, more: boolean }
-type Sample = { src?: string, reason?: string }
 const props = defineProps<{ kind: PictureKind, summary: PictureSummary }>()
 const emit = defineEmits<{ back: [] }>()
 const selected = defineModel<PictureSelection>()
 const frames = props.kind === 'frames'
 const scan = snapshot.value
 const page = shallowRef<Page>()
-const samples = shallowReactive(new Map<string, Sample[]>())
+const samples = shallowReactive(new Map<string, PictureSample[]>())
+const browsing = ref(false)
 const viewer = ref<InstanceType<typeof PictureViewer>>()
 const top = ref<HTMLElement>()
 const expanded = ref('')
@@ -28,10 +29,10 @@ function release(token?: string) {
 }
 
 async function preview(row: PictureGroup, ticket: number) {
-  const images: Sample[] = []
+  const images: PictureSample[] = []
   for (const index of row.samples) {
     if (ticket !== revision || scan !== snapshot.value || scanning.value || moving.value) return
-    const image = await call<Sample>('pictureThumbnail', {
+    const image = await call<PictureSample>('pictureThumbnail', {
       snapshot: scan, page: page.value?.token, id: row.id, index, large: false,
     })
     if (ticket !== revision) return
@@ -43,6 +44,7 @@ async function preview(row: PictureGroup, ticket: number) {
 function expand(row: PictureGroup) {
   if (busy.value) return
   selected.value = undefined
+  browsing.value = false
   samples.clear()
   const ticket = ++revision
   expanded.value = expanded.value === row.id ? '' : row.id
@@ -53,6 +55,7 @@ async function load(start: number) {
   if (busy.value || selected.value) return
   const ticket = ++revision
   loading.value = true
+  browsing.value = false
   samples.clear()
   expanded.value = ''
   page.value = undefined
@@ -149,7 +152,14 @@ void load(0)
             <button class="finder" :aria-label="'定位图片组 ' + row.name" @click="reveal(row.reveal)"><FolderSearch :size="16"/></button>
           </div>
           <template v-if="!frames || expanded === row.id">
-            <div class="sample-strip">
+            <div v-if="frames && !browsing" class="frame-toolbar">
+              <span>抽样预览</span>
+              <button class="link-button frame-browse" :disabled="busy || samples.get(row.id)?.length !== row.samples.length"
+                @click="browsing = true"><Grid2X2 :size="14"/>查看全部 {{ row.count.toLocaleString() }} 张</button>
+            </div>
+            <FrameGallery v-if="frames && browsing" :row="row" :page="page.token" :samples="samples.get(row.id) ?? []"
+              @close="browsing = false" @show="viewer?.show(row, $event)"/>
+            <div v-else class="sample-strip">
               <button v-for="(index, i) in row.samples" :key="index" class="picture-sample"
                 :aria-label="'放大查看 ' + row.name + (frames ? ' 第 ' + (index + 1) + ' 张' : '')"
                 :disabled="busy || !samples.get(row.id)?.[i]?.src"

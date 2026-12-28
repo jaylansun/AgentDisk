@@ -55,6 +55,7 @@ export type Retained = Amount & { name: string, id: string, key: string, source:
 export type Purpose = Amount & { source: Source, family: string, old: number }
 export type Subset = '' | 'archived' | 'inactive' | 'dormant'
 export type PictureKind = 'frames' | 'generated'
+export type PictureSample = { src?: string, reason?: string }
 export type PictureUsage = Amount & { groups: number, reviewable: number }
 export type PictureSummary = Record<PictureKind, PictureUsage> & { limited: boolean }
 export type PictureGroup = Amount & {
@@ -135,6 +136,7 @@ export type Inspection = {
 export type WorkSelection = { inspection: string, rows: Candidate[] }
 export type Application = {
   id: string, name: string, identifier: string, release: string, path: string, duplicate: boolean, codex?: boolean, retry?: boolean, icon?: string,
+  body?: number | null,
 }
 export type OldTask = {
   id: string, name: string, date: string, files: number, amount: number, modified: number, kept: number,

@@ -38,6 +38,7 @@ const tabs = [
   { value: 'risk', label: '风险分级' },
 ]
 const view = ref('suggestions')
+const primaryView = computed(() => tabs.some(t => t.value === view.value))
 const pictureKind = computed<PictureKind | undefined>(() =>
   view.value === 'frames' || view.value === 'generated' ? view.value : undefined)
 const pictures = ref<PictureSelection>()
@@ -88,18 +89,19 @@ const advice = computed(() => {
   return '按文件用途判断风险，清理前会跳过占用或已变化的文件。'
 })
 
-function navigate(target: string, item?: Purpose) {
+function navigate(target: string, item?: Purpose, preserveScroll = false) {
   if (disabled.value || selection.value.length) return
   category.value = item
   pictures.value = undefined
   delivered.value = undefined
   view.value = target
   expanded.value.clear()
+  if (preserveScroll) return
   home.value?.closest('.workspace')?.scrollTo(0, 0)
   home.value?.closest('.content')?.scrollTo(0, 0)
 }
 function switchTab(value: string | null) {
-  if (value && tabs.some(t => t.value === value)) navigate(value)
+  if (value && value !== view.value && tabs.some(t => t.value === value)) navigate(value, undefined, primaryView.value)
 }
 function openRisk(level: RiskLevel, hasOutput?: boolean, onlyTemporary = false) {
   if (disabled.value || selection.value.length) return
@@ -199,9 +201,9 @@ async function submit() {
       @disk="emit('disk', $event)" @clean="runSafe(ticket, '')" @safe="openRisk('safe')"/>
     <slot/>
     <slot v-if="!pictureKind" name="outcome"/>
-    <HomeTools v-if="report && !filtered && view === 'suggestions' && !cleaning" :disabled="disabled || !!selection.length"
+    <HomeTools v-if="report && !filtered && primaryView && !cleaning" :disabled="disabled || !!selection.length"
       @action="goalAction" @growth="growth" @volume="emit('volume', $event)"/>
-    <DiskShortcut v-if="!filtered && view === 'suggestions' && !cleaning" :disabled="!!selection.length"
+    <DiskShortcut v-if="!filtered && primaryView && !cleaning" :disabled="!!selection.length"
       @open="emit('volume', $event)"/>
     <div v-if="!report && !cleaning" class="empty startup">
       <p v-if="preparing" role="status">正在检查可重建缓存…</p>
@@ -222,7 +224,7 @@ async function submit() {
               @click="switchTab(t.value)">{{ t.label }}</button>
           </div>
         </div>
-        <span class="source-total" v-if="view === 'suggestions'">
+        <span class="source-total" v-if="primaryView">
           快速扫描 <b>{{ size(source === 'all' ? total(report.sizes) : report.sizes[source]) }}</b>
         </span>
         <label class="select-glass">
@@ -233,7 +235,7 @@ async function submit() {
           <ChevronDown :size="13"/>
         </label>
       </div>
-      <div v-if="!filtered && !scanning && analysis.status !== 'local' && !moving && (view === 'suggestions' || view === 'risk')"
+      <div v-if="!filtered && !scanning && analysis.status !== 'local' && !moving && primaryView"
         class="analysis-line" role="status" :class="{ done: agentResult }">
         <Mark v-if="agentResult && analysis.provider" :kind="analysis.provider"/>
         <Sparkles v-else :size="16"/>

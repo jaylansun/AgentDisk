@@ -814,7 +814,7 @@
 .ad-stage .quick-state { display: flex; align-items: center; justify-content: center; color: var(--sub) }
 .ad-stage .quick-state svg { color: var(--mint) }
 .ad-stage .quick-state progress { width: 95% }
-.ad-stage .cleanup-plan .analysis-line { margin: 12px 0 }
+.ad-stage .cleanup-plan .analysis-line { margin: 12px 0; min-height: 45px }
 .ad-stage .risk-section + .risk-section { border-top: 1px solid var(--line) }
 .ad-stage .risk-header {
   display: flex; gap: 13px; align-items: center; width: 100%; min-height: 76px; padding: 12px 0;
@@ -896,7 +896,8 @@
 .ad-stage .expanded-task { margin: 12px 0 14px 12px; padding-left: 14px; border-left: 2px solid var(--selected) }
 .ad-stage .apps-view .app-filter { margin-bottom: 12px }
 .ad-stage .apps-view > h2 span { display: inline-block; color: var(--sub); font-size: 13px; font-weight: 470; margin-left: 9px }
-.ad-stage .app-row .version { max-width: 32%; text-align: right; overflow-wrap: anywhere }
+.ad-stage .app-row .app-size { font-variant-numeric: tabular-nums }
+.ad-stage .app-row .app-size[data-ready=false] { font-size: 12px; color: var(--sub); font-weight: 450 }
 .ad-stage .app-row > svg:first-child { width: 27px }
 .ad-stage .sheet.settings-sheet { overflow-y: auto; overscroll-behavior: contain }
 .ad-stage .agent-settings .select-glass { max-width: 62% }

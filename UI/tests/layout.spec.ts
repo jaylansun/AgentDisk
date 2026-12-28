@@ -4,6 +4,45 @@ import { test } from './host'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const widths = [1060, 760, 375, 320]
 
+test('home tabs keep the shared controls, source and scroll position in place', async ({ page }) => {
+  const coordinates = () => page.evaluate(() => [
+    '.overview', '.home-tools', '.volume-shortcut', '.plan-tabs', '.source-total', '[aria-label=清理来源]', '.analysis-line',
+  ].map(selector => {
+    const rect = document.querySelector(selector)?.getBoundingClientRect()
+    return rect && [rect.x, rect.y, rect.width, rect.height].map(Math.round)
+  }))
+  const tab = (text: string) => page.locator('.plan-tabs').getByText(text, { exact: true }).click()
+  const source = page.getByLabel('清理来源')
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(page.locator('.home-tools')).toBeVisible()
+    await expect(page.locator('.volume-shortcut')).toBeVisible()
+    const initial = await coordinates()
+    for (const name of ['空间去向', '风险分级', '清理建议']) {
+      await tab(name)
+      await expect(page.locator('.risk-list')).toBeVisible({ visible: name === '风险分级' })
+      expect(await coordinates(), width + ' ' + name).toEqual(initial)
+    }
+  }
+  await page.setViewportSize({ width: 1060, height: 560 })
+  await page.locator('.change-title').click()
+  await expect(page.locator('.growth-panel')).toBeVisible()
+  const scroll = await page.evaluate(() => {
+    window.scrollTo(0, 60)
+    return window.scrollY
+  })
+  expect(scroll).toBeGreaterThan(0)
+  await tab('风险分级')
+  await expect(page.locator('.growth-panel')).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await source.selectOption('codex')
+  const filtered = await coordinates()
+  await tab('空间去向')
+  await expect(source).toHaveValue('codex')
+  expect(await coordinates()).toEqual(filtered)
+})
+
 test('navigation shares the window edges in expanded, icon and horizontal layouts', async ({ page }) => {
   async function check(mode: 'expanded' | 'icons' | 'horizontal') {
     const side = page.locator('.side')

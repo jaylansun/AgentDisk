@@ -91,6 +91,9 @@ def main(home):
     app_bundle(home)
     chatgpt = app_bundle(home, "ChatGPT", "com.openai.codex")
     put(home, "Library/Preferences/com.openai.codex.plist")
+    if scenario == "many":
+        for n in range(16):
+            app_bundle(home, f"Demo {n}", f"org.example.demo{n}")
     if scenario in ("many", "safe-partial"):
         for i in range(62 if scenario == "many" else 2):
             put(home, f"Library/Application Support/Codex/Cache/Cache_Data/{i:016x}_0", days=4)
@@ -127,6 +130,7 @@ def main(home):
     library.applications.verify_codex = lambda path: path == chatgpt
     try:
         if scenario == "workspace":
+            put(home, "Applications/Paper Garden.app/Contents/Resources/fixture", b"x" * 262144)
             put(home, "Projects/本地文档检索/.venv/.env", b"fixture")
             age_tree(home / "Projects/本地文档检索", 4)
             registered_job(library.jobs)
