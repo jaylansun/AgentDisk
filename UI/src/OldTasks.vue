@@ -3,12 +3,12 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from
 import { ChevronDown, ChevronRight, FolderClock, FolderSearch, ShieldCheck } from '@lucide/vue'
 import { size, when, type Inspection, type OldTask, type WorkSelection } from './model'
 import { call, moving, reveal, scanning, snapshot, type Results } from './library'
-import { composition } from './insights'
+import { composition, taskAdvice } from './insights'
 import SelectionRows from './SelectionRows.vue'
 import Pager from './Pager.vue'
 
 const props = defineProps<{
-  data: Results<OldTask>, offset: number, busy: boolean, atLimit: boolean,
+  data: Results<OldTask>, offset: number, busy: boolean, atLimit: boolean, temporaryOnly?: boolean,
 }>()
 const emit = defineEmits<{ load: [offset: number] }>()
 const selected = defineModel<WorkSelection[]>({ required: true })
@@ -56,7 +56,7 @@ async function toggle(id: string) {
   }
   const ticket = ++revision
   pending.value = id
-  const detail = await call<Inspection>('inspectTask', { snapshot: scanId, id })
+  const detail = await call<Inspection>('inspectTask', { snapshot: scanId, id, temporaryOnly: !!props.temporaryOnly })
   if (ticket !== revision) {
     if (detail) release([detail])
     return
@@ -92,7 +92,9 @@ onBeforeUnmount(reset)
             @click="toggle(task.id)">
             <ChevronRight class="disclosure" :size="15"/>
             <FolderClock :size="18"/>
-            <span>{{ task.name }}<small>{{ task.date }} · {{ task.files.toLocaleString() }} 个文件 · {{ task.kept ? '交付物 ' + size(task.kept) : '交付目录为空' }}</small></span>
+            <span>{{ task.name }}<small>{{ task.date }} · {{ task.files.toLocaleString() }} 个文件 · {{ task.kept ? '交付物 ' + size(task.kept) : '交付目录为空' }}</small>
+              <small class="task-advice">{{ taskAdvice(task) }}</small>
+            </span>
             <b>{{ size(task.amount) }}</b>
           </button>
           <button class="finder" title="在 Finder 中查看任务" :aria-label="'在 Finder 中查看任务 ' + task.name"
@@ -102,8 +104,6 @@ onBeforeUnmount(reset)
         <div v-if="task.review" class="expanded-task">
           <p>最近写入 {{ when(task.modified, true) }} · 保留 outputs {{ size(task.kept) }}</p>
           <p v-if="composition(task.composition)">{{ composition(task.composition) }}</p>
-          <p v-if="!task.kept">outputs 为空，请先确认有独立备份。</p>
-          <p>工作文件和临时文件可能含有唯一的源码或素材，请先核对。</p>
           <SelectionRows :model-value="checked(task.review)" :inspection="task.review" :items="task.review.rows"
             :disabled="disabled" :at-limit="atLimit" @update:model-value="select(task.review!, $event)"/>
         </div>

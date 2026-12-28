@@ -241,10 +241,18 @@ class Library:
         self.changes.task_nodes.clear()
         self.reset_reviews()
 
-    def register_project(self, folder):
+    def discover_projects(self, folder=None):
         require(self.catalog)
-        self.projects.add(folder, [r.path for r in self.catalog.roots.values()])
-        return True
+        excluded = [r.path for r in self.catalog.roots.values()]
+        hints = self.disk.project_hints() if self.disk else ()
+        result = self.projects.collect(self.saved, excluded, hints=hints, chosen=folder)
+        if self.inspection and self.inspection.kind == "project":
+            self.reset_reviews()
+        return result
+
+    def register_project(self, folder):
+        require(folder is not None)
+        return self.discover_projects(folder)
 
     def clean_safe(self, token, progress):
         """Called only by the trusted native action. No paths, IDs or levels from the page."""
@@ -310,16 +318,6 @@ class Library:
         self.inspection = result.inspection
         return result.page()
 
-    def summarize_sessions(self, args, cancel, progress, authorize):
-        """Reading a batch additionally requires one native confirmation."""
-        fields(args, snapshot=str, ids=list)
-        c, ids = self.catalog, args["ids"]
-        require(self.auto_preview and c and args["snapshot"] == c.snapshot and 1 <= len(ids) <= PAGE)
-        require(all(type(x) is str for x in ids) and len(ids) == len(set(ids)))
-        groups = [session_records.lookup(c, x) for x in ids]
-        require(all(g.files > g.subrecords for g in groups))
-        return session_records.summarize(c, groups, self.aliases, authorize, cancel, progress)
-
     def request(self, op, args, *, picture_progress=None, disk_progress=None):
         if op in ("diskItems", "diskGroups", "previewDisk", "confirmDisk", "revealDisk", "releaseDisk"):
             return self.disk_request(op, args, disk_progress)
@@ -371,9 +369,11 @@ class Library:
             return self.inspection.public()
         if op == "projects":
             fields(args)
-            if self.inspection and self.inspection.kind == "project":
-                self.reset_reviews()
-            return self.projects.collect(self.saved, [r.path for r in c.roots.values()])
+            return self.discover_projects()
+        if op == "forgetProjectLocation":
+            fields(args, id=str)
+            self.projects.forget(args["id"])
+            return self.discover_projects()
         if op in ("revealProject", "pinProject", "inspectProject"):
             fields(args, id=str, **({"saved": bool} if op == "pinProject" else {}))
             key = args["id"]
@@ -413,7 +413,7 @@ class Library:
             require(group.files > group.subrecords)
             if group.number not in c.briefs:
                 result = session_records.extract(c, group, lambda: None)
-                session_records.cache(c, {group.number: result})
+                session_records.cache(c, group.number, result)
             return c.session_preview(group, self.aliases)
         if op in ("clearSessionBriefs", "setSessionPreviews"):
             if op == "setSessionPreviews":
@@ -565,11 +565,14 @@ class Library:
                 require(type(args["delivered"]) is bool)
             delivered = args.pop("delivered", None)
             args.setdefault("withoutFrames", False)
-            fields(args, days=int, offset=int, withoutFrames=bool)
+            args.setdefault("temporaryOnly", False)
+            fields(args, days=int, offset=int, withoutFrames=bool, temporaryOnly=bool)
             limited = args.pop("withoutFrames")
-            require(not limited or delivered is True)
+            temporary = args.pop("temporaryOnly")
+            require(not (limited or temporary) or delivered is True)
             if args["days"] == tasks.AGES[0]:
-                return self.risk.task_page(args["offset"], delivered=delivered, without_frames=limited)
+                return self.risk.task_page(args["offset"], delivered=delivered,
+                                           without_frames=limited, temporary_only=temporary)
             require(delivered is None)
             return tasks.summary(c, **args)
         if op == "applications":
@@ -594,10 +597,15 @@ class Library:
             return True
         if op == "inspectTask":
             args.setdefault("days", tasks.AGES[0])
-            fields(args, id=str, days=int)
+            args.setdefault("temporaryOnly", False)
+            fields(args, id=str, days=int, temporaryOnly=bool)
+            if args["temporaryOnly"]:
+                number = c.decode(args["id"])
+                require(args["days"] == tasks.AGES[0] and any(
+                    row["number"] == number and row["temporary"] for row in self.risk.timeline))
             self.plan = None
             require(args["id"] in self.task_reviews or len(self.task_reviews) < PAGE)
-            self.inspection = tasks.inspect_task(c, args["id"], args["days"])
+            self.inspection = tasks.inspect_task(c, args["id"], args["days"], temporary_only=args["temporaryOnly"])
             self.task_reviews[args["id"]] = self.inspection
             return self.inspection.public()
         if op == "releaseTasks":

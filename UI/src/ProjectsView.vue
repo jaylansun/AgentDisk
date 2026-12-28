@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { Bookmark, BookmarkCheck, ChevronRight, FolderCode, FolderPlus, FolderSearch, RefreshCw, Workflow } from '@lucide/vue'
 import { size, when, type Jobs, type MoveOutcome, type Project } from './model'
-import { call, findProjects, findingProjects, moving, projects, scanning, snapshot, useInspection } from './library'
+import { call, diskReport, findProjects, findingProjects, moving, notice, progress, projects, scanning, snapshot, useInspection } from './library'
 import Checklist from './Checklist.vue'
 import TaskTimeline from './TaskTimeline.vue'
 import SearchField from './SearchField.vue'
@@ -16,15 +16,39 @@ const jobs = shallowRef<Jobs>()
 const asking = ref(false)
 const dock = shallowRef<{ name: string, size: string, reclaim: string }[]>()
 const query = ref('')
+const selected = ref<string[]>([])
+const feedback = ref('')
+const projectError = ref(false)
 const matches = computed(() => projects.value?.rows.filter(row =>
+  (!selected.value.length || selected.value.includes(row.id)) &&
   (!focus.value || row.id === focus.value) && (row.path + ' ' + row.folders.map(f => f.tool).join(' ')).toLowerCase().includes(query.value.trim().toLowerCase())) ?? [])
 const { expanded, inspecting, inspect, detail, reset } = useInspection()
 const pending = computed(() => findingProjects.value || asking.value || inspecting.value)
 const disabled = computed(() => pending.value || scanning.value || moving.value)
+const addingDisabled = computed(() => pending.value || !!progress.value || moving.value)
 
+function purpose(tool: string) {
+  if (tool === 'Node.js') return 'Node.js 依赖'
+  if (tool === 'Python') return 'Python 虚拟环境'
+  return tool + ' 构建产物'
+}
+function restoreHint(folder: Project['folders'][number]) {
+  if (folder.reason) return folder.reason
+  if (folder.name === 'node_modules') return '下次使用需重装依赖'
+  if (folder.name === '.venv') return '下次使用需重建环境'
+  return '下次使用需重新构建'
+}
+
+function clearSelection() {
+  selected.value = []
+  feedback.value = ''
+  projectError.value = false
+  query.value = ''
+  reset()
+}
 async function refresh() {
   if (pending.value || moving.value) return
-  reset()
+  clearSelection()
   if (tab.value === 'dev') return findProjects()
   if (tab.value === 'jobs') {
     asking.value = true
@@ -32,14 +56,36 @@ async function refresh() {
     asking.value = false
   }
 }
-async function mutate(row?: Project) {
+async function pin(row: Project) {
   if (disabled.value) return
   reset()
   asking.value = true
-  const data = row ? await call('pinProject', { snapshot: snapshot.value, id: row.id, saved: !row.pinned })
-    : await call('chooseProject')
+  const data = await call('pinProject', { snapshot: snapshot.value, id: row.id, saved: !row.pinned })
   asking.value = false
   if (data) await findProjects()
+}
+async function chooseLocation(id?: string) {
+  if (addingDisabled.value) return
+  const known = new Set(projects.value?.rows.map(row => row.id))
+  const data = await findProjects(id ? 'forgetProjectLocation' : 'chooseProject', id)
+  if (!data) {
+    if (notice.value) {
+      projectError.value = true
+      feedback.value = notice.value
+      notice.value = ''
+    }
+    return
+  }
+  clearSelection()
+  focus.value = ''
+  if (id) {
+    feedback.value = '已移除扫描位置，项目文件未改动。常用目录中的项目仍会自动显示。'
+    return
+  }
+  selected.value = data.matches
+  const added = data.matches.filter(key => !known.has(key)).length
+  feedback.value = added ? `找到 ${data.matches.length} 个项目，新增 ${added} 个。已记住这个位置。`
+    : '所选项目已在列表中。已记住这个位置。'
 }
 async function docker() {
   if (disabled.value) return
@@ -71,9 +117,13 @@ async function toggle(id: string) {
   }) }
 }
 watch(scanning, reset)
-watch(tab, () => { focus.value = ''; void refresh() })
+watch(tab, () => { focus.value = ''; clearSelection(); void refresh() })
 watch(focus, reset)
-onMounted(refresh)
+watch(diskReport, report => { if (report && tab.value === 'dev') void refresh() })
+onMounted(() => {
+  // Reuse the current scan when returning from sessions or the capacity plan.
+  if (tab.value !== 'dev' || !projects.value) void refresh()
+})
 </script>
 
 <template>
@@ -84,7 +134,8 @@ onMounted(refresh)
           @click="tab = key">{{ name }}</button>
       </div>
       <div v-if="tab !== 'tasks'" class="project-tools">
-        <button v-if="tab === 'dev'" class="link-button" :disabled="disabled" @click="mutate()">
+        <button v-if="tab === 'dev'" class="link-button" :disabled="addingDisabled" @click="chooseLocation()"
+          title="选择漏掉的项目，也可以选包含多个项目的文件夹">
           <FolderPlus :size="16"/>添加项目
         </button>
         <button class="finder" title="刷新项目列表" aria-label="刷新项目列表" :disabled="disabled" @click="refresh">
@@ -100,14 +151,27 @@ onMounted(refresh)
     <TaskTimeline v-if="tab === 'tasks'" managed :focus="focus" @frames="emit('frames')" @reviewed="emit('reviewed', $event)"/>
     <template v-else-if="tab === 'dev'">
       <div class="project-intro">
-        <h2>项目休眠<span v-if="projects">{{ matches.length }} 个项目</span></h2>
-        <p>暂时不用的项目，可以移走依赖或构建目录。保留项目清单，再次开发前需重装依赖或重新构建。</p>
+        <h2>本机项目<span v-if="projects">{{ matches.length }} 个项目</span></h2>
+        <p>自动查找文稿、桌面和常用代码目录。项目休眠只移走选中的依赖或构建目录。</p>
       </div>
-      <SearchField v-if="!focus && projects && projects.rows.length > 4" v-model="query" class="app-filter"
+      <details v-if="projects?.locations.length" class="project-locations">
+        <summary>已记住的位置（{{ projects.locations.length }}）</summary>
+        <div v-for="location in projects.locations" :key="location.id">
+          <span class="truncate" :title="location.path">{{ location.path }}</span>
+          <small v-if="!location.available">位置已变动或暂不可读，请重新选择</small>
+          <button class="link-button" :disabled="disabled" title="仅取消记住，保留项目文件"
+            @click="chooseLocation(location.id)">移除位置</button>
+        </div>
+      </details>
+      <div v-if="feedback" class="session-filter" :role="projectError ? 'alert' : 'status'">
+        <span>{{ feedback }}</span>
+        <button v-if="selected.length" class="link-button" :disabled="disabled" @click="clearSelection">显示全部</button>
+      </div>
+      <SearchField v-if="!focus && !selected.length && projects && (query || projects.rows.length > 4)" v-model="query" class="app-filter"
         label="筛选项目" placeholder="项目、目录或开发工具"/>
-      <p v-if="findingProjects" class="context-note" role="status">正在统计常用开发目录…</p>
+      <p v-if="findingProjects" class="context-note" role="status">正在查找项目并统计占用…</p>
       <p v-else-if="projects && !matches.length" class="project-empty">
-        {{ focus || query ? '没有符合条件的项目' : '常用目录中没有发现支持的项目。可以添加一个本地项目根目录。' }}
+        {{ focus || query || selected.length ? '没有符合条件的项目' : '暂未发现项目。可以添加一个项目或包含多个项目的文件夹。' }}
       </p>
       <article v-for="row in matches" :key="row.id" class="project-entry">
         <div class="project-summary">
@@ -116,13 +180,13 @@ onMounted(refresh)
             <h3 class="truncate" :title="row.name">{{ row.name }}</h3>
             <small class="truncate" :title="row.path">{{ row.path }}</small>
           </div>
-          <b>{{ size(row.amount) }}</b>
+          <b>{{ !row.folders.length ? '仅查看' : row.folders.some(f => f.amount == null) ? '统计不全' : size(row.amount) }}</b>
           <button class="finder" :aria-label="'在 Finder 中查看 ' + row.name" @click="show(row.id)"><FolderSearch :size="16"/></button>
         </div>
-        <div class="project-details">
+        <div v-if="row.folders.length" class="project-details">
           <div v-for="f in row.folders" :key="f.tool" class="tool-row">
-            <span>{{ f.tool }} · {{ f.name }} <b v-if="row.folders.length > 1">{{ size(f.amount) }}</b></span>
-            <small v-if="f.reason">{{ f.reason }}</small>
+            <span>{{ purpose(f.tool) }} · {{ f.name }} <b v-if="row.folders.length > 1">{{ size(f.amount) }}</b></span>
+            <small>{{ restoreHint(f) }}</small>
             <details v-if="f.command">
               <summary>{{ f.asleep ? '恢复项目' : '如何恢复' }}</summary>
               <p>参考 {{ f.lock }}。请确认信任这个项目，再在项目根目录手动执行。安装或构建可能运行项目脚本。</p>
@@ -131,11 +195,12 @@ onMounted(refresh)
           </div>
           <div class="project-actions">
             <button class="link-button" :aria-pressed="row.pinned" :aria-label="(row.pinned ? '取消保留 ' : '保留项目 ') + row.name"
-              :disabled="disabled" @click="mutate(row)">
+              :disabled="disabled" @click="pin(row)">
               <component :is="row.pinned ? BookmarkCheck : Bookmark" :size="14"/>{{ row.pinned ? '已保留' : '保留' }}
             </button>
             <button v-if="reviewable(row) || expanded === row.id" class="inspect-button" :disabled="disabled" :aria-expanded="expanded === row.id"
               @click="toggle(row.id)">{{ expanded === row.id ? '收起' : '核对休眠' }}<ChevronRight :size="13"/></button>
+            <small v-else class="project-status">{{ row.folders.every(f => f.asleep) ? '已休眠' : row.pinned ? '' : '仅查看' }}</small>
           </div>
         </div>
         <template v-if="expanded === row.id">
@@ -145,7 +210,8 @@ onMounted(refresh)
           </Checklist>
         </template>
       </article>
-      <p class="project-scope">检查主目录下的 Developer、Projects、Code、IdeaProjects，以及文稿下的 GitHub 和 Projects。手动添加仅本次有效。
+      <p class="project-scope">按依赖和构建文件的占用排序。整盘扫描后会补充其他位置的项目。
+        <span v-if="matches.some(row => !row.folders.length)">标注「仅查看」的项目没有可核对的生成目录。</span>
         <span v-if="projects?.limited || projects?.skipped">部分位置未统计，可单独添加。</span>
       </p>
       <div class="project-extra">

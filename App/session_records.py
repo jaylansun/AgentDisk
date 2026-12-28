@@ -4,11 +4,11 @@ import os
 
 if __package__:
     from .session_brief import Brief, sample
-    from .storage import Cancelled, LABELS, Unavailable, checked_stream, open_directory, overlaps, session_info, validate_file
+    from .storage import Unavailable, checked_stream, open_directory, overlaps, session_info, validate_file
     from .targets import Inspection
 else:
     from session_brief import Brief, sample
-    from storage import Cancelled, LABELS, Unavailable, checked_stream, open_directory, overlaps, session_info, validate_file
+    from storage import Unavailable, checked_stream, open_directory, overlaps, session_info, validate_file
     from targets import Inspection
 
 
@@ -106,34 +106,10 @@ def extract(catalog, group, checkpoint):
         return dict(reason="暂时无法读取这条会话")
 
 
-def cache(catalog, results):
-    for number, info in results.items():
-        catalog.briefs.pop(number, None)
-        catalog.briefs[number] = info
+def cache(catalog, number, info):
+    catalog.briefs[number] = info
     while len(catalog.briefs) > MAX_BRIEFS:
         del catalog.briefs[next(iter(catalog.briefs))]
-
-
-def summarize(catalog, groups, aliases, authorize, cancel, progress):
-    """Preflight uses only metadata. Publish nothing before native consent or on cancellation."""
-    def checkpoint():
-        if cancel.is_set():
-            raise Cancelled()
-
-    checkpoint()
-    labels = [f"{catalog.session_title(g, aliases)}\n{LABELS[g.source]} · {g.uuid}" for g in groups]
-    if not authorize(labels):
-        raise Cancelled()
-    checkpoint()
-    results = {}
-    for group in groups:
-        checkpoint()
-        results[group.number] = extract(catalog, group, checkpoint)
-        progress(dict(done=len(results), count=len(groups)))
-    checkpoint()
-    cache(catalog, results)
-    ready = sum("title" in b for b in results.values())
-    return dict(ready=ready, skipped=len(results) - ready)
 
 
 def inspect_session(catalog, group, saved, limit, title):

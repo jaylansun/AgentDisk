@@ -14,6 +14,8 @@ VIDEO = frozenset("mp4 mov mkv webm m4v avi".split())
 IMAGE = frozenset("png jpg jpeg webp heic heif gif tif tiff avif pgm bmp".split())
 AUDIO = frozenset("mp3 wav m4a aac flac ogg aiff".split())
 CODE = frozenset("py swift ts js tsx jsx vue svelte java rb go rs sh c cpp h cs sql html css ipynb".split())
+EDITABLE = frozenset(("psd psb ai svg fig sketch blend fbx aep prproj fcpxml drp kra xcf "
+                      "doc docx xls xlsx ppt pptx pages numbers key odt ods odp md txt tex").split())
 MEDIA = VIDEO | IMAGE | AUDIO
 DATABASE = re.compile(r".+\.(?:sqlite3?|db)(?:-wal|-shm|-journal)?", re.I)
 CODEX = {
@@ -74,6 +76,8 @@ def file_type(ext):
         return "audio"
     if ext in CODE:
         return "code"
+    if ext in EDITABLE:
+        return "editable"
     return "other"
 
 
@@ -100,7 +104,7 @@ class Insights:
     def __init__(self, started):
         self.cutoff = started - MONTH
         self.totals = defaultdict(Usage)
-        self.composition = defaultdict(Counter)
+        self.sections = defaultdict(Counter)
         self.references = defaultdict(list)
         self.related = {}
 
@@ -133,7 +137,9 @@ class Insights:
         if modified <= self.cutoff:
             row.old += amount
         if family == "working":
-            self.composition[parts[:2]][file_type(ext)] += amount
+            # A task can have disposable previews in tmp and original work in
+            # work. Keep their evidence separate without collecting filenames.
+            self.sections[parts[:3]][file_type(ext)] += amount
 
     def breakdown(self):
         rows = [dict(source=source, family=key, count=row.count, amount=row.amount, old=row.old)
@@ -178,6 +184,8 @@ class Insights:
                     tasks=dict(count=len(todo), amount=sum(r["amount"] for r in todo),
                                outputs=sum(r["kept"] for r in todo), delivered=len(delivered),
                                deliveredAmount=sum(r["amount"] for r in delivered),
+                               temporary=sum(r["temporary"] for r in delivered),
+                               originals=sum(r["originals"] for r in delivered),
                                withoutFrames=sum(r["amount"] for r in delivered
                                                  if (r["day"], r["name"]) not in risk.frame_tasks),
                                recent=recent, recentCount=count, held=sum(r["held"] for r in old),

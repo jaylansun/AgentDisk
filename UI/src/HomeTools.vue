@@ -32,7 +32,7 @@ function range(row: Growth) {
   const start = when(row.since), end = when(row.when)
   return start === end ? start + ' · 1 分钟内' : start + ' 至 ' + end
 }
-watch([opened, snapshot, () => props.disabled], () => {
+watch([opened, snapshot, diskReport, () => props.disabled], () => {
   if (opened.value && snapshot.value && !props.disabled && !projects.value) void findProjects()
 }, { immediate: true })
 </script>

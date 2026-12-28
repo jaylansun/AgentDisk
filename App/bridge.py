@@ -29,6 +29,19 @@ CHANNEL = "agentDiskData"
 AGENT_ACTIONS = ("agentCheck", "agentAnalyze", "agentConfigure", "agentInstall")
 
 
+def project_panel():
+    panel = NS.NSOpenPanel.openPanel()
+    panel.setTitle_("添加项目或项目所在的文件夹")
+    panel.setMessage_("可选择一个项目或包含多个项目的文件夹。找到项目后会在本机记住这个位置，随时可以移除。")
+    panel.setPrompt_("查找项目")
+    panel.setCanChooseFiles_(False)
+    panel.setCanChooseDirectories_(True)
+    panel.setAllowsMultipleSelection_(False)
+    panel.setCanCreateDirectories_(False)
+    panel.setResolvesAliases_(False)
+    return panel
+
+
 def readable_size(amount):
     value = float(amount)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
@@ -53,6 +66,7 @@ class DataBridge(NS.NSObject):
         self.agent_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-Analysis")
         self.agent_job = None
         self.closed = False
+        self.picker = None
         self.cancel = None
         self.pending = 0
         self.watcher = Watcher(self.changed)
@@ -64,6 +78,8 @@ class DataBridge(NS.NSObject):
         if self.closed:
             return
         self.closed = True
+        if self.picker:
+            self.picker.cancel_(None)
         self.watcher.close()
         if self.cancel:
             self.cancel.set()
@@ -332,23 +348,6 @@ class DataBridge(NS.NSObject):
                     value = args["provider"]
                 self.agent_worker.submit(self.run_agent, request, op, value, event)
                 return
-            elif op == "summarizeSessions":
-                def allow_briefs(labels):
-                    return self.ask(f"在本机生成 {len(labels)} 条会话概述？",
-                                    "仅本次读取下列会话的部分主记录，提取需求和回复。"
-                                    "概述可能含私人信息。不会上传、调用模型或写入操作记录。"
-                                    "可手动清除，重新扫描或退出时自动清除。",
-                                    "生成概述", time.monotonic() + 180, cancel=event, paths=labels)
-
-                next_update = time.monotonic() + .25
-
-                def summarizing(value):
-                    nonlocal next_update
-                    if time.monotonic() >= next_update:
-                        AppHelper.callAfter(self.send, dict(summarizing=value))
-                        next_update = time.monotonic() + .25
-
-                result = self.library.summarize_sessions(args, event, summarizing, allow_briefs)
             elif op == "compareMedia":
                 def authorize(summary):
                     title = ("核对工作副本和同任务的交付物？" if args["scope"] == "pairs"
@@ -377,7 +376,7 @@ class DataBridge(NS.NSObject):
                     app_thumbnails(result)
             response["result"] = result
             if op in ("setMonitoring", "scan", "forget", "choose", "scanDisk", "releaseDisk", "confirmDisk",
-                      "projects", "appSizes", "cleanSafe", "confirm"):
+                      "projects", "chooseProject", "forgetProjectLocation", "appSizes", "cleanSafe", "confirm"):
                 response["_watch"] = self.library.changes.watch_paths()
                 response["changes"] = self.library.changes.summary()
         except Cancelled:
@@ -400,6 +399,32 @@ class DataBridge(NS.NSObject):
         if paths is not None and not self.closed and not self.watcher.configure(paths):
             response["changes"]["unavailable"] = True
         self.send(response)
+
+    @objc.python_method
+    def choose_project(self, request):
+        # Returning to WebKit before the user picks a folder keeps its UI responsive.
+        require(self.picker is None and self.window.attachedSheet() is None)
+        panel = project_panel()
+
+        def answered(response):
+            self.picker = None
+            if self.closed:
+                return
+            if response != NS.NSModalResponseOK:
+                self.send(dict(request=request, cancelled=True))
+                return
+            url = panel.URL()
+            if not url or not url.isFileURL() or not url.path():
+                self.send(dict(request=request, error="请选择一个本机文件夹"))
+                return
+            self.worker.submit(self.work, request, "chooseProject", {}, None, Path(str(url.path())))
+
+        self.picker = panel
+        try:
+            panel.beginSheetModalForWindow_completionHandler_(self.window, answered)
+        except Exception:
+            self.picker = None
+            raise Unavailable("无法打开文件选择窗口，请关闭其他对话框后重试") from None
 
     def userContentController_didReceiveScriptMessage_(self, controller, message):
         if (self.closed or message.name() != CHANNEL or not message.frameInfo().isMainFrame()
@@ -438,27 +463,13 @@ class DataBridge(NS.NSObject):
                 require(self.cancel is None)
             if op == "chooseProject":
                 fields(args)
-                require(self.cancel is None)
-                panel = NS.NSOpenPanel.openPanel()
-                panel.setTitle_("添加本地开发项目")
-                panel.setMessage_("选择一个项目根目录，仅在本次运行中添加。只有已识别的生成目录能手动核对。")
-                panel.setPrompt_("添加项目")
-                panel.setCanChooseFiles_(False)
-                panel.setCanChooseDirectories_(True)
-                panel.setAllowsMultipleSelection_(False)
-                panel.setCanCreateDirectories_(False)
-                if panel.runModal() != NS.NSModalResponseOK:
-                    self.send(dict(request=request, cancelled=True))
-                    return
-                folder = Path(str(panel.URL().path()))
+                self.choose_project(request)
+                return
             if op in AGENT_ACTIONS:
                 require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()
-            if op in ("compareMedia", "summarizeSessions"):
-                if op == "compareMedia":
-                    fields(args, snapshot=str, scope=str)
-                else:
-                    fields(args, snapshot=str, ids=list)
+            if op == "compareMedia":
+                fields(args, snapshot=str, scope=str)
                 require(self.cancel is None)
                 event = self.cancel = threading.Event()
             if op in ("scan", "choose", "forget", "scanDisk"):

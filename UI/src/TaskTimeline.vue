@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { ArrowLeft, Bookmark, BookmarkCheck, FolderSearch } from '@lucide/vue'
 import { size, when, type Eligible, type OldTask, type MoveOutcome } from './model'
 import { call, eligible, moving, reveal, scanning, snapshot, updateEligible, useInspection, usePage } from './library'
-import { composition } from './insights'
+import { composition, taskAdvice } from './insights'
 import Pager from './Pager.vue'
 import Checklist from './Checklist.vue'
 
@@ -47,9 +47,9 @@ async function pin(task: OldTask) {
       <div>
         <h3 class="truncate" :title="task.name">{{ task.name }}</h3>
         <small>{{ when(task.modified, true) }} 写入 ·
-          {{ task.pinned ? '已保留' : task.recent ? '近期使用' : task.files ? '可展开核对' : '已保护' }}</small>
+          {{ task.kept ? '另有交付物 ' + size(task.kept) : '交付目录为空' }}</small>
+        <p class="task-advice">{{ taskAdvice(task) }}</p>
         <p v-if="composition(task.composition)">{{ composition(task.composition) }}</p>
-        <p>{{ task.kept ? '另有交付物 ' + size(task.kept) : 'outputs 为空，需检查工作文件是否是唯一副本' }}</p>
         <button v-if="managed && !task.pinned && !task.recent && task.files" class="link-button task-action"
           :disabled="saving || busy || scanning || moving || inspecting" :aria-expanded="expanded === task.id"
           @click="expanded === task.id ? reset() : inspect(task.id, 'inspectTask')">

@@ -248,9 +248,9 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect(name, lambda: on_main(lambda: test(window.chrome)))
 
     def click(key):
-        if key in ("sessions", "history"):
-            click("projects" if key == "sessions" else "plan")
-            label = "会话中心" if key == "sessions" else "操作记录"
+        if key == "history":
+            click("plan")
+            label = "操作记录"
             selector = f'.page-title [aria-label="{label}"]'
             expect(label + " entry", lambda: js(f"!!document.querySelector('{selector}')"))
             js(f"document.querySelector('{selector}').click()")
@@ -369,7 +369,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         status("new sample while hidden", lambda b: b.reading is not before and b.reading.cpu is not None)
         on_main(lambda: choose(bar.item.menu().itemWithTitle_("打开 AgentDisk")))
         status("reopen", lambda b: not NS.NSApp.isHidden() and b.window.isVisible())
-        native("same active page", lambda c: c.selected == "projects" and c.state["count"] == 1)
+        native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 1)
         on_main(lambda: bar.wake_(None))
         status("new CPU baseline on wake", lambda b: b.reading.cpu is None and tuple(b.history) == (None,))
         status("load after wake", lambda b: b.reading.cpu is not None)
@@ -392,7 +392,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
             raise RuntimeError("Preview did not load")
         native("bridge ready", lambda c: c.ready and c.state["count"] == 1)
         native("cleanup first, no consent modal on launch", lambda c:
-               c.selected == "plan" and c.window.attachedSheet() is None and len(PAGES) == 4)
+               c.selected == "plan" and c.window.attachedSheet() is None and len(PAGES) == 5)
         expect("ready to act before AI", lambda: js("""
           !!document.querySelector('.ask-analysis') && document.querySelectorAll('.risk-header').length === 4 &&
           !document.querySelector('.cleanup-plan input[type=checkbox]:checked, .cleanup-filters')
@@ -575,7 +575,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
             b.frame().origin.x + b.frame().size.width / 2 == c.sidebar.frame().size.width / 2
             and not b.title() for key, b in c.buttons.items() if key in (*PAGES, "settings")))
         click("sessions")
-        native("circular selection follows active icon", lambda c: c.selected == "projects" and flush_sidebar(c))
+        native("circular selection follows active icon", lambda c: c.selected == "sessions" and flush_sidebar(c))
         click("toggle")
         native("alignment after restoring sidebar", lambda c: aligned(c) and flush_sidebar(c))
         expect("sessions from native control", lambda: js("!!document.querySelector('.inspector h2')"))
@@ -777,7 +777,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect("baseline on disk trends", lambda: js("document.querySelector('.baseline')?.textContent.includes('已建立基线')"))
         expect("back to chart", lambda: js("!!document.querySelector('.source-row')"))
         js("document.querySelector('.source-row').click()")
-        native("state from web content", lambda c: c.selected == "projects")
+        native("state from web content", lambda c: c.selected == "sessions")
         expect("growth links to source", lambda: js("""document.querySelector('[aria-label="会话来源"]')?.value""") == "codex")
         on_main(lambda: window.native.setContentSize_((760, 580)))
         native("controls at minimum size", lambda c: toolbar_aligned(c)
@@ -1249,6 +1249,33 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         press(".goal-toggle")
         expect("capacity plan", lambda: js("document.querySelector('.goal-body')?.innerText.includes('暂时不用的开发项目')"))
         click("projects")
+        picked = home / "Sandbox/Tools"
+        put(picked, "Demo/UI/package.json", b"{}")
+        put(picked, "Demo/App/go.mod")
+
+        class FixturePanel:
+            def beginSheetModalForWindow_completionHandler_(self, parent, answer):
+                assert parent == window.native
+                self.finish = answer
+
+            def URL(self):
+                return NS.NSURL.fileURLWithPath_(str(picked))
+
+        for answer in (NS.NSModalResponseCancel, NS.NSModalResponseOK):
+            panel = FixturePanel()
+            with patch("App.bridge.project_panel", return_value=panel):
+                press(".project-toolbar .project-tools .link-button")
+                native("project picker is attached", lambda _: bridge.picker is panel and hasattr(panel, "finish"))
+                on_main(lambda: panel.finish(answer))
+                native("project picker dismissed", lambda _: bridge.picker is None)
+                expect("picker completion", lambda: js("!!document.querySelector('.project-toolbar .link-button:enabled')"))
+                count = 3 if answer == NS.NSModalResponseCancel else 2
+                expect("selection result", lambda: js(f"document.querySelectorAll('.project-entry').length === {count}"))
+        expect("remembered project location", lambda: js("!!document.querySelector('.project-locations')"))
+        js("document.querySelector('.project-locations summary').click()")
+        press(".project-locations button")
+        expect("forget project location", lambda: js("!document.querySelector('.project-locations')"))
+        assert (picked / "Demo/UI/package.json").is_file()
         press(".project-entry .inspect-button")
         dependency = home / "Projects/海报编辑器/node_modules"
         handoff(dependency, "选中的项目依赖", False)

@@ -10,7 +10,7 @@ type Progress = {
 }
 type Cleaning = { done: number, count: number }
 type Reply = {
-  request: number, summarizing?: Cleaning, comparing?: { done: number, total: number }, progress?: Progress,
+  request: number, comparing?: { done: number, total: number }, progress?: Progress,
   cleaning?: Cleaning, pictures?: Cleaning, result?: unknown, error?: string, cancelled?: boolean,
   diskProgress?: Progress, diskMoving?: Cleaning, changes?: Changes,
 }
@@ -36,7 +36,6 @@ export const report = shallowRef<Report>()
 export const eligible = ref<Eligible>({ count: 0, amount: 0 })
 export const moving = ref(false)
 export const comparing = ref<Reply['comparing']>()
-export const summarizing = ref<Cleaning>()
 export const cleaning = ref<Cleaning>()
 export const pictureProgress = ref<Cleaning>()
 export const viewingPicture = ref(false)
@@ -50,7 +49,7 @@ export const snapshot = computed(() => report.value?.snapshot)
 export const changes = shallowRef<Changes>()
 export const projects = shallowRef<Projects>()
 export const findingProjects = ref(false)
-watch(snapshot, () => { projects.value = undefined }, { flush: 'sync' })
+watch([snapshot, diskSnapshot], () => { projects.value = undefined }, { flush: 'sync' })
 
 window.addEventListener('agentdisk:data', event => {
   const data = (event as CustomEvent<Reply>).detail
@@ -64,10 +63,6 @@ window.addEventListener('agentdisk:data', event => {
   }
   if (data.diskMoving) {
     if (moving.value) diskMoving.value = data.diskMoving
-    return
-  }
-  if (data.summarizing) {
-    if (summarizing.value) summarizing.value = data.summarizing
     return
   }
   if (data.comparing) {
@@ -103,36 +98,22 @@ export function call<T>(op: string, args: Params = {}): Promise<T | undefined> {
   })
 }
 
-export function stopSessionRead() {
-  if (summarizing.value) return call('cancel')
-}
-
 export async function monitor(enabled: boolean) {
   const state = await call<Changes>('setMonitoring', { enabled })
   if (state && !changes.value?.unavailable) changes.value = state
 }
 
-export async function findProjects() {
+export async function findProjects(action: 'projects' | 'chooseProject' | 'forgetProjectLocation' = 'projects', location?: string) {
   const id = snapshot.value
   if (!id || findingProjects.value || moving.value) return
   findingProjects.value = true
-  const data = await call<Projects>('projects', { snapshot: id })
+  if (action !== 'projects') notice.value = ''
+  const data = await call<Projects>(action, action === 'chooseProject' ? {}
+    : location ? { snapshot: id, id: location } : { snapshot: id })
   findingProjects.value = false
-  if (snapshot.value === id) projects.value = data
-}
-
-export async function readSessions(ids: string[]) {
-  if (!snapshot.value || scanning.value || moving.value || comparing.value || summarizing.value) return
-  const id = snapshot.value
-  summarizing.value = { done: 0, count: ids.length }
-  notice.value = ''
-  try {
-    const result = await call<{ ready: number, skipped: number }>('summarizeSessions', { snapshot: id, ids })
-    if (snapshot.value !== id) return
-    if (!result && !notice.value) notice.value = '已取消，未添加内容'
-    return result
-  } finally {
-    summarizing.value = undefined
+  if (snapshot.value === id && data) {
+    projects.value = data
+    return data
   }
 }
 
@@ -224,7 +205,7 @@ async function refreshAfterMove(confirmed: MoveOutcome, reviewed: (result: MoveO
 }
 
 export async function scanDisk() {
-  if (!connected || preparing.value || diskProgress.value || moving.value || comparing.value || summarizing.value) return
+  if (!connected || preparing.value || diskProgress.value || moving.value || comparing.value) return
   notice.value = ''
   diskProgress.value = { files: 0, bytes: 0, label: '正在准备' }
   // One click during startup is enough. The native host permits one traversal at a time.
@@ -255,7 +236,7 @@ export async function releaseDisk() {
 
 export async function moveDisk(ids: string[], group?: string, topic?: DiskTopic) {
   const id = diskSnapshot.value
-  if (!id || scanning.value || moving.value || comparing.value || summarizing.value) return
+  if (!id || scanning.value || moving.value || comparing.value) return
   notice.value = ''
   moving.value = true
   try {
@@ -282,7 +263,7 @@ export async function moveDisk(ids: string[], group?: string, topic?: DiskTopic)
 }
 
 export async function scan(op: 'scan' | 'choose' | 'forget' = 'scan', autoAnalyze = true) {
-  if (!connected || moving.value || comparing.value || summarizing.value) return
+  if (!connected || moving.value || comparing.value) return
   if (scanning.value) {
     if (op === 'scan') {
       if (diskQueued.value) diskProgress.value = undefined
@@ -320,7 +301,7 @@ export async function start() {
 }
 
 export async function refreshVolume() {
-  if (scanning.value || moving.value || comparing.value || summarizing.value || document.hidden) return
+  if (scanning.value || moving.value || comparing.value || document.hidden) return
   const reading = await call<Volume>('volume')
   if (reading !== undefined) volume.value = reading
 }

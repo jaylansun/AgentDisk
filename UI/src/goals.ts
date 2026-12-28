@@ -35,7 +35,7 @@ export function plan(goal: number, eligible: Eligible, disk?: DiskReport, projec
       add(id, id === 'installers' ? 2 : 1, topics[id].title, topics[id].note, amount)
   }
   add('frames', 2, '任务中的连续图片', '逐组预览，保留交付物。移走后可能影响重新渲染。', insights?.pictures.frames.reviewable)
-  add('tasks', 2, '已有交付物的旧任务', '工作文件可能含源码和素材。已排除含连续图片的任务。', insights?.tasks.withoutFrames)
+  add('tasks', 2, '旧任务的临时媒体', '仅核对已有交付物的临时目录。排除连续图片，保留工作目录和成品。', insights?.tasks.temporary)
   const steps: Step[] = []
   let amount = 0
   for (const item of options.sort((a, b) => a.tier - b.tier || b.amount - a.amount)) {

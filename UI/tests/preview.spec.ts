@@ -61,7 +61,6 @@ test('growth, protection, direct cleanup and receipt', async ({ page }) => {
   await expect(page.locator('.source-row').first()).toContainText('+1 MiB')
   await page.getByRole('combobox', { name: '对比范围' }).selectOption('0')
   await expect(page.locator('.baseline')).toContainText('2 次完整扫描')
-  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await expect(page.locator('.pick')).toHaveCount(2)
@@ -88,7 +87,6 @@ test('growth, protection, direct cleanup and receipt', async ({ page }) => {
   await expect(page.getByLabel('文件时间')).toHaveCount(0)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.locator('.summary-title')).toContainText('暂无可安全清理')
-  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('saved')
   await expect(page.locator('.pick')).toHaveCount(1)
@@ -119,7 +117,6 @@ test('search, keyboard selection, sidebar and reduce transparency', async ({ pag
   await page.locator('.pick[aria-pressed=true]').press('ArrowUp')
   await expect(page.locator('.inspector h2')).toHaveText('Claude Code · 87654321')
   await button(page, '展开侧栏').click()
-  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await expect(page.getByLabel('会话来源')).toHaveValue('claude')
@@ -147,7 +144,6 @@ test('new scans persist locally and stay offline', async ({ page }) => {
 
 test('narrow screens preserve list filters and show details on demand', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await page.locator('.pick').last().click()
@@ -261,7 +257,6 @@ test('a sheet refracts the document only while open and follows size changes', a
 })
 
 test('cleanup follows the selected Agent and clears checks on source change without asking for an age', async ({ page }) => {
-  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await button(page, '清理空间').click()
@@ -346,7 +341,7 @@ const operations = (page: Page) => page.evaluate(() => (window as Window & { tes
 
 test('home cleans only rebuildable data in one click with no model or selection prerequisite', async ({ page }) => {
   await expect(button(page, '首页')).toHaveAttribute('aria-current', 'page')
-  await expect(page.locator('.side nav button')).toHaveCount(4)
+  await expect(page.locator('.side nav button')).toHaveCount(5)
   await expect(page.locator('.side')).not.toContainText('.codex')
   await expect(page.locator('.cleanup-plan')).not.toContainText(/7 天前|30 天前|90 天前/)
   await expect(page.locator('.cleanup-plan select')).toHaveCount(1)

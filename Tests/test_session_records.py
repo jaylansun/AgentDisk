@@ -17,7 +17,7 @@ except ImportError:
 from App import session_index, session_records as records
 from App.library import Library
 from App.session_brief import Brief, SEED, WINDOW, sample
-from App.storage import Cancelled, Unavailable
+from App.storage import Unavailable
 from App.targets import execute_targets
 from sample_data import CLAUDE_ID, CLAUDE_RECORD, CODEX_ID, RECORD, lines, populate, put, sessions, title_index
 
@@ -29,7 +29,6 @@ class SessionTests(unittest.TestCase):
         self.home = Path(tmp.name).resolve()
         populate(self.home)
         self.code, self.claude = sessions(self.home)
-        self.allow = Mock(return_value=True)
         self.confirm = Mock(return_value=True)
         self.idle = Mock(return_value=True)
         self.moved = []
@@ -61,9 +60,8 @@ class SessionTests(unittest.TestCase):
     def rows(self, scope="all", query=""):
         return self.req("sessions", scope=scope, order="recent", minimum=0, query=query, offset=0)["rows"]
 
-    def briefs(self, *ids, cancel=None, progress=None):
-        return self.lib.summarize_sessions(dict(snapshot=self.snapshot, ids=list(ids)),
-                                           cancel or Event(), progress or (lambda _: None), self.allow)
+    def excerpt(self, key):
+        return self.req("sessionExcerpt", id=key)["brief"]
 
     def preview(self, id=None):
         return self.req("previewSession", id=id or self.codex_id)
@@ -86,8 +84,7 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(advice, self.req("adviceSummary"))
             self.assertNotIn("商城", str(list(self.lib.journal.db.iterdump())))
             self.assertEqual(parse.call_count, 1)
-            self.allow.assert_not_called()
-        self.briefs(self.codex_id)
+        self.excerpt(self.codex_id)
         self.assertEqual(self.rows(query="弱网")[0]["name"], "商城登录故障排查")
         self.req("edit", id=self.codex_id, alias="我的名字", saved=True)
         self.assertEqual(self.rows(query="商城")[0]["name"], "我的名字")
@@ -137,20 +134,19 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(handle.total, expected)
             self.assertIn("真机验证", brief.result()["reply"])
 
-    def test_scan_and_search_never_read_content_consent_is_specific(self):
+    def test_scan_and_search_never_read_content_preview_reads_only_selected(self):
         with patch.object(records, "read_record", wraps=records.read_record) as reading:
             self.scan()
             self.assertEqual(self.rows(query="登录"), [])
             self.assertTrue(all(not g["brief"] for g in self.rows()))
-            self.allow.return_value = False
-            with self.assertRaises(Cancelled):
-                self.briefs(self.codex_id)
+            self.req("setSessionPreviews", enabled=False)
+            with self.assertRaises(Unavailable):
+                self.excerpt(self.codex_id)
             reading.assert_not_called()
-            self.allow.return_value = True
-            self.assertEqual(self.briefs(self.codex_id), dict(ready=1, skipped=0))
+            self.req("setSessionPreviews", enabled=True)
+            self.assertIn("title", self.excerpt(self.codex_id))
             self.assertEqual(reading.call_count, 1)
-            self.assertIn(CODEX_ID, str(self.allow.call_args))
-            self.assertNotIn(CLAUDE_ID, str(self.allow.call_args))
+            self.assertEqual(reading.call_args.args[1].uuid, CODEX_ID)
         self.assertFalse(self.confirm.called)
         self.assertEqual(self.rows("claude")[0]["brief"], None)
         row = self.rows(query="弱网")[0]
@@ -161,10 +157,11 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn("private", str(row))
         self.assertEqual(self.rows(query="private"), [])
 
-    def test_page_consent_search_alias_and_ephemeral_storage(self):
+    def test_individual_previews_search_alias_and_ephemeral_storage(self):
         advice = self.req("adviceSummary")
         self.req("edit", id=self.claude_id, alias="经营月报", saved=False)
-        self.assertEqual(self.briefs(self.codex_id, self.claude_id)["ready"], 2)
+        self.assertIn("title", self.excerpt(self.codex_id))
+        self.assertIn("title", self.excerpt(self.claude_id))
         row = self.rows("search", "原始数据")[0]
         self.assertEqual(row["name"], "经营月报")
         self.assertEqual(row["brief"]["title"], "汇总季度销售数据")
@@ -176,35 +173,34 @@ class SessionTests(unittest.TestCase):
         self.req("clearSessionBriefs")
         self.assertFalse(self.rows("search", "原始数据"))
         self.assertEqual(self.rows("claude")[0]["name"], "经营月报")
-        self.briefs(self.codex_id)
+        self.excerpt(self.codex_id)
         self.scan()
         self.assertFalse(self.rows(query="弱网"))
 
     def test_bad_arguments_ambiguous_ids_and_custom_roots_are_not_read(self):
         shared = self.rows("shared")[0]["id"]
-        for ids in ([], [shared], [self.codex_id] * 2, [1], [["bad"]], ["../../fake"], [self.claude_id]*51):
+        for key in ([], shared, [self.codex_id] * 2, 1, [["bad"]], "../../fake", [self.claude_id]*51):
             with self.assertRaises(Unavailable):
-                self.briefs(*ids)
+                self.excerpt(key)
         with self.assertRaises(Unavailable):
-            self.req("summarizeSessions", ids=[self.codex_id])
-        with self.assertRaises(Unavailable):
-            self.lib.summarize_sessions(dict(snapshot=self.snapshot, ids=[self.codex_id], path=RECORD),
-                                        Event(), lambda _: None, self.allow)
+            self.req("sessionExcerpt", id=self.codex_id, path=RECORD)
         stale = self.codex_id
         self.lib.codex_home = self.home / "private"
         put(self.lib.codex_home, RECORD.removeprefix(".codex/"), days=80)
         self.scan()
         for key in (stale, shared, self.codex_id):
             with self.assertRaises(Unavailable):
-                self.briefs(key)
+                self.excerpt(key)
             with self.assertRaises(Unavailable):
                 self.preview(key)
-        self.allow.assert_not_called()
 
-    def test_cancel_after_first_member_discards_the_whole_batch(self):
-        cancel = Event()
-        with self.assertRaises(Cancelled):
-            self.briefs(self.codex_id, self.claude_id, cancel=cancel, progress=lambda _: cancel.set())
+    def test_no_batch_read_endpoint_or_extra_ids_in_preview(self):
+        with patch.object(records, "read_record", side_effect=AssertionError):
+            for op in ("summarizeSessions", "sessionExcerpt"):
+                with self.assertRaises(Unavailable):
+                    self.req(op, ids=[self.codex_id, self.claude_id])
+            with self.assertRaises(Unavailable):
+                self.req("sessionExcerpt", id=self.codex_id, ids=[self.claude_id])
         self.assertFalse(self.lib.catalog.briefs)
 
     def test_link_or_replacement_after_scan_cannot_be_read_or_moved(self):
@@ -216,7 +212,7 @@ class SessionTests(unittest.TestCase):
                 os.link(original, self.code)
             else:
                 put(self.home, RECORD, original.read_bytes(), days=3)
-            self.assertEqual(self.briefs(self.codex_id)["skipped"], 1)
+            self.assertIn("reason", self.excerpt(self.codex_id))
             with self.assertRaises(Unavailable):
                 self.preview()
             self.code.unlink()
@@ -230,7 +226,7 @@ class SessionTests(unittest.TestCase):
         (previous / "sessions").rename(root / "sessions")
         self.assertEqual(self.code.stat().st_ino, before.st_ino)
         self.assertEqual(self.code.stat().st_ctime_ns, before.st_ctime_ns)
-        self.assertEqual(self.briefs(self.codex_id)["skipped"], 1)
+        self.assertIn("reason", self.excerpt(self.codex_id))
         with self.assertRaises(Unavailable):
             self.preview()
         self.assertFalse(self.moved)
@@ -242,12 +238,12 @@ class SessionTests(unittest.TestCase):
         os.utime(self.code, ns=(before.st_atime_ns, before.st_mtime_ns))
         with self.assertRaises(Unavailable):
             self.preview()
-        self.assertEqual(self.briefs(self.codex_id)["skipped"], 1)
+        self.assertIn("reason", self.excerpt(self.codex_id))
 
     def test_saved_and_recent_are_protected_but_can_be_inspected(self):
         token = self.preview()["token"]
         self.req("edit", id=self.codex_id, alias="", saved=True)
-        self.assertEqual(self.briefs(self.codex_id)["ready"], 1)
+        self.assertIn("title", self.excerpt(self.codex_id))
         with self.assertRaises(Unavailable):
             self.req("confirm", token=token)
         with self.assertRaisesRegex(Unavailable, "保留"):
@@ -268,7 +264,7 @@ class SessionTests(unittest.TestCase):
             f".codex/generated_images/{CODEX_ID}/cover.png", f".codex/attachments/{CODEX_ID}/data.csv",
             "Documents/Codex/project/outputs/report.pdf")]
         self.scan()
-        self.briefs(self.codex_id)
+        self.excerpt(self.codex_id)
         plan = self.preview()
         self.assertEqual(len(plan["rows"]), 3)
         self.assertTrue(all(x["kind"] == "transcript" for x in plan["rows"]))
@@ -298,7 +294,7 @@ class SessionTests(unittest.TestCase):
         tool = put(self.home, f".claude/projects/-demo/{CLAUDE_ID}/tool-results/data.txt", days=3)
         self.scan()
         with patch.object(records, "read_record", wraps=records.read_record) as reading:
-            self.briefs(self.claude_id)
+            self.excerpt(self.claude_id)
             self.assertEqual(reading.call_count, 1)
         self.assertFalse(self.rows(query="子会话不应"))
         plan = self.preview(self.claude_id)
@@ -323,7 +319,8 @@ class SessionTests(unittest.TestCase):
         put(self.home, RECORD+".zst", zstd.compress((self.home/"plain").read_bytes()), days=9)
         self.claude.write_bytes(b"invalid JSON\n")
         self.scan()
-        self.assertEqual(self.briefs(self.codex_id, self.claude_id), dict(ready=1, skipped=1))
+        self.assertIn("title", self.excerpt(self.codex_id))
+        self.assertIn("reason", self.excerpt(self.claude_id))
         self.assertIn("修复登录超时", self.rows("codex")[0]["name"])
         self.assertTrue(self.rows("claude")[0]["brief"]["reason"])
 
@@ -388,7 +385,7 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(Unavailable):
                 self.req("sessionExcerpt", id=self.codex_id)
             with self.assertRaises(Unavailable):
-                self.briefs(self.claude_id)
+                self.excerpt(self.claude_id)
             self.scan()
             another = Library(self.home)
             self.addCleanup(another.close)

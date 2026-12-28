@@ -43,7 +43,7 @@ const pictureKind = computed<PictureKind | undefined>(() =>
 const pictures = ref<PictureSelection>()
 const tab = computed(() => view.value === 'media' || pictureKind.value ? 'suggestions' : view.value === 'timeline' ? 'usage' : view.value)
 const delivered = ref<boolean>()
-const withoutFrames = ref(false)
+const temporaryOnly = ref(false)
 const category = ref<Purpose>()
 const media = ref<InstanceType<typeof MediaReview>>()
 const copies = ref<ComparedFile[]>([])
@@ -71,7 +71,7 @@ const ticket = computed(() => {
   return offer.value?.token ?? ''
 })
 const { data: tasks, offset: taskOffset, busy: loadingTasks, load: loadTasks } = usePage<OldTask>('tasks',
-  () => expanded.value.has('danger') ? (delivered.value == null ? {} : { delivered: delivered.value, withoutFrames: withoutFrames.value }) : undefined)
+  () => expanded.value.has('danger') ? (delivered.value == null ? {} : { delivered: delivered.value, temporaryOnly: temporaryOnly.value }) : undefined)
 const provider = computed(() => analysis.value.provider && sources[analysis.value.provider].label)
 const agentResult = computed(() => analysis.value.status === 'done')
 const headline = computed(() => {
@@ -101,11 +101,11 @@ function navigate(target: string, item?: Purpose) {
 function switchTab(value: string | null) {
   if (value && tabs.some(t => t.value === value)) navigate(value)
 }
-function openRisk(level: RiskLevel, hasOutput?: boolean, excludeFrames = false) {
+function openRisk(level: RiskLevel, hasOutput?: boolean, onlyTemporary = false) {
   if (disabled.value || selection.value.length) return
   navigate('risk')
   delivered.value = hasOutput
-  withoutFrames.value = excludeFrames
+  temporaryOnly.value = onlyTemporary
   if (levels.value?.[level].count) expanded.value.add(level)
   nextTick(() => home.value?.querySelector<HTMLElement>('.tier-' + level)?.scrollIntoView({ block: 'start' }))
 }
@@ -276,10 +276,11 @@ async function submit() {
               :remaining="remaining" :disabled="disabled"/>
             <template v-else-if="level === 'danger'">
               <div v-if="delivered != null" class="session-filter">
-                <span>{{ withoutFrames ? '目标清单 · 排除含连续图片的任务' : delivered ? '已有交付物' : '未发现交付物' }} · 工作文件 {{ size(tasks.amount) }}</span>
+                <span>{{ temporaryOnly ? '目标清单 · 仅核对临时媒体' : delivered ? '已有交付物' : '未发现交付物' }} · {{ size(tasks.amount) }}</span>
                 <button class="link-button" :disabled="disabled || !!work.length" @click="delivered = undefined">显示全部旧任务</button>
               </div>
               <OldTasks :key="String(delivered)" v-model="work" :data="tasks" :offset="taskOffset"
+                :temporary-only="delivered === true && temporaryOnly"
                 :busy="loadingTasks" :at-limit="remaining <= 0" @load="loadTasks"/>
             </template>
             <template v-else>

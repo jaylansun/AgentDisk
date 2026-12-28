@@ -5,6 +5,7 @@ import os
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from App.library import Library
 from App.storage import Unavailable
@@ -165,6 +166,110 @@ class ProjectTests(unittest.TestCase):
         self.scan()
         self.lib.register_project(p)
         self.assertEqual(self.project()["name"], "app")
+
+    def test_common_locations_multi_module_and_read_only_repositories(self):
+        repo = self.home / "Documents/示例仓库"
+        (repo / ".git").mkdir(parents=True)
+        self.sample(repo / "UI")
+        put(repo, "App/requirements.txt")
+        put(self.home, "Desktop/工具/go.mod")
+        (self.home / "GitHub/只读项目/.git").mkdir(parents=True)
+        put(self.home, "Documents/演示/Sample.xcodeproj/project.pbxproj")
+        rows = self.call("projects")["rows"]
+        self.assertEqual({p["name"] for p in rows},
+                         {"示例仓库 / UI", "示例仓库 / App", "工具", "只读项目", "演示"})
+        self.assertEqual(rows[0]["name"], "示例仓库 / UI")
+        self.assertGreater(rows[0]["amount"], 0)
+        for row in rows[1:]:
+            with self.assertRaises(Unavailable):
+                self.call("inspectProject", id=row["id"])
+        again = self.lib.register_project(repo)
+        self.assertEqual(len(again["matches"]), 2)
+        self.assertEqual(len(again["rows"]), 5)
+
+    def test_direct_source_folder_only_appears_when_chosen_and_stays_read_only(self):
+        folder = self.home / "Documents/Analysis"
+        put(folder, "report.py")
+        self.assertFalse(self.call("projects")["rows"])
+        added = self.lib.register_project(folder)
+        self.assertEqual(len(added["matches"]), 1)
+        self.assertFalse(self.project()["folders"])
+        with self.assertRaises(Unavailable):
+            self.call("inspectProject", id=added["matches"][0])
+
+    def test_parent_selection_survives_reopen_deduplicates_and_can_be_forgotten(self):
+        parent = self.home / "Sandbox/Clients"
+        self.sample(parent / "演示/前端")
+        put(parent, "演示/后端/go.mod")
+        self.assertFalse(self.call("projects")["rows"])
+        added = self.lib.register_project(parent)
+        self.assertEqual(len(added["matches"]), 2)
+        self.assertEqual({p["id"] for p in added["rows"]}, set(added["matches"]))
+        self.assertEqual(self.lib.register_project(parent)["locations"], added["locations"])
+        self.assertEqual(len(added["locations"]), 1)
+        other = Library(self.home)
+        self.addCleanup(other.close)
+        other.scan(threading.Event(), lambda _: None, None)
+        self.assertEqual(len(other.discover_projects()["rows"]), 2)
+        with self.assertRaises(Unavailable):
+            self.call("forgetProjectLocation", id=str(parent))
+        result = self.call("forgetProjectLocation", id=added["locations"][0]["id"])
+        self.assertFalse(result["rows"] or result["locations"])
+        self.assertFalse(other.discover_projects()["locations"])
+        self.assertTrue((parent / "演示/前端/package.json").exists())
+
+    def test_empty_or_replaced_locations_do_not_corrupt_the_current_inventory(self):
+        path = self.home / "Sandbox/test"
+        self.sample(path)
+        before = self.lib.register_project(path)
+        empty = self.home / "Sandbox/empty"
+        empty.mkdir()
+        with self.assertRaisesRegex(Unavailable, "未发现项目"):
+            self.lib.register_project(empty)
+        self.assertEqual(self.lib.projects.lookup(before["matches"][0]), path)
+        path.rename(path.with_name("original"))
+        self.sample(path)
+        result = self.call("projects")
+        self.assertFalse(result["rows"])
+        self.assertEqual(len(result["locations"]), 1)
+        self.assertFalse(result["locations"][0]["available"])
+        self.assertNotEqual(before["matches"], self.lib.register_project(path)["matches"])
+
+    def test_project_search_skips_protected_and_generated_subtrees(self):
+        for name in ("Documents/Codex", "Documents/OneDrive - Team", "Documents/Example.app",
+                     "Documents/node_modules/cache", "Documents/output", "Desktop/.hidden",
+                     "Desktop/Dropbox", "Library/Example", "Projects/Example/build"):
+            put(self.home / name, "secret/package.json")
+            with self.assertRaises(Unavailable):
+                self.lib.register_project(self.home / name)
+        self.sample(self.home / "Other/app")
+        (self.home / "Documents/Link").symlink_to(self.home / "Other/app")
+        self.assertEqual(self.call("projects")["rows"], [])
+
+    def test_reuses_volume_locations_without_treating_old_index_as_authority(self):
+        outside = self.home / "NotCommon/dev/site"
+        self.sample(outside)
+        (self.home / "Unusual/docs/.git").mkdir(parents=True)
+        self.assertFalse(self.call("projects")["rows"])
+        self.lib.install_disk(self.lib.build_disk(threading.Event(), lambda _: None))
+        self.assertEqual({r["name"] for r in self.call("projects")["rows"]}, {"site", "docs"})
+        outside.rename(outside.with_name("previous"))
+        self.sample(outside)
+        self.assertEqual(self.project()["name"], "docs")
+        self.lib.drop_disk()
+        self.assertFalse(self.call("projects")["rows"])
+
+    def test_prioritizes_picked_folder_and_limits_automatic_discovery(self):
+        for i in range(4):
+            put(self.home, f"Projects/Test{i}/go.mod")
+        chosen = self.home / "Sandbox/Work"
+        put(chosen, "Package.swift")
+        with patch("App.project_search.MAX_PROJECTS", 2):
+            result = self.lib.register_project(chosen)
+            self.assertTrue(result["limited"])
+            self.assertEqual(len(result["rows"]), 2)
+            self.assertEqual(len(result["matches"]), 1)
+            self.assertEqual(self.lib.projects.lookup(result["matches"][0]), chosen)
 
     def test_language_detection(self):
         for language, root, leaf in (

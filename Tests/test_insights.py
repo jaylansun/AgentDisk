@@ -130,6 +130,48 @@ class InsightsTests(unittest.TestCase):
         rows = self.req("sessions", **claude)["rows"]
         self.assertEqual([r["family"] for g in rows for r in g["related"]], ["tools"])
 
+    def test_per_folder_advice_keeps_originals_distinct_from_previews(self):
+        folder = old_task(self.home)
+        master = put(folder, "work/master.psd", days=20)
+        age_tree(folder, 20)
+        stats = self.scan()["tasks"]
+        task = self.req("timeline", offset=0)["rows"][0]
+        self.assertEqual(task["roles"], {"work": "original", "tmp": "media"})
+        self.assertEqual(task["temporary"], (folder / "tmp/preview.png").stat().st_blocks * 512)
+        self.assertEqual(stats["temporary"], task["temporary"])
+        self.assertGreaterEqual(task["composition"]["editable"], master.stat().st_blocks * 512)
+        self.assertEqual(stats["originals"], task["composition"]["code"] + task["composition"]["editable"])
+        self.assertFalse(self.approve.called)
+        self.assertNotIn("master.psd", str(self.req("adviceSummary")))
+        review = self.req("inspectTask", id=task["id"])
+        reasons = {r["name"]: r["impact"] for r in review["rows"]}
+        self.assertIn("建议保留", reasons["work"])
+        self.assertIn("临时目录", reasons["tmp"])
+        self.assertFalse(self.transfers)
+
+    def test_no_temporary_suggestion_if_unclear_shared_pinned_or_missing_output(self):
+        unknown = old_task(self.home, "unknown")
+        put(unknown, "tmp/sample.dat")
+        editable = old_task(self.home, "editable")
+        put(editable, "tmp/movie.blend")
+        shared = old_task(self.home, "linked")
+        os.link(shared / "tmp/preview.png", self.home / "linked.png")
+        empty = old_task(self.home, "empty", outputs=False)
+        (empty / "outputs").mkdir()
+        for folder in (unknown, editable, shared, empty):
+            age_tree(folder, 20)
+        old_task(self.home, "recent", days=1)
+        stats = self.scan()["tasks"]
+        self.assertEqual(stats["temporary"], 0)
+        tasks = {row["name"]: row for row in self.req("timeline", offset=0)["rows"]}
+        self.assertEqual(len(tasks), 5)
+        self.assertEqual(tasks["editable"]["roles"]["tmp"], "original")
+        self.assertEqual(tasks["unknown"]["roles"]["tmp"], "unknown")
+        self.assertFalse(any(r["temporary"] for r in tasks.values()))
+        review = self.req("inspectTask", id=tasks["empty"]["id"])
+        self.assertTrue(all("唯一副本" in r["impact"] for r in review["rows"]))
+        self.assertFalse(self.approve.called)
+
     def test_pin_is_persistent_invalidates_preexisting_review_and_survives_rescan(self):
         task = old_task(self.home)
         old_task(self.home, "近期", days=1)
@@ -142,6 +184,7 @@ class InsightsTests(unittest.TestCase):
         saved = self.req("pinTask", id=item["id"], saved=True)
         self.assertEqual(saved["levels"]["all"]["danger"]["amount"], 0)
         self.assertEqual(saved["insights"]["tasks"]["pinned"], 1)
+        self.assertEqual(saved["insights"]["tasks"]["temporary"], 0)
         with self.assertRaises(Unavailable):
             self.req("confirm", token=preview["token"])
         with self.assertRaises(Unavailable):

@@ -1,5 +1,6 @@
 """Discovery and manual retirement of generated development directories."""
 
+from collections import Counter
 from dataclasses import dataclass
 import os
 import stat
@@ -8,20 +9,16 @@ import time
 if __package__:
     from .changes import Location
     from .measure import measure
-    from .storage import Unavailable, digest, identity, offline, open_directory, overlaps, version
+    from .project_search import ProjectSearch
+    from .storage import Unavailable, digest, identity, offline, open_directory, version
     from .targets import Inspection
 else:
     from changes import Location
     from measure import measure
-    from storage import Unavailable, digest, identity, offline, open_directory, overlaps, version
+    from project_search import ProjectSearch
+    from storage import Unavailable, digest, identity, offline, open_directory, version
     from targets import Inspection
 
-# Only the native folder picker can extend this list. An analysis-only root
-# never authorizes a project. No project command or manifest is executed.
-BASES = ("Developer", "Projects", "Code", "IdeaProjects", "Documents/GitHub", "Documents/Projects")
-EXCLUDED = {"Library", "Applications", "node_modules", "target", "build", "dist", "work",
-            "outputs", "output", "vendor", "Dropbox", "OneDrive", "Google Drive"}
-MAX_PROJECTS = 180
 QUIET = 300
 
 
@@ -57,7 +54,6 @@ RECIPES = (
     Recipe("Gradle", "build.gradle", "build", (("build.gradle", "gradle build"),),
            ("generated", "intermediates", "reports")),
 )
-SKIP = {s.casefold() for s in EXCLUDED}
 
 
 def child(fd, name):
@@ -127,71 +123,107 @@ class Projects:
     def __init__(self, home, changes):
         self.home, self.changes = home, changes
         self.device, self.db = changes.device, changes.db
-        self.registered = []
         self.index = {}
-        self.db.execute("""CREATE TABLE IF NOT EXISTS dormant(
-            id TEXT, tool TEXT, ts REAL, PRIMARY KEY(id, tool))""")
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS dormant(
+                id TEXT, tool TEXT, ts REAL, PRIMARY KEY(id, tool));
+            CREATE TABLE IF NOT EXISTS project_locations(
+                id TEXT PRIMARY KEY, relative TEXT NOT NULL, anchor TEXT NOT NULL);
+        """)
 
-    def supported(self, path, excluded):
-        if not path.is_absolute() or not path.is_relative_to(self.home) or path == self.home:
-            return False
-        if any(overlaps(path, other) for other in excluded):
-            return False
-        for part in path.relative_to(self.home).parts:
-            if (not part.isprintable() or part.startswith(".") or part.casefold() in SKIP
-                    or part.casefold().endswith((".app", ".bundle", ".photoslibrary", ".framework"))
-                    or part.casefold().startswith(("onedrive -", "dropbox ("))):
-                return False
-        return True
+    def forget(self, key):
+        with self.db:
+            if not self.db.execute("DELETE FROM project_locations WHERE id=?", (key,)).rowcount:
+                raise Unavailable("位置已移除，请刷新项目列表")
 
-    def add(self, path, excluded):
-        if not self.supported(path, excluded):
-            raise Unavailable("请选择主目录中独立的本地开发项目，避开同步、系统和 Agent 数据目录")
-        with open_directory(path) as fd:
-            if not any(recipe_match(fd, r) for r in RECIPES) or os.fstat(fd).st_dev != self.device:
-                raise Unavailable("请选择含项目清单的本机目录，例如 package.json、pyproject.toml 或 Cargo.toml")
-        if path not in self.registered:
-            if len(self.registered) >= 20:
-                raise Unavailable("本次运行已添加 20 个项目")
-            self.registered.append(path)
-
-    def collect(self, saved, excluded, *, budget=3.0):
-        deadline = time.monotonic() + budget
-        stack = [(self.home / name, 0) for name in reversed(BASES)] + [(p, 2) for p in self.registered]
-        self.index = {}
-        self.changes.forget_kind("project", "build")
-        seen = set()
-        skipped = 0
-        rows = []
-        while stack and len(seen) < 2000 and len(rows) < MAX_PROJECTS and time.monotonic() < deadline:
-            path, depth = stack.pop()
-            if not self.supported(path, excluded):
-                continue
+    def collect(self, saved, excluded, *, hints=(), chosen=None, budget=3.0):
+        start = time.monotonic()
+        deadline = start + budget
+        search = ProjectSearch(self.home, self.device, excluded)
+        sources, roots = [], []
+        stored = list(self.db.execute("SELECT * FROM project_locations ORDER BY rowid DESC"))
+        selection = None
+        if chosen is not None:
             try:
-                with open_directory(path) as fd:
-                    info = os.fstat(fd)
-                    if info.st_dev != self.device or info.st_ino in seen or info.st_uid != os.getuid():
-                        continue
-                    seen.add(info.st_ino)
-                    tools = [(recipe, m) for recipe in RECIPES if (m := recipe_match(fd, recipe))]
-                    if tools:
-                        rows.append(self.describe(path, fd, info, tools, saved, deadline))
-                    elif depth < 2:
-                        with os.scandir(fd) as stream:
-                            for entry in stream:
-                                if len(stack) >= 2400 or time.monotonic() > deadline:
-                                    skipped += 1
-                                    break
-                                if not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
-                                    stack.append((path / entry.name, depth + 1))
-            except FileNotFoundError:
+                anchor = search.check(chosen)
+            except OSError:
+                raise Unavailable("无法打开这个位置，请检查读取权限或选择其他本机文件夹") from None
+            relative = str(chosen.relative_to(self.home))
+            selection = digest("project-location", relative)
+            if len(stored) >= 20 and not any(r["id"] == selection for r in stored):
+                raise Unavailable("已记住 20 个位置，请先移除不再使用的位置")
+            roots.append((chosen, anchor))
+        for row in stored:
+            if row["id"] == selection:
                 continue
-            except (OSError, Unavailable, UnicodeError):
-                skipped += 1
+            path = self.home / row["relative"]
+            available = True
+            try:
+                search.check(path, row["anchor"])
+                roots.append((path, row["anchor"]))
+            except (OSError, Unavailable):
+                available = False
+            sources.append(dict(id=row["id"], path="~/" + row["relative"], available=available))
+        search.discover(roots, hints, start + budget * .45)
+        items = search.rows
+        # Avoid displaying an empty repository row alongside its nested modules.
+        parents = {p for path, _, _ in items for p in path.parents if p.is_relative_to(self.home)}
+        scope = {path for path, _, _ in items}
+        siblings = Counter(path.parent for path in scope)
+        rows, matches = [], []
+        previous, self.index = self.index, {}
+        observations = []
+        try:
+            for path, node, markers in items:
+                if path in parents and markers <= {".git", "source"}:
+                    continue
+                try:
+                    with open_directory(path, expected=(node,)) as fd:
+                        info = os.fstat(fd)
+                        if info.st_uid != os.getuid() or info.st_dev != self.device:
+                            search.skipped += 1
+                            continue
+                        tools = [(recipe, m) for recipe in RECIPES if (m := recipe_match(fd, recipe))]
+                        label = path.name
+                        module = path.name.casefold() in (
+                            "ui", "app", "frontend", "backend", "client", "server", "web", "api", "src-tauri")
+                        if path.parent in scope or (siblings[path.parent] > 1 and module
+                                and path.parent.name not in ("Projects", "Code", "Desktop", "Documents")):
+                            label = path.parent.name + " / " + path.name
+                        row = self.describe(path, fd, info, tools, saved, deadline, label, observations)
+                        if any(f["amount"] is None for f in row["folders"]):
+                            search.limited = True
+                        if chosen and path.is_relative_to(chosen):
+                            matches.append(row["id"])
+                        rows.append(row)
+                except (OSError, Unavailable, UnicodeError):
+                    search.skipped += 1
+            if chosen is not None:
+                if not matches:
+                    if search.limited:
+                        raise Unavailable("这个位置文件较多，未找到项目。请直接选择里面的项目文件夹。")
+                    if search.skipped:
+                        raise Unavailable("未能完整读取所选位置，请检查权限或选择里面的项目文件夹。")
+                    raise Unavailable("未发现项目。请选择含源代码、Git 仓库或项目清单的文件夹，也可以选择多个项目的上级目录。")
+                search.check(chosen, anchor)
+                with self.db:
+                    self.db.execute("INSERT OR REPLACE INTO project_locations VALUES(?,?,?)",
+                                    (selection, relative, anchor))
+                sources.insert(0, dict(id=selection, path="~/" + relative, available=True))
+        except BaseException:
+            self.index = previous
+            raise
+        self.changes.forget_kind("project", "build")
+        with self.db:
+            for place, amount in observations:
+                if place.kind == "project":
+                    self.changes.record(place, amount)
+                else:
+                    self.changes.register(place)
         return dict(rows=sorted(rows, key=lambda r: (-r["amount"], r["name"])),
-                    limited=bool(stack), skipped=skipped)
+                    limited=search.limited, skipped=search.skipped, locations=sources, matches=matches)
 
-    def describe(self, path, fd, info, tools, saved, deadline):
+    def describe(self, path, fd, info, tools, saved, deadline, label, observations):
         key = digest("project", str(path), identity(info))
         retired = {x[0] for x in self.db.execute("SELECT tool FROM dormant WHERE id=?", (key,))}
         folders = {}
@@ -212,11 +244,13 @@ class Projects:
                 reason = "近期仍有写入"
             if item and leaf not in names and stat.S_ISDIR(item.st_mode):
                 names.add(leaf)
-                measured = measure(path / leaf, timeout=min(.75, deadline-time.monotonic()), device=self.device)
+                # Large dependency trees should not hide other projects already found.
+                remaining = deadline - time.monotonic()
+                measured = measure(path / leaf, timeout=min(.75, remaining), device=self.device) if remaining > 0 else None
                 size = measured[0] if measured else None
                 amount += size or 0
                 if size is None:
-                    reason = "未能完整统计"
+                    reason = "未能完整统计，已保留"
                 elif not size:
                     reason = "目录没有分配空间"
             else:
@@ -232,14 +266,13 @@ class Projects:
                                 lock=match[2], command=match[4] if not reason or not item and recipe.tool in retired else "",
                                 asleep=recipe.tool in retired and not item))
         self.index[key] = (path, identity(info), folders)
-        place = Location(path, path.name, "project", key)
+        place = Location(path, label, "project", key)
         # Project size here means generated dependencies and build products only.
-        if all(row["amount"] is not None for row in records):
-            with self.db:
-                self.changes.record(place, amount)
+        if records and all(row["amount"] is not None for row in records):
+            observations.append((place, amount))
         for leaf in names:
-            self.changes.register(Location(path / leaf, path.name + " · " + leaf, "build", key))
-        return dict(id=key, name=path.name, path="~/" + str(path.relative_to(self.home)),
+            observations.append((Location(path / leaf, label + " · " + leaf, "build", key), None))
+        return dict(id=key, name=label, path="~/" + str(path.relative_to(self.home)),
                     amount=amount, pinned=key in saved, folders=records)
 
     def lookup(self, key):

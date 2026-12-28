@@ -17,6 +17,7 @@ else:
 
 PAGES = {
     "plan": ("首页", "house"),
+    "sessions": ("会话中心", "bubble.left.and.bubble.right"),
     "projects": ("项目管理", "folder"),
     "apps": ("应用管理", "app.dashed"),
     "disk": ("磁盘探索", "chart.pie"),

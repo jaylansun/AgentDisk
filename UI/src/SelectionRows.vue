@@ -33,6 +33,7 @@ function show(index: number, protectedItem: boolean) {
         <small v-if="s.examples?.length" class="file-examples">包含 {{ s.examples.join('、') }}{{ (s.files ?? 0) > s.examples.length ? ' 等' : '' }}</small>
         <small>{{ s.files != null ? s.files.toLocaleString() + ' 个文件 · ' : '' }}{{ when(s.modified) }}<template
           v-if="inspection && inspection.kind !== 'task'"> · {{ s.impact }}</template></small>
+        <small v-if="inspection?.kind === 'task'" class="task-advice">{{ s.impact }}</small>
       </span>
       <span v-if="s.kind === 'profile' || s.kind === 'codexData'" class="risk-label risk-danger">高风险</span>
       <b>{{ size(s.amount) }}</b>

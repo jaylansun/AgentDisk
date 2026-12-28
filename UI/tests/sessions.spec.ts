@@ -3,11 +3,10 @@ import { test } from './host'
 
 test.use({ scenario: 'sessions' })
 async function press(page: Page, name: string) {
-  if (name === '会话中心') await page.getByRole('button', { name: '项目管理', exact: true }).click()
   await page.getByRole('button', { name, exact: true }).click()
 }
 const calls = (page: Page) => page.evaluate(() => (window as Window & { testOperations: string[] }).testOperations)
-const switchPreview = (page: Page) => page.getByRole('switch', { name: '自动摘录' })
+const switchPreview = (page: Page) => page.getByRole('switch', { name: '自动预览' })
 
 test.describe('sessions across pages', () => {
   test.use({ scenario: 'session-pages' })
@@ -129,11 +128,13 @@ test('creation sort, fast selection and fallback labels when there is no index',
   expect(await calls(page)).not.toContain('previewSession')
 })
 
-test('bulk remains optional, an alias does not hide the agent title, protection is independent', async ({ page }) => {
+test('no batch reading, an alias does not hide the agent title, protection is independent', async ({ page }) => {
   await press(page, '会话中心')
   await expect(page.locator('.session-brief')).toContainText('弱网测试')
-  await press(page, '批量摘录本页…')
-  await expect(page.getByRole('alert')).toContainText('已摘录 1 条')
+  await expect(page.getByText('批量摘录本页…')).toHaveCount(0)
+  await expect(page.locator('nav [aria-current=page]')).toHaveText('会话中心')
+  expect(await calls(page)).not.toContain('summarizeSessions')
+  expect(await calls(page)).not.toContain('projects')
   await page.locator('.pick').filter({ hasText: '季度销售汇总' }).click()
   await expect(page.locator('.session-brief')).toContainText('原始数据未改动')
   await press(page, '编辑本地别名')

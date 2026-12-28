@@ -6,7 +6,7 @@ import {
 } from '@lucide/vue'
 import { defaultSessionOrder, size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
 import { analyzing, changes, comparing, cancelComparison, connected, diskProgress, diskReport, monitor, moving, notice, progress,
-         quick, refreshVolume, report, scan, scanDisk, scanning, start, stopSessionRead, summarizing, usePage, viewingPicture } from './library'
+         quick, refreshVolume, report, scan, scanDisk, scanning, start, usePage, viewingPicture } from './library'
 import type { DiskLanding } from './volume'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
@@ -29,6 +29,7 @@ const menu = ref<MenuOptions>()
 
 const pages = [
   { key: 'plan', label: '首页', icon: House },
+  { key: 'sessions', label: '会话中心', icon: MessagesSquare },
   { key: 'projects', label: '项目管理', icon: Folder },
   { key: 'apps', label: '应用管理', icon: AppWindow },
   { key: 'disk', label: '磁盘探索', icon: ChartPie },
@@ -51,9 +52,9 @@ const outcome = ref<MoveOutcome>()
 const diskView = ref<DiskView>('folders')
 const disk = ref<InstanceType<typeof Disk>>()
 const landing = ref<DiskLanding>('usage')
-const active = computed(() => page.value === 'history' ? 'plan' : page.value === 'sessions' ? 'projects' : page.value)
+const active = computed(() => page.value === 'history' ? 'plan' : page.value)
 const tabIndex = computed(() => pages.findIndex(p => p.key === active.value))
-const title = computed(() => page.value === 'history' ? '操作记录' : page.value === 'sessions' ? '会话中心' : pages[tabIndex.value].label)
+const title = computed(() => page.value === 'history' ? '操作记录' : pages[tabIndex.value].label)
 const projectView = ref<'dev' | 'tasks' | 'jobs'>('dev')
 const locationFilter = ref('')
 const scope = ref<Scope>('all')
@@ -76,7 +77,7 @@ watch(report, () => { focus.value = undefined; locationFilter.value = '' })
 let previousFocus: HTMLElement | null = null
 
 function openModal(mode: 'settings' | 'search', trigger?: MouseEvent) {
-  if (moving.value || summarizing.value || viewingPicture.value) return
+  if (moving.value || viewingPicture.value) return
   if (!modal.value) previousFocus = (trigger?.currentTarget ?? document.activeElement) as HTMLElement | null
   modal.value = mode
   query.value = ''
@@ -101,7 +102,7 @@ function handleKeys(event: KeyboardEvent) {
   }
 }
 function go(target: Page, source: Scope = 'all', view: DiskView = 'folders') {
-  if (moving.value || summarizing.value) return
+  if (moving.value) return
   if (page.value === 'plan' && target === 'plan' && source === 'all') review.value?.navigate('suggestions')
   if (page.value !== target) outcome.value = undefined
   locationFilter.value = ''
@@ -143,7 +144,6 @@ function appCaches() {
   nextTick(() => review.value?.openRisk('safe'))
 }
 function runScan() {
-  if (summarizing.value) return stopSessionRead()
   if (comparing.value) return cancelComparison()
   if (page.value === 'disk' && !scanning.value) return scanDisk()
   return scan()
@@ -171,7 +171,7 @@ if (props.desktop) {
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
     page: active.value, quick: page.value === 'plan' ? review.value?.ticket ?? '' : '', count: Math.min(9999, cleanupCount.value),
-    scanning: scanning.value || !!comparing.value || !!summarizing.value,
+    scanning: scanning.value || !!comparing.value,
     modal: !!modal.value || viewingPicture.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
 }
@@ -223,10 +223,7 @@ onBeforeUnmount(() => {
               <button v-if="page === 'plan'" class="link-button" aria-label="操作记录" title="操作记录" @click="go('history')">
                 <History :size="15"/><span>操作记录</span>
               </button>
-              <button v-if="page === 'projects'" class="link-button" aria-label="会话中心" title="会话中心" @click="go('sessions')">
-                <MessagesSquare :size="15"/><span>会话中心</span>
-              </button>
-              <button v-if="page === 'history' || page === 'sessions'" class="link-button" :aria-label="'返回' + pages[tabIndex].label" @click="go(active)">
+              <button v-if="page === 'history'" class="link-button" :aria-label="'返回' + pages[tabIndex].label" @click="go(active)">
                 <ArrowLeft :size="15"/><span>返回{{ pages[tabIndex].label }}</span>
               </button>
             </div>
@@ -234,10 +231,10 @@ onBeforeUnmount(() => {
               <button class="round" aria-label="搜索会话" title="搜索会话 ⌘F" @click="openModal('search', $event)">
                 <Search :size="18"/>
               </button>
-              <button class="pill primary scan" :class="{ scanning: scanning || !!comparing || !!summarizing }"
+              <button class="pill primary scan" :class="{ scanning: scanning || !!comparing }"
                 :disabled="!connected || moving" @click="runScan">
-                <X v-if="scanning || comparing || summarizing" :size="16"/><ScanLine v-else :size="17"/>
-                <span>{{ summarizing ? '停止读取' : comparing ? '停止比对' : scanning ? '取消扫描' : page === 'disk' ? '扫描整盘' : '快速扫描' }}</span>
+                <X v-if="scanning || comparing" :size="16"/><ScanLine v-else :size="17"/>
+                <span>{{ comparing ? '停止比对' : scanning ? '取消扫描' : page === 'disk' ? '扫描整盘' : '快速扫描' }}</span>
               </button>
             </div>
           </header>

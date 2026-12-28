@@ -141,6 +141,7 @@ def main(home):
         library.scan(Event(), lambda _: None, None)
         if scenario != "plain":
             put(home, ".codex/files/more.bin", b"x" * (1024 * 1024))
+        choices = 0
         for line in sys.stdin:
             request = json.loads(line)
             op = request["op"]
@@ -149,14 +150,20 @@ def main(home):
                 if op == "scanDisk":
                     assert request["args"] == {}
                     result = library.install_disk(library.build_disk(Event(), lambda _: None))
+                elif op == "chooseProject":
+                    assert request["args"] == {} and scenario == "workspace"
+                    choices += 1
+                    folder = home / "Sandbox/Clients"
+                    put(folder, "示例套件/UI/package.json", b"{}")
+                    put(folder, "示例套件/App/go.mod")
+                    (folder / "示例套件/.git").mkdir(exist_ok=True)
+                    (home / "Empty").mkdir(exist_ok=True)
+                    result = library.register_project(folder if choices <= 2 else home / "Empty")
                 elif op in ("scan", "choose", "forget"):
                     extra = home / "chosen" if op == "choose" else None
                     if extra:
                         put(home, "chosen/extra.txt")
                     result = library.scan(Event(), lambda _: None, extra)
-                elif op == "summarizeSessions":
-                    assert scenario == "sessions"
-                    result = library.summarize_sessions(request["args"], Event(), lambda _: None, lambda _: True)
                 elif op == "compareMedia":
                     assert scenario == "discovery" and set(request["args"]) == {"snapshot", "scope"}
                     result = library.compare_media(request["args"]["snapshot"], Event(), lambda _: None,
@@ -182,7 +189,8 @@ def main(home):
                     result = True
                 else:
                     result = library.request(op, request["args"])
-                if op in ("scan", "choose", "forget", "projects", "appSizes", "scanDisk", "setMonitoring",
+                if op in ("scan", "choose", "forget", "projects", "chooseProject", "forgetProjectLocation",
+                          "appSizes", "scanDisk", "setMonitoring",
                           "releaseDisk", "confirmDisk", "cleanSafe", "confirm"):
                     response["changes"] = library.changes.summary()
                 response["result"] = result

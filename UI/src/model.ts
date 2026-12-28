@@ -35,7 +35,10 @@ export type Project = {
   folders: { name: string, tool: string, amount: number | null, manifest: string, lock: string,
     command: string, asleep: boolean, reason: string }[],
 }
-export type Projects = { rows: Project[], limited: boolean, skipped: number }
+export type Projects = {
+  rows: Project[], limited: boolean, skipped: number, matches: string[],
+  locations: { id: string, path: string, available: boolean }[],
+}
 export type Job = { id: string, name: string, created: number, done: number | null, files: number, amount: number, kept: number }
 export type Jobs = { rows: Job[], server: { command: string, args: string[] } }
 export type AppSizes = {
@@ -75,7 +78,8 @@ export type Insights = {
   pictures: PictureSummary,
   breakdown: Purpose[], sessions: Record<'codex' | 'claude', SessionUsage>, media: MediaSummary, pairs: MediaSummary,
   tasks: Amount & {
-    outputs: number, delivered: number, deliveredAmount: number, withoutFrames: number, recent: number, recentCount: number, held: number, pinned: number, pinnedAmount: number,
+    outputs: number, delivered: number, deliveredAmount: number, withoutFrames: number,
+    temporary: number, originals: number, recent: number, recentCount: number, held: number, pinned: number, pinnedAmount: number,
   },
 }
 export type Eligible = Amount & {
@@ -135,6 +139,7 @@ export type Application = {
 export type OldTask = {
   id: string, name: string, date: string, files: number, amount: number, modified: number, kept: number,
   held: number, blocked: number, pinned: boolean, recent: boolean, composition: Record<string, number>,
+  roles: Partial<Record<'work' | 'tmp', 'original' | 'media' | 'unknown'>>, temporary: number, frames: number,
 }
 export type Receipt = {
   original: string, destination: string, amount: number, reason: string,

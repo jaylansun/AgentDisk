@@ -11,12 +11,14 @@ import stat
 import time
 
 if __package__:
+    from .project_search import MANIFESTS, MAX_HINTS
     from .disk_policy import DiskPolicy, GROUP_RULES, IMPACT, MIB, REASONS, folded
     from .entries import entries
     from .storage import (Cancelled, DATA_VOLUME, DIRECTORY, SignedNodes, Unavailable,
                           identity, offline, open_directory)
     from .targets import FileInventory, Inspection, Target, verify_files
 else:
+    from project_search import MANIFESTS, MAX_HINTS
     from disk_policy import DiskPolicy, GROUP_RULES, IMPACT, MIB, REASONS, folded
     from entries import entries
     from storage import (Cancelled, DATA_VOLUME, DIRECTORY, SignedNodes, Unavailable,
@@ -69,6 +71,7 @@ class DiskIndex(SignedNodes):
         self.started = time.time()
         self.begin = time.monotonic()
         self.pending = []
+        self.project_nodes = {}
         self.policy = DiskPolicy(root, home, self.started, codex_home)
         self.cancel, self.progress, self.limit = cancel, progress, limit
         self.secret = secrets.token_bytes(16)
@@ -269,6 +272,9 @@ class DiskIndex(SignedNodes):
                     elif info.st_dev != self.device:
                         self.skip("其他卷")
                     elif stat.S_ISDIR(info.st_mode):
+                        if (area.rule == "personal" and len(self.project_nodes) < MAX_HINTS
+                                and (name == ".git" or name.endswith(".xcodeproj"))):
+                            self.project_nodes[parent] = None
                         child_parts = parts + folded((name,))
                         if child_parts in EXCLUDE or child_parts == ("system", "volumes", "data", "volumes"):
                             self.skip("挂载与虚拟目录")
@@ -281,6 +287,9 @@ class DiskIndex(SignedNodes):
                         logical += length
                         files += count
                     elif stat.S_ISREG(info.st_mode):
+                        if (area.rule == "personal" and len(self.project_nodes) < MAX_HINTS
+                                and (name in MANIFESTS or name.endswith((".csproj", ".sln")))):
+                            self.project_nodes[parent] = None
                         if info.st_nlink > 1 and not self.db.execute(
                                 "INSERT OR IGNORE INTO linked VALUES(?)", (inode(info.st_ino),)).rowcount:
                             self.skip("重复硬链接")
@@ -369,6 +378,12 @@ class DiskIndex(SignedNodes):
                     files=self.files, amount=self.amount, categories=ordered(self.totals), topics=ordered(self.topics),
                     complete=not self.errors, skips=dict(self.skips), transferred=self.transferred,
                     transferCount=self.transfer_count, batchLimit=BATCH, indexBytes=pages * page_size)
+
+    def project_hints(self):
+        """Resolve only candidate parents already found during the user's disk scan."""
+        for number in self.project_nodes:
+            row = self.node(number)
+            yield self.path(self.ancestry(row)), self.fid(row)
 
     def node(self, number):
         row = self.db.execute("SELECT rowid,* FROM nodes WHERE rowid=?", (number,)).fetchone()

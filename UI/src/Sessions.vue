@@ -4,8 +4,8 @@ import { purposes } from './insights'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { ArrowLeft, Bookmark, BookmarkCheck, ChevronDown, FolderSearch, Inbox, Pencil, ShieldCheck, Trash2 } from '@lucide/vue'
 import { defaultSessionOrder, size, sources, when, type Eligible, type Entry, type MoveOutcome, type Scope, type Session, type Subset } from './model'
-import { call, finishMove, moving, notice, readSessions, report, reveal, scanning, snapshot, stopSessionRead,
-         summarizing, updateEligible, usePage } from './library'
+import { call, finishMove, moving, notice, report, reveal, scanning, snapshot,
+         updateEligible, usePage } from './library'
 import Mark from './Mark.vue'
 import SessionTime from './SessionTime.vue'
 import Pager from './Pager.vue'
@@ -46,8 +46,7 @@ const members = usePage<Entry>('items', () => active.value
   ? { group: active.value.id, parent: '', largest: false, descending: true } : undefined)
 const files = members.data
 const pending = ref(false)
-const locked = computed(() => !!summarizing.value || pending.value || saving.value || scanning.value || moving.value || busy.value)
-const remaining = computed(() => data.value.rows.filter(s => s.readable && !s.brief).map(s => s.id))
+const locked = computed(() => pending.value || saving.value || scanning.value || moving.value || busy.value)
 const inspector = ref<HTMLElement>()
 const visible = ref(false)
 const foreground = ref(!document.hidden)
@@ -104,15 +103,6 @@ watch(previewId, (id, _, onCleanup) => {
     window.clearTimeout(timer)
   })
 })
-
-async function recognize(ids: string[]) {
-  if (locked.value || !ids.length) return
-  const before = snapshot.value
-  const response = await readSessions(ids)
-  if (!alive || !response || before !== snapshot.value) return
-  if (response.skipped) notice.value = '已摘录 ' + response.ready + ' 条，另有 ' + response.skipped + ' 条未能提取'
-  await load(offset.value)
-}
 
 async function changePreview(event: Event) {
   const input = event.target as HTMLInputElement
@@ -185,7 +175,7 @@ async function edit(saved: boolean, name: string) {
 <template>
   <section class="session-view" :class="{ 'detail-active': detailsOpen && active }">
     <slot/>
-    <div class="session-controls" :inert="!!summarizing || pending || moving">
+    <div class="session-controls" :inert="pending || moving">
       <label class="select-glass">
         <select v-model="scope" aria-label="会话来源">
           <option value="all">全部会话</option>
@@ -213,16 +203,11 @@ async function edit(saved: boolean, name: string) {
       </label>
       <span class="secondary">{{ data.count ?? 0 }} 项</span>
       <label v-if="scope !== 'shared' && data.autoPreview != null" class="toggle-row excerpt-toggle"
-        title="仅在本机预览当前会话的对话片段，关闭后清除本次摘录">
-        自动摘录
+        title="仅在本机预览当前会话。关闭即清除预览，保留原会话标题和时间">
+        自动预览
         <input type="checkbox" role="switch" :disabled="locked" :checked="data.autoPreview" @change="changePreview">
       </label>
       <button class="link-button" @click="$emit('cleanup', origin ?? 'all')">清理空间</button>
-    </div>
-    <div v-if="summarizing" class="brief-progress" role="status">
-      <progress v-if="summarizing.count" :max="summarizing.count" :value="summarizing.done"/>
-      正在本机提取 {{ summarizing.done }} / {{ summarizing.count }}
-      <button class="link-button" @click="stopSessionRead()">停止读取</button>
     </div>
     <div v-if="subset" class="session-filter">
       <span>{{ subset === 'archived' ? '含归档文件的会话' : '30 天未写入的会话' }} · 已排除保留项</span>
@@ -235,7 +220,7 @@ async function edit(saved: boolean, name: string) {
       </button>
     </div>
     <div v-if="active" class="session-panes" :aria-busy="busy">
-      <div class="session-browser" :inert="!!summarizing || pending || moving">
+      <div class="session-browser" :inert="pending || moving">
         <div ref="scrollList" class="session-list" aria-label="会话列表"
           @keydown.up.prevent="shift(-1)" @keydown.down.prevent="shift(1)">
           <button v-for="s in data.rows" :key="s.id" class="pick" :aria-pressed="s.id === active.id"
@@ -251,9 +236,6 @@ async function edit(saved: boolean, name: string) {
           </button>
         </div>
         <Pager :offset="offset" :length="data.rows.length" :more="data.more" @load="load"/>
-        <div class="brief-batch" v-if="data.autoPreview && remaining.length > 1">
-          <button class="link-button" :disabled="locked" @click="recognize(remaining)">批量摘录本页…</button>
-        </div>
       </div>
       <section ref="inspector" class="inspector" aria-label="会话详情" @keydown.esc="back">
         <button class="mobile-back link-button" @click="back"><ArrowLeft :size="16"/>返回列表</button>
@@ -290,9 +272,9 @@ async function edit(saved: boolean, name: string) {
             <dd><time :datetime="recentISO">{{ when(recent, true) }}</time></dd>
           </div>
         </dl>
-        <div v-if="active.readable && data.autoPreview" class="session-brief" aria-label="会话概述">
+        <div v-if="active.readable && data.autoPreview" class="session-brief" aria-label="对话预览">
           <div class="brief-heading">
-            <h3>会话概述</h3>
+            <h3>对话预览</h3>
             <small>{{ active.brief?.partial ? '部分片段' : '本机摘录' }}</small>
           </div>
           <dl v-if="active.brief?.start" class="selectable">

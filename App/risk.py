@@ -3,9 +3,10 @@
 from collections import defaultdict
 
 if __package__:
-    from . import tasks
+    from . import pictures, tasks
     from .storage import overlaps
 else:
+    import pictures
     import tasks
     from storage import overlaps
 
@@ -41,7 +42,16 @@ class RiskIndex:
         catalog.saved_tasks = saved
         self.work_cutoff = catalog.started - tasks.AGES[0] * 86400
         self.timeline = tasks.collect(catalog, tasks.AGES[0])
-        self.frame_tasks = {g.items[0].task for g in catalog.pictures.rows["frames"]}
+        task_map = pictures.task_map(self)
+        self.frame_tasks = set()
+        for group in catalog.pictures.rows["frames"]:
+            key = group.items[0].task
+            self.frame_tasks.add(key)
+            if key in task_map:
+                task = task_map[key]
+                task["temporary"] = 0  # Prefer checking groups over moving the whole folder.
+                if not pictures.protection(catalog, saved, task_map, group):
+                    task["frames"] += group.amount
         self.tasks = tasks.partition(catalog, tasks.AGES[0], rows=self.timeline)
         known = {g.uuid for g in catalog.groups.values() if g.source == "claude"}
         held = {g.uuid for g in catalog.groups.values() if g.key in saved}
@@ -113,12 +123,24 @@ class RiskIndex:
         item = self.active.get(row["rowid"])
         return item.risk if item else "protected"
 
-    def task_page(self, offset=0, *, delivered=None, without_frames=False):
+    def task_page(self, offset=0, *, delivered=None, without_frames=False, temporary_only=False):
         rows, recent, count = self.tasks
         if delivered is not None:
             rows = [r for r in rows if bool(r["kept"]) == delivered and r["files"]]
         if without_frames:
             rows = [r for r in rows if (r["day"], r["name"]) not in self.frame_tasks]
+        if temporary_only:
+            # A capacity goal must not count the rest of the task or offer it
+            # in the checklist. Keep the full task available in manual review.
+            candidates = []
+            for r in rows:
+                if not r["temporary"]:
+                    continue
+                count = next(files for name, files, _ in r["children"] if name == "tmp")
+                composition = self.catalog.insights.sections[(r["day"], r["name"], "tmp")]
+                candidates.append(dict(r, files=count, amount=r["temporary"], composition=dict(composition)))
+            rows = sorted(candidates, key=lambda row: -row["amount"])
+            recent = count = 0
         return tasks.page(self.catalog, rows, recent, count, offset)
 
     def public(self):

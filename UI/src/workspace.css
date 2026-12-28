@@ -54,6 +54,11 @@
 .ad-stage .project-tools { gap: 12px }
 .ad-stage .project-intro { padding: 6px 0 15px }
 .ad-stage .project-intro h2 { margin-bottom: 5px }
+.ad-stage .project-locations { margin: 0 0 12px; color: var(--sub); font-size: 13px }
+.ad-stage .project-locations summary { width: fit-content; cursor: pointer }
+.ad-stage .project-locations > div { display: flex; gap: 10px; align-items: center; padding: 8px 0 }
+.ad-stage .project-locations span { flex: 1; min-width: 0 }
+.ad-stage .project-locations button { flex-shrink: 0 }
 .ad-stage .project-entry { border-top: 1px solid var(--line); padding: 15px 0 }
 .ad-stage .project-summary {
   display: grid; align-items: center; gap: 12px; grid-template-columns: 35px minmax(0,1fr) 100px var(--finder-width,32px);
@@ -64,6 +69,7 @@
 .ad-stage .project-summary b { text-align: right; font-size: 14px }
 .ad-stage .project-details { margin: 7px 0 0 47px }
 .ad-stage .tool-row { gap: 3px 10px; font-size: 13px; color: var(--sub) }
+.ad-stage .tool-row small { overflow-wrap: anywhere }
 .ad-stage .tool-row span { color: var(--ink) }
 .ad-stage .project-actions { margin-left: auto; gap: 15px }
 .ad-stage .project-actions .link-button:not([aria-pressed=true]) { color: var(--sub) }
@@ -106,4 +112,16 @@
 .ad-stage .project-details .tool-row details[open] { width: 100%; margin-top: 3px }
 .ad-stage .project-toolbar .tab-group button, .ad-stage .project-tools .link-button { white-space: nowrap }
 .ad-stage .project-entry .project-actions .inspect-button { min-width: 85px }
+.ad-stage .project-entry .project-status { width: 85px; text-align: center }
+@container actions (max-width: 665px) {
+  .ad-stage .project-details:has(.tool-row) { display: grid; grid-template-columns: minmax(0,1fr) auto }
+  .ad-stage .project-details .tool-row { grid-column: 1 }
+  .ad-stage .project-details .tool-row span { flex: 1 0 100%; overflow-wrap: anywhere }
+  .ad-stage .project-details .tool-row:has(details[open]) { grid-column: 1/-1 }
+  .ad-stage .project-details .project-actions { grid-column: 2; grid-row: 1 }
+  .ad-stage .project-details:has(details[open]) .project-actions { grid-row: auto }
+}
+@container actions (max-width: 395px) {
+  .ad-stage .project-details:has(.tool-row) { display: flex; margin-left: 0 }
+}
 .ad-stage .project-intro h2, .ad-stage .project-entry h3 { letter-spacing: 0 }

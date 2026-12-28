@@ -1,4 +1,4 @@
-import { size, sources, type CleanupSource, type Insights, type PictureKind, type Purpose, type RiskLevel, type Source, type Subset } from './model'
+import { size, sources, type CleanupSource, type Insights, type OldTask, type PictureKind, type Purpose, type RiskLevel, type Source, type Subset } from './model'
 
 export type Action = 'tasks' | 'logs' | 'media' | 'sessions' | 'timeline' | 'category' | 'safe' | PictureKind
 export type Suggestion = {
@@ -30,9 +30,23 @@ export const purposes: Record<string, [string, string, string]> = {
 }
 
 export function composition(values: Record<string, number>) {
-  const labels: Record<string, string> = { image: '图片', video: '视频', audio: '音频', code: '代码', other: '其他' }
+  const labels: Record<string, string> = { image: '图片', video: '视频', audio: '音频', code: '代码', editable: '可编辑文件', other: '其他' }
   return Object.entries(values).filter(([, bytes]) => bytes > 0).sort((a, b) => b[1] - a[1])
     .map(([key, bytes]) => labels[key] + ' ' + size(bytes)).join(' · ')
+}
+
+export function taskAdvice(task: OldTask) {
+  if (task.pinned) return '已标记保留，工作文件和临时文件都不会进入清理清单。'
+  if (!task.kept) return '建议保留。交付目录为空，工作文件可能是唯一副本。'
+  if (task.frames) return '先看 ' + size(task.frames) + ' 连续图片。确认成片无误后，可逐组检查，保留其余文件。'
+  if (task.recent) return '近期仍有写入，建议保留，避免中断任务。'
+  if (!task.files) return '目录受保护或无法完整核实，保留全部文件。'
+  const original = task.roles.work === 'original' || task.roles.tmp === 'original'
+  if (task.temporary) return '先核对临时目录里的 ' + size(task.temporary) + ' 媒体文件。' +
+    (original ? '工作目录里有代码或可编辑文件，建议保留。' : '请确认成品完整且无需继续编辑。')
+  if (original) return '建议保留代码和可编辑文件，之后修改成品还可能用到。'
+  if (task.roles.work === 'media') return '这里可能有原始素材。确认已备份且无需再编辑后，再考虑移走。'
+  return '用途未确认，建议保留。'
 }
 
 export function suggestions(data: Insights, source: CleanupSource, logs: { amount: number, count: number }) {
@@ -56,12 +70,14 @@ export function suggestions(data: Insights, source: CleanupSource, logs: { amoun
     if (tasks.delivered) list.push({
       action: 'tasks', source: 'codex', level: 'danger', amount: tasks.deliveredAmount, delivered: true,
       title: tasks.delivered + ' 个已有交付物的旧任务', label: '核对任务',
-      detail: '保留交付物 ' + size(tasks.outputs) + '。确认无需再编辑后，手选工作文件或临时文件。',
+      detail: (tasks.temporary ? '先核对临时目录里的 ' + size(tasks.temporary) + ' 媒体。' : '') +
+        (tasks.originals ? '建议保留 ' + size(tasks.originals) + ' 代码和可编辑文件。' : '请确认无需再编辑。') +
+        '交付物 ' + size(tasks.outputs) + ' 始终保留。',
     })
     if (tasks.count > tasks.delivered) (tasks.delivered ? more : list).push({
       action: 'tasks', source: 'codex', level: 'danger', amount: tasks.amount - tasks.deliveredAmount, delivered: false,
       title: (tasks.count - tasks.delivered) + ' 个未发现交付物的旧任务', label: '核对任务',
-      detail: '交付目录为空，工作文件可能是唯一副本。请先检查并备份。',
+      detail: '建议保留。交付目录为空，工作文件可能是唯一副本。',
     })
     if (pairs.copies) list.push({
       action: 'media', source: 'codex', amount: pairs.working, status: '待比对',

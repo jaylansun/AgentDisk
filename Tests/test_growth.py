@@ -12,7 +12,7 @@ from unittest.mock import patch
 from App import measure
 from App.changes import Location, WEEK
 from App.library import Library
-from App.storage import open_directory
+from App.storage import Unavailable, open_directory
 from sample_data import old_task, put
 
 
@@ -59,6 +59,27 @@ class GrowthTests(unittest.TestCase):
         self.assertEqual(report["amount"], info["tasks"]["withoutFrames"])
         self.assertGreater(info["pictures"]["frames"]["reviewable"], 0)
         self.assertLess(report["amount"], info["tasks"]["deliveredAmount"])
+        rows = self.lib.request("timeline", dict(snapshot=self.lib.catalog.snapshot, offset=0))["rows"]
+        task = next(r for r in rows if r["name"] == frames.name)
+        self.assertEqual(task["frames"], info["pictures"]["frames"]["reviewable"])
+        self.assertEqual(task["temporary"], 0)
+        self.assertEqual(info["tasks"]["temporary"], report["rows"][0]["temporary"])
+        page = self.lib.request("tasks", dict(snapshot=self.lib.catalog.snapshot, offset=0,
+                                               delivered=True, temporaryOnly=True))
+        self.assertEqual(page["amount"], info["tasks"]["temporary"])
+        self.assertEqual(len(page["rows"]), 1)
+        row = page["rows"][0]
+        self.assertEqual(row["name"], other.name)
+        self.assertEqual(row["files"], 1)
+        self.assertEqual(set(row["composition"]), {"image"})
+        self.assertLess(row["amount"], report["amount"])
+        review = self.lib.request("inspectTask", dict(snapshot=self.lib.catalog.snapshot,
+                                                       id=row["id"], temporaryOnly=True))
+        self.assertEqual([r["name"] for r in review["rows"]], ["tmp"])
+        self.assertEqual(review["rows"][0]["amount"], page["amount"])
+        with self.assertRaises(Unavailable):
+            self.lib.request("inspectTask", dict(snapshot=self.lib.catalog.snapshot,
+                                                  id=task["id"], temporaryOnly=True))
 
     def test_scope_age_missing_and_spike(self):
         loc = Location(self.home, "sample", "root", "1")

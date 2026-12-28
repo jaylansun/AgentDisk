@@ -16,6 +16,27 @@ else:
 AGES = (7, 30, 90)
 
 
+def classify(usage, amount):
+    # Even a small editable file can matter more than gigabytes of renders.
+    if "code" in usage or "editable" in usage:
+        return "original"
+    if usage and "other" not in usage and sum(usage.values()) == amount:
+        return "media"
+    return "unknown"
+
+
+def impact(task, name):
+    if not task["kept"]:
+        return "建议保留。交付目录为空，这里可能是唯一副本。"
+    if task["roles"].get(name) == "original":
+        return "建议保留。发现代码或可编辑文件，成品无法替代后续修改所需的文件。"
+    if task["roles"].get(name) == "media":
+        if name == "tmp":
+            return "临时目录中只有媒体文件。请先检查成品是否完整、这些素材是否还会用到。"
+        return "可能含原始素材。只有确认无需继续编辑且已有备份时才考虑移走。"
+    return "用途未确认，建议保留。移走后可能无法继续任务。"
+
+
 def collect(catalog, days):
     if days not in AGES:
         raise Unavailable("请重新选择任务时间")
@@ -44,17 +65,30 @@ def collect(catalog, days):
             if day.isoformat() != row["day"] or not row["name"].isprintable():
                 continue
             key = digest("task", row["day"], row["name"], row["fid"])
-            composition = catalog.insights.composition.get((row["day"], row["name"]), {})
+            sections = catalog.insights.sections
+            task = row["day"], row["name"]
+            composition = sections.get((*task, "work"), {}).copy()
+            for kind, amount in sections.get((*task, "tmp"), {}).items():
+                composition[kind] = composition.get(kind, 0) + amount
             items[number] = dict(number=number, name=row["name"], day=row["day"], modified=row["modified"],
                                  key=key, pinned=key in catalog.saved_tasks, composition=dict(composition),
+                                 roles={}, temporary=0, originals=0, frames=0,
                                  kept=row["kept"], outputs=row["outputs"], output_node=row["output_node"],
                                  recent=day > before or row["modified"] > cutoff,
                                  amount=0, held=0, files=0, blocked=0, children=[])
         item = items[number]
+        usage = catalog.insights.sections.get((row["day"], row["name"], row["child"]), {})
+        role = classify(usage, row["amount"])
+        item["roles"][row["child"]] = role
         if item["pinned"] or (row["day"], row["name"], row["child"]) in catalog.protected_work:
             item["held"] += row["amount"]
             item["blocked"] += 1
         else:
+            if role == "original":
+                item["originals"] += usage.get("code", 0) + usage.get("editable", 0)
+            if (not item["recent"] and item["kept"] and row["child"] == "tmp" and role == "media"
+                    and not catalog.limit_hit and not catalog.pictures.limited):
+                item["temporary"] = row["amount"]
             item["children"].append((row["child"], row["files"], row["amount"]))
             item["amount"] += row["amount"]
             item["files"] += row["files"]
@@ -86,7 +120,7 @@ def public(catalog, r):
     return dict(id=catalog.token(r["number"]), name=r["name"], date=r["day"],
                 modified=r["modified"], kept=r["kept"], amount=r["amount"], files=r["files"],
                 held=r["held"], blocked=r["blocked"], recent=r["recent"], pinned=r["pinned"],
-                composition=r["composition"])
+                composition=r["composition"], roles=r["roles"], temporary=r["temporary"], frames=r["frames"])
 
 
 def timeline(catalog, tasks, offset):
@@ -103,7 +137,7 @@ def page(catalog, rows, recent, count, offset):
                 rows=[public(catalog, r) for r in rows[offset:offset + PAGE]])
 
 
-def inspect_task(catalog, token, days):
+def inspect_task(catalog, token, days, *, temporary_only=False):
     n = catalog.decode(token)
     row = next((r for r in partition(catalog, days)[0] if r["number"] == n), None)
     if row is None or row["pinned"]:
@@ -126,10 +160,12 @@ def inspect_task(catalog, token, days):
         SELECT rowid, name FROM nodes WHERE parent=? AND folder=1 AND name IN ('work','tmp') AND amount>0
         ORDER BY amount DESC
     """, (n,)):
+        if temporary_only and child["name"] != "tmp":
+            continue
         path = catalog.reveal(catalog.token(child["rowid"]))
         if (row["day"], row["name"], child["name"]) in catalog.protected_work:
             review.protect(path, "包含仓库、交付物、共享或自定义数据，或未能完整读取，已保护")
             continue
-        review.add(path, child["name"], "可能包含源码、原始素材或中间结果，移走后可能无法继续任务。", "work",
+        review.add(path, child["name"], impact(row, child["name"]), "work",
                    cutoff=catalog.started - days * 86400)
     return review

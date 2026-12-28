@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight, HardDrive, ScanLine } from '@lucide/vue'
-import { comparing, diskProgress, diskQueued, diskReport, moving, preparing, scanning, summarizing } from './library'
+import { comparing, diskProgress, diskQueued, diskReport, moving, preparing, scanning } from './library'
 import { size } from './model'
 import { topics, type DiskLanding } from './volume'
 
@@ -19,7 +19,7 @@ const emit = defineEmits<{ open: [target: DiskLanding] }>()
         <span v-else-if="diskReport">{{ diskReport.complete ? '已归类' : '部分已读' }} {{ size(diskReport.amount) }} · {{ diskReport.topics.length }} 类文件可核对</span>
         <span v-else>查看下载、文稿、应用缓存和系统占用</span>
       </div>
-      <button class="inspect-button" :disabled="moving || disabled || preparing || !!comparing || !!summarizing"
+      <button class="inspect-button" :disabled="moving || disabled || preparing || !!comparing"
         @click="emit('open', 'usage')">
         <ScanLine v-if="!diskReport && !diskProgress" :size="15"/>
         {{ diskProgress ? '查看进度' : diskReport ? '查看整盘' : '扫描整个磁盘' }}
