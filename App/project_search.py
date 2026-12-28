@@ -3,7 +3,6 @@
 from collections import deque
 import os
 import stat
-import time
 
 if __package__:
     from .disk_policy import PACKAGES, folded, starts
@@ -39,9 +38,6 @@ class ProjectSearch:
     def __init__(self, home, device, excluded):
         self.home, self.device = home, device
         self.excluded = tuple(folded(path.parts) for path in excluded)
-        self.reset()
-
-    def reset(self):
         self.pending = deque()
         self.visited = {}
         self.rows = []
@@ -65,12 +61,12 @@ class ProjectSearch:
                 raise Unavailable("只能添加本人拥有、位于启动磁盘的文件夹")
             return identity(current)
 
-    def contents(self, path, fd, depth, deadline):
+    def contents(self, path, fd, depth):
         markers, children = set(), []
         with os.scandir(fd) as stream:
             for entry in stream:
                 self.entries += 1
-                if self.entries > MAX_ENTRIES or time.monotonic() > deadline:
+                if self.entries > MAX_ENTRIES:
                     self.limited = True
                     break
                 name = entry.name
@@ -90,14 +86,17 @@ class ProjectSearch:
                         self.limited = True
         return markers, children
 
-    def search(self, roots, deadline):
+    def search(self, roots):
         """Breadth first. A repository with multiple manifests can have several modules."""
         self.pending.extend(roots)
         while self.pending:
             if (len(self.visited) >= MAX_DIRS or len(self.rows) >= MAX_PROJECTS
-                    or self.entries >= MAX_ENTRIES or time.monotonic() >= deadline):
+                    or self.entries >= MAX_ENTRIES):
                 self.limited = True
                 break
+            # Pause only between directories, never in the middle of scandir.
+            # The pending queue and visited identities survive the next batch.
+            yield len(self.visited)
             path, depth, expected = self.pending.popleft()
             if not self.allowed(path, parent=True):
                 continue
@@ -109,7 +108,7 @@ class ProjectSearch:
                     if meta.st_dev != self.device or meta.st_uid != os.getuid() or previous >= depth:
                         continue
                     self.visited[node] = depth
-                    markers, children = self.contents(path, fd, depth, deadline)
+                    markers, children = self.contents(path, fd, depth)
                     if previous < 0 and markers and self.allowed(path):
                         self.rows.append((path, node, markers))
                     # A selected folder may itself be a workspace with arbitrary package names.
@@ -124,17 +123,15 @@ class ProjectSearch:
             except (OSError, Unavailable, UnicodeError):
                 self.skipped += 1
 
-    def discover(self, locations, hints, deadline):
+    def discover(self, locations, hints):
         # Explicit additions get priority. A full-disk hint is only a starting
         # directory, not authority to use the old index or the manifest.
-        self.search(((path, 4, anchor) for path, anchor in locations), deadline)
+        yield from self.search((path, 4, anchor) for path, anchor in locations)
         if self.pending:
             return
         roots = [(self.home / name, 3, None) for name in BASES]
         for path, node in hints:
-            if time.monotonic() >= deadline:
-                self.limited = True
-                break
+            yield len(self.visited)
             if node not in self.visited:
                 roots.append((path, 0, node))
-        self.search(roots, deadline)
+        yield from self.search(roots)

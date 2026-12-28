@@ -375,8 +375,9 @@ class DataBridge(NS.NSObject):
                 if op == "applications":
                     app_thumbnails(result)
             response["result"] = result
-            if op in ("setMonitoring", "scan", "forget", "choose", "scanDisk", "releaseDisk", "confirmDisk",
-                      "projects", "chooseProject", "forgetProjectLocation", "appSizes", "cleanSafe", "confirm"):
+            if (op == "projects" and "rows" in result) or op in (
+                    "setMonitoring", "scan", "forget", "choose", "scanDisk", "releaseDisk", "confirmDisk",
+                    "chooseProject", "forgetProjectLocation", "appSizes", "cleanSafe", "confirm"):
                 response["_watch"] = self.library.changes.watch_paths()
                 response["changes"] = self.library.changes.summary()
         except Cancelled:

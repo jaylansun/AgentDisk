@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { Bookmark, BookmarkCheck, ChevronRight, FolderCode, FolderPlus, FolderSearch, RefreshCw, Workflow } from '@lucide/vue'
 import { size, when, type Jobs, type MoveOutcome, type Project } from './model'
-import { call, diskReport, findProjects, findingProjects, moving, notice, progress, projects, scanning, snapshot, useInspection } from './library'
+import { call, findProjects, findingProjects, moving, notice, progress, projectDirectories, projects,
+  scanning, snapshot, useInspection, useProjectInventory } from './library'
 import Checklist from './Checklist.vue'
 import TaskTimeline from './TaskTimeline.vue'
 import SearchField from './SearchField.vue'
@@ -23,7 +24,7 @@ const matches = computed(() => projects.value?.rows.filter(row =>
   (!selected.value.length || selected.value.includes(row.id)) &&
   (!focus.value || row.id === focus.value) && (row.path + ' ' + row.folders.map(f => f.tool).join(' ')).toLowerCase().includes(query.value.trim().toLowerCase())) ?? [])
 const { expanded, inspecting, inspect, detail, reset } = useInspection()
-const pending = computed(() => findingProjects.value || asking.value || inspecting.value)
+const pending = computed(() => (tab.value === 'dev' && findingProjects.value) || asking.value || inspecting.value)
 const disabled = computed(() => pending.value || scanning.value || moving.value)
 const addingDisabled = computed(() => pending.value || !!progress.value || moving.value)
 
@@ -117,13 +118,10 @@ async function toggle(id: string) {
   }) }
 }
 watch(scanning, reset)
-watch(tab, () => { focus.value = ''; clearSelection(); void refresh() })
+watch(tab, () => { focus.value = ''; clearSelection() })
 watch(focus, reset)
-watch(diskReport, report => { if (report && tab.value === 'dev') void refresh() })
-onMounted(() => {
-  // Reuse the current scan when returning from sessions or the capacity plan.
-  if (tab.value !== 'dev' || !projects.value) void refresh()
-})
+watch(tab, value => { if (value === 'jobs') void refresh() }, { immediate: true })
+useProjectInventory(() => tab.value === 'dev', true)
 </script>
 
 <template>
@@ -151,7 +149,12 @@ onMounted(() => {
     <TaskTimeline v-if="tab === 'tasks'" managed :focus="focus" @frames="emit('frames')" @reviewed="emit('reviewed', $event)"/>
     <template v-else-if="tab === 'dev'">
       <div class="project-intro">
-        <h2>本机项目<span v-if="projects">{{ matches.length }} 个项目</span></h2>
+        <h2>本机项目
+          <span v-if="findingProjects" class="truncate" role="status">
+            {{ projects ? '正在更新项目列表' : '正在查找项目' }}…<template v-if="projectDirectories"> 已检查 {{ projectDirectories.toLocaleString() }} 个目录</template>
+          </span>
+          <span v-else-if="projects">{{ matches.length }}<template v-if="matches.length !== projects.rows.length"> / {{ projects.rows.length }}</template> 个项目</span>
+        </h2>
         <p>自动查找文稿、桌面和常用代码目录。项目休眠只移走选中的依赖或构建目录。</p>
       </div>
       <details v-if="projects?.locations.length" class="project-locations">
@@ -169,8 +172,7 @@ onMounted(() => {
       </div>
       <SearchField v-if="!focus && !selected.length && projects && (query || projects.rows.length > 4)" v-model="query" class="app-filter"
         label="筛选项目" placeholder="项目、目录或开发工具"/>
-      <p v-if="findingProjects" class="context-note" role="status">正在查找项目并统计占用…</p>
-      <p v-else-if="projects && !matches.length" class="project-empty">
+      <p v-if="!findingProjects && projects && !matches.length" class="project-empty">
         {{ focus || query || selected.length ? '没有符合条件的项目' : '暂未发现项目。可以添加一个项目或包含多个项目的文件夹。' }}
       </p>
       <article v-for="row in matches" :key="row.id" class="project-entry">
@@ -212,7 +214,8 @@ onMounted(() => {
       </article>
       <p class="project-scope">按依赖和构建文件的占用排序。整盘扫描后会补充其他位置的项目。
         <span v-if="matches.some(row => !row.folders.length)">标注「仅查看」的项目没有可核对的生成目录。</span>
-        <span v-if="projects?.limited || projects?.skipped">部分位置未统计，可单独添加。</span>
+        <span v-if="projects?.limited">本次查找已达上限，可单独添加未列出的项目。</span>
+        <span v-if="projects?.skipped">有 {{ projects.skipped }} 个位置无法读取或已变化。</span>
       </p>
       <div class="project-extra">
         <div class="section-heading">

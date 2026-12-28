@@ -95,6 +95,7 @@ class Library:
         self.journal.db.close()
 
     def drop_disk(self):
+        self.projects.pending = None
         if self.disk is not None:
             self.disk.close()
         self.disk = self.disk_plan = None
@@ -185,6 +186,7 @@ class Library:
             if moved:
                 # The report is adjusted in memory. Only a fresh complete scan
                 # can establish the new allocation, including the Trash.
+                self.projects.pending = None
                 self.changes.forget_kind("volume")
             return dict(outcome=self.journal.outcome(operation), disk=disk.update(moved), volume=volume())
         except BaseException:
@@ -218,6 +220,7 @@ class Library:
                                   if (x.root, x.parts) not in self.hold_next_scan}
             self.hold_next_scan.clear()
         self.catalog = catalog
+        self.projects.pending = None
         self.projects.index.clear()
         self.extra = extra
         return dict(report=report, volume=volume(), eligible=self.eligible(startup))
@@ -241,12 +244,12 @@ class Library:
         self.changes.task_nodes.clear()
         self.reset_reviews()
 
-    def discover_projects(self, folder=None):
+    def discover_projects(self, folder=None, *, cursor=None):
         require(self.catalog)
         excluded = [r.path for r in self.catalog.roots.values()]
         hints = self.disk.project_hints() if self.disk else ()
-        result = self.projects.collect(self.saved, excluded, hints=hints, chosen=folder)
-        if self.inspection and self.inspection.kind == "project":
+        result = self.projects.collect(self.saved, excluded, hints=hints, chosen=folder, cursor=cursor)
+        if "rows" in result and self.inspection and self.inspection.kind == "project":
             self.reset_reviews()
         return result
 
@@ -368,8 +371,8 @@ class Library:
             self.inspection = self.jobs.inspect(args["id"])
             return self.inspection.public()
         if op == "projects":
-            fields(args)
-            return self.discover_projects()
+            fields(args, **({"cursor": str} if "cursor" in args else {}))
+            return self.discover_projects(cursor=args.get("cursor"))
         if op == "forgetProjectLocation":
             fields(args, id=str)
             self.projects.forget(args["id"])

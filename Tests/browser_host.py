@@ -63,6 +63,10 @@ def main(home):
     if scenario == "disk":
         disk_samples(home)
         preferences.mode = "local"
+    if scenario == "project-sync":
+        project_samples(home)
+        put(home, "Unusual/整盘项目/go.mod")
+        preferences.mode = "local"
     if scenario == "workspace":
         disk_samples(home)
         project_samples(home)
@@ -146,6 +150,7 @@ def main(home):
         if scenario != "plain":
             put(home, ".codex/files/more.bin", b"x" * (1024 * 1024))
         choices = 0
+        project_loads = 0
         for line in sys.stdin:
             request = json.loads(line)
             op = request["op"]
@@ -154,6 +159,14 @@ def main(home):
                 if op == "scanDisk":
                     assert request["args"] == {}
                     result = library.install_disk(library.build_disk(Event(), lambda _: None))
+                elif op == "projects" and scenario == "project-sync":
+                    result = library.request(op, request["args"])
+                    if "rows" in result:
+                        project_loads += 1
+                        if project_loads == 1:
+                            put(home, "Projects/新增服务/go.mod")
+                        if project_loads == 2:
+                            (home / "Projects/新增服务").rename(home / "Projects/改名后的服务")
                 elif op == "chooseProject":
                     assert request["args"] == {} and scenario == "workspace"
                     choices += 1

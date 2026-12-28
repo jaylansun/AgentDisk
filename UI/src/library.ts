@@ -48,8 +48,11 @@ export const notice = ref('')
 export const snapshot = computed(() => report.value?.snapshot)
 export const changes = shallowRef<Changes>()
 export const projects = shallowRef<Projects>()
-export const findingProjects = ref(false)
-watch([snapshot, diskSnapshot], () => { projects.value = undefined }, { flush: 'sync' })
+const projectSource = computed(() => ({ snapshot: snapshot.value, disk: diskSnapshot.value }))
+const projectRequest = shallowRef<typeof projectSource.value>()
+export const projectDirectories = ref(0)
+export const findingProjects = computed(() => !!projectRequest.value)
+watch(projectSource, () => { projects.value = undefined }, { flush: 'sync' })
 
 window.addEventListener('agentdisk:data', event => {
   const data = (event as CustomEvent<Reply>).detail
@@ -88,9 +91,10 @@ window.addEventListener('agentdisk:data', event => {
 export function call<T>(op: string, args: Params = {}): Promise<T | undefined> {
   if (!connected) return Promise.resolve(undefined)
   const request = ++serial
+  const source = op === 'projects' ? projectSource.value : undefined
   return new Promise(resolve => {
     waiting.set(request, reply => {
-      if (reply.error && (!args.snapshot || args.snapshot === snapshot.value ||
+      if (reply.error && (!source || source === projectSource.value) && (!args.snapshot || args.snapshot === snapshot.value ||
           args.snapshot === diskSnapshot.value)) notice.value = reply.error
       resolve(reply.result as T | undefined)
     })
@@ -103,17 +107,39 @@ export async function monitor(enabled: boolean) {
   if (state && !changes.value?.unavailable) changes.value = state
 }
 
+// A goal may reuse its inventory. Opening the project list always checks for
+// changes. Join a matching request, or wait for an older scan to finish.
+export function useProjectInventory(active: () => boolean, recheck = false) {
+  let checked: typeof projectSource.value | undefined
+  watch([active, projectSource, projectRequest, progress, moving], ([open, source, request, scan, busy]) => {
+    if (!open) { checked = undefined; return }
+    if (!source.snapshot || checked === source || scan || busy || (request && request !== source)) return
+    checked = source
+    if (!request && (recheck || !projects.value)) void findProjects()
+  }, { immediate: true })
+}
+
 export async function findProjects(action: 'projects' | 'chooseProject' | 'forgetProjectLocation' = 'projects', location?: string) {
-  const id = snapshot.value
+  const source = projectSource.value
+  const id = source.snapshot
   if (!id || findingProjects.value || moving.value) return
-  findingProjects.value = true
+  projectRequest.value = source
   if (action !== 'projects') notice.value = ''
-  const data = await call<Projects>(action, action === 'chooseProject' ? {}
-    : location ? { snapshot: id, id: location } : { snapshot: id })
-  findingProjects.value = false
-  if (snapshot.value === id && data) {
-    projects.value = data
-    return data
+  try {
+    type Batch = Projects | { cursor: string, checked: number }
+    let data = await call<Batch>(action, action === 'chooseProject' ? {}
+      : action === 'forgetProjectLocation' ? { snapshot: id, id: location } : { snapshot: id, cursor: '' })
+    while (source === projectSource.value && data && 'cursor' in data) {
+      projectDirectories.value = data.checked
+      data = await call<Batch>('projects', { snapshot: id, cursor: data.cursor })
+    }
+    if (source === projectSource.value && data && 'rows' in data) {
+      projects.value = data
+      return data
+    }
+  } finally {
+    projectDirectories.value = 0
+    projectRequest.value = undefined
   }
 }
 

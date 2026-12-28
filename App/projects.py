@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 import os
+import secrets
 import stat
 import time
 
@@ -20,6 +21,7 @@ else:
     from targets import Inspection
 
 QUIET = 300
+DISCOVERY_SLICE = .15
 
 
 @dataclass(frozen=True)
@@ -124,6 +126,7 @@ class Projects:
         self.home, self.changes = home, changes
         self.device, self.db = changes.device, changes.db
         self.index = {}
+        self.pending = None
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS dormant(
                 id TEXT, tool TEXT, ts REAL, PRIMARY KEY(id, tool));
@@ -136,9 +139,27 @@ class Projects:
             if not self.db.execute("DELETE FROM project_locations WHERE id=?", (key,)).rowcount:
                 raise Unavailable("位置已移除，请刷新项目列表")
 
-    def collect(self, saved, excluded, *, hints=(), chosen=None, budget=3.0):
-        start = time.monotonic()
-        deadline = start + budget
+    def collect(self, saved, excluded, *, hints=(), chosen=None, budget=3.0, cursor=None):
+        """An empty cursor starts a cooperative search. Native pickers run to completion."""
+        if cursor:
+            if not self.pending or self.pending[0] != cursor:
+                raise Unavailable("项目列表已更新，请重新查找")
+            walk = self.pending[1]
+        else:
+            walk = self.inventory(saved, excluded, hints, chosen, budget)
+        self.pending = None
+        until = time.monotonic() + DISCOVERY_SLICE
+        while True:
+            try:
+                checked = next(walk)
+            except StopIteration as complete:
+                return complete.value
+            if cursor is not None and time.monotonic() >= until:
+                token = secrets.token_hex(16)
+                self.pending = token, walk
+                return dict(cursor=token, checked=checked)
+
+    def inventory(self, saved, excluded, hints, chosen, budget):
         search = ProjectSearch(self.home, self.device, excluded)
         sources, roots = [], []
         stored = list(self.db.execute("SELECT * FROM project_locations ORDER BY rowid DESC"))
@@ -164,7 +185,9 @@ class Projects:
             except (OSError, Unavailable):
                 available = False
             sources.append(dict(id=row["id"], path="~/" + row["relative"], available=available))
-        search.discover(roots, hints, start + budget * .45)
+        yield from search.discover(roots, hints)
+        # A cold directory listing must not consume the size measurement budget.
+        deadline = time.monotonic() + budget
         items = search.rows
         # Avoid displaying an empty repository row alongside its nested modules.
         parents = {p for path, _, _ in items for p in path.parents if p.is_relative_to(self.home)}
@@ -191,8 +214,6 @@ class Projects:
                                 and path.parent.name not in ("Projects", "Code", "Desktop", "Documents")):
                             label = path.parent.name + " / " + path.name
                         row = self.describe(path, fd, info, tools, saved, deadline, label, observations)
-                        if any(f["amount"] is None for f in row["folders"]):
-                            search.limited = True
                         if chosen and path.is_relative_to(chosen):
                             matches.append(row["id"])
                         rows.append(row)

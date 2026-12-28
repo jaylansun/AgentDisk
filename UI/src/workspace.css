@@ -53,7 +53,7 @@
 .ad-stage .project-toolbar { padding: 6px 0 13px }
 .ad-stage .project-tools { gap: 12px }
 .ad-stage .project-intro { padding: 6px 0 15px }
-.ad-stage .project-intro h2 { margin-bottom: 5px }
+.ad-stage .project-intro h2 { display: flex; align-items: baseline; white-space: nowrap; margin-bottom: 5px }
 .ad-stage .project-locations { margin: 0 0 12px; color: var(--sub); font-size: 13px }
 .ad-stage .project-locations summary { width: fit-content; cursor: pointer }
 .ad-stage .project-locations > div { display: flex; gap: 10px; align-items: center; padding: 8px 0 }

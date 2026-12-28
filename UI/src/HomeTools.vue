@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, HardDrive, Target, TrendingUp, X } from '@lucide/vue'
 import { change, size, when, type Growth } from './model'
-import { changes, diskReport, eligible, findingProjects, findProjects, projects, snapshot, volume } from './library'
+import { changes, diskReport, eligible, findingProjects, projects, useProjectInventory, volume } from './library'
 import { goalGiB, goalStart, goalMoved, GIB, plan, type Action } from './goals'
 import type { DiskLanding } from './volume'
 
@@ -32,9 +32,7 @@ function range(row: Growth) {
   const start = when(row.since), end = when(row.when)
   return start === end ? start + ' · 1 分钟内' : start + ' 至 ' + end
 }
-watch([opened, snapshot, diskReport, () => props.disabled], () => {
-  if (opened.value && snapshot.value && !props.disabled && !projects.value) void findProjects()
-}, { immediate: true })
+useProjectInventory(() => opened.value && !props.disabled)
 </script>
 
 <template>

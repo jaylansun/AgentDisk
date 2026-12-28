@@ -1277,7 +1277,22 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         press(".settings-sheet .close")
         press(".goal-toggle")
         expect("capacity plan", lambda: js("document.querySelector('.goal-body')?.innerText.includes('暂时不用的开发项目')"))
+        addition = home / "Projects/后来新增的服务"
+        put(addition, "go.mod")
+        with patch("App.projects.DISCOVERY_SLICE", 0):
+            click("projects")
+            expect("automatic refresh after a cached goal list", lambda: js("""
+              document.querySelectorAll('.project-entry').length === 4 &&
+              document.querySelector('.projects-view').innerText.includes('后来新增的服务') &&
+              !document.querySelector('.projects-view [role=status]')
+            """))
+        click("plan")
+        addition.rename(home / "outside-project-bases")
         click("projects")
+        expect("revisit drops missing projects", lambda: js("""
+          document.querySelectorAll('.project-entry').length === 3 &&
+          !document.querySelector('.projects-view').innerText.includes('后来新增的服务')
+        """))
         picked = home / "Sandbox/Tools"
         put(picked, "Demo/UI/package.json", b"{}")
         put(picked, "Demo/App/go.mod")

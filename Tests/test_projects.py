@@ -271,6 +271,86 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(len(result["matches"]), 1)
             self.assertEqual(self.lib.projects.lookup(result["matches"][0]), chosen)
 
+    def test_sliced_discovery_resumes_from_the_queue_and_publishes_only_when_done(self):
+        self.sample()
+        picked = self.home / "Sandbox/Clients"
+        put(picked, "Service/go.mod")
+        before = self.lib.register_project(picked)
+        old = before["rows"][0]["id"]
+        put(self.home, "Documents/Group/Repo/UI/package.json")
+        put(self.home, "Documents/Group/Repo/App/requirements.txt")
+        put(self.home, "Projects/App/node_modules/hidden/go.mod")
+        put(self.home, "Unusual/Elsewhere/Cargo.toml")
+        self.lib.install_disk(self.lib.build_disk(threading.Event(), lambda _: None))
+        with patch("App.projects.DISCOVERY_SLICE", 0):
+            data = self.call("projects", cursor="")
+            self.assertIn("cursor", data)
+            checked = []
+            tokens = set()
+            while "cursor" in data:
+                self.assertNotIn("rows", data)
+                self.assertIn(old, self.lib.projects.index)
+                self.assertEqual(len(self.lib.projects.index), len(before["rows"]))
+                checked.append(data["checked"])
+                token = data["cursor"]
+                self.assertNotIn(token, tokens)
+                tokens.add(token)
+                self.assertLess(len(tokens), 120)
+                data = self.call("projects", cursor=token)
+                with self.assertRaises(Unavailable):
+                    self.call("projects", cursor=token)
+        self.assertEqual(checked, sorted(checked))
+        self.assertGreater(checked[-1], 3)
+        self.assertIsNone(self.lib.projects.pending)
+        self.assertEqual(data, self.call("projects"))
+        self.assertEqual({r["name"] for r in data["rows"]},
+                         {"App", "Service", "Repo / UI", "Repo / App", "Elsewhere"})
+        self.assertFalse(data["limited"])
+        self.assertFalse(self.calls)
+
+    def test_new_search_or_changed_inputs_invalidate_old_progress(self):
+        self.sample()
+        with patch("App.projects.DISCOVERY_SLICE", 0):
+            for change in (lambda: self.call("projects"), self.scan,
+                           lambda: self.lib.install_disk(self.lib.build_disk(threading.Event(), lambda _: None)),
+                           self.lib.drop_disk):
+                cursor = self.call("projects", cursor="")["cursor"]
+                change()
+                with self.assertRaises(Unavailable):
+                    self.call("projects", cursor=cursor)
+            for args in ({"cursor": None}, {"cursor": []}, {"cursor": "missing"}, {"path": str(self.path)}):
+                with self.assertRaises(Unavailable):
+                    self.call("projects", **args)
+        self.assertEqual(self.project()["name"], "App")
+
+    def test_slow_size_measurements_do_not_hide_projects_or_allow_unverified_actions(self):
+        self.sample()
+        self.sample(self.home / "Code/Another")
+        with patch("App.projects.measure", return_value=None):
+            data = self.call("projects")
+        self.assertFalse(data["limited"])
+        self.assertEqual({r["name"] for r in data["rows"]}, {"Another", "App"})
+        for row in data["rows"]:
+            self.assertIsNone(row["folders"][0]["amount"])
+            self.assertEqual(row["folders"][0]["reason"], "未能完整统计，已保留")
+            with self.assertRaises(Unavailable):
+                self.call("inspectProject", id=row["id"])
+
+    def test_directory_and_entry_limits_apply_across_batches(self):
+        for n in range(6):
+            put(self.home, f"Projects/Service{n}/go.mod")
+        for limit in ("MAX_DIRS", "MAX_ENTRIES", "MAX_PROJECTS"):
+            with self.subTest(limit=limit), patch("App.projects.DISCOVERY_SLICE", 0), \
+                    patch("App.project_search." + limit, 3):
+                data = self.call("projects", cursor="")
+                for _ in range(40):
+                    if "cursor" not in data:
+                        break
+                    data = self.call("projects", cursor=data["cursor"])
+                self.assertTrue(data["limited"])
+                self.assertLessEqual(len(data["rows"]), 3)
+                self.assertIsNone(self.lib.projects.pending)
+
     def test_language_detection(self):
         for language, root, leaf in (
                 ("Python", "requirements.txt", ".venv/pyvenv.cfg"),
