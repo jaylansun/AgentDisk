@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import {
-  AppWindow, BrushCleaning, ChartPie, ChevronRight, CircleCheck, History,
+  AppWindow, ArrowLeft, ChartPie, ChevronRight, CircleCheck, Folder, History, House,
   MessagesSquare, Monitor, Moon, PanelLeft, ScanLine, Search, Settings, ShieldCheck, Sun, X,
 } from '@lucide/vue'
 import { defaultSessionOrder, size, sources, when, total, type DiskView, type MoveOutcome, type Page, type Scope, type Session, type Subset } from './model'
-import { analyzing, comparing, cancelComparison, connected, diskProgress, diskReport, moving, notice, progress,
+import { analyzing, changes, comparing, cancelComparison, connected, diskProgress, diskReport, monitor, moving, notice, progress,
          quick, refreshVolume, report, scan, scanDisk, scanning, start, stopSessionRead, summarizing, usePage, viewingPicture } from './library'
 import type { DiskLanding } from './volume'
 import AgentAdvice from './AgentAdvice.vue'
 import ActivityLog from './ActivityLog.vue'
 import CleanupResult from './CleanupResult.vue'
 import Applications from './Applications.vue'
+import ProjectsView from './ProjectsView.vue'
 import Pager from './Pager.vue'
 import Disk from './Disk.vue'
 import Mark from './Mark.vue'
@@ -27,11 +28,10 @@ const material = ref<Material>()
 const menu = ref<MenuOptions>()
 
 const pages = [
-  { key: 'plan', label: '空间清理', icon: BrushCleaning },
-  { key: 'disk', label: '磁盘分析', icon: ChartPie },
-  { key: 'apps', label: '应用卸载', icon: AppWindow },
-  { key: 'sessions', label: '会话中心', icon: MessagesSquare },
-  { key: 'history', label: '操作记录', icon: History },
+  { key: 'plan', label: '首页', icon: House },
+  { key: 'projects', label: '项目管理', icon: Folder },
+  { key: 'apps', label: '应用管理', icon: AppWindow },
+  { key: 'disk', label: '磁盘探索', icon: ChartPie },
 ] as const
 const themes = [
   { key: 'auto', name: '跟随系统', icon: Monitor },
@@ -51,8 +51,11 @@ const outcome = ref<MoveOutcome>()
 const diskView = ref<DiskView>('folders')
 const disk = ref<InstanceType<typeof Disk>>()
 const landing = ref<DiskLanding>('usage')
-const tabIndex = computed(() => pages.findIndex(p => p.key === page.value))
-const title = computed(() => pages[tabIndex.value].label)
+const active = computed(() => page.value === 'history' ? 'plan' : page.value === 'sessions' ? 'projects' : page.value)
+const tabIndex = computed(() => pages.findIndex(p => p.key === active.value))
+const title = computed(() => page.value === 'history' ? '操作记录' : page.value === 'sessions' ? '会话中心' : pages[tabIndex.value].label)
+const projectView = ref<'dev' | 'tasks' | 'jobs'>('dev')
+const locationFilter = ref('')
 const scope = ref<Scope>('all')
 const focus = ref<Pick<Session, 'source' | 'id'>>()
 const subset = ref<Subset>()
@@ -69,7 +72,7 @@ const sheet = ref<HTMLElement>()
 const query = ref('')
 const { data: results, offset, load, busy } = usePage<Session>('sessions', () =>
   modal.value === 'search' ? { scope: 'search', order: defaultSessionOrder, query: query.value, minimum: 0 } : undefined)
-watch(report, () => { focus.value = undefined })
+watch(report, () => { focus.value = undefined; locationFilter.value = '' })
 let previousFocus: HTMLElement | null = null
 
 function openModal(mode: 'settings' | 'search', trigger?: MouseEvent) {
@@ -99,7 +102,9 @@ function handleKeys(event: KeyboardEvent) {
 }
 function go(target: Page, source: Scope = 'all', view: DiskView = 'folders') {
   if (moving.value || summarizing.value) return
+  if (page.value === 'plan' && target === 'plan' && source === 'all') review.value?.navigate('suggestions')
   if (page.value !== target) outcome.value = undefined
+  locationFilter.value = ''
   page.value = target
   if (target === 'sessions') {
     scope.value = source
@@ -120,6 +125,19 @@ function openVolume(target: DiskLanding) {
   landing.value = target
   if (!diskReport.value && !diskProgress.value) void scanDisk()
 }
+function openProjects(tab: typeof projectView.value, focus = '') {
+  projectView.value = tab
+  go('projects')
+  locationFilter.value = focus
+}
+function openApplication(id: string) {
+  go('apps')
+  locationFilter.value = id
+}
+function openFrames() {
+  go('plan')
+  nextTick(() => review.value?.navigate('frames'))
+}
 function appCaches() {
   go('plan', 'shared')
   nextTick(() => review.value?.openRisk('safe'))
@@ -131,8 +149,8 @@ function runScan() {
   return scan()
 }
 function cleaned(result: MoveOutcome) {
-  outcome.value = result
   go('plan')
+  outcome.value = result
 }
 function showResult(s?: Session) {
   if (!s || busy.value) return
@@ -152,7 +170,7 @@ if (props.desktop) {
   })
   onBeforeUnmount(stop)
   watchEffect(() => reportState({
-    page: page.value, quick: review.value?.ticket ?? '', count: Math.min(9999, cleanupCount.value),
+    page: active.value, quick: page.value === 'plan' ? review.value?.ticket ?? '' : '', count: Math.min(9999, cleanupCount.value),
     scanning: scanning.value || !!comparing.value || !!summarizing.value,
     modal: !!modal.value || viewingPicture.value || moving.value, theme: theme.value, opaque: opaque.value,
   }), { flush: 'post' })
@@ -189,7 +207,7 @@ onBeforeUnmount(() => {
           <div class="brand"><Mark kind="app"/><strong>AgentDisk</strong></div>
           <nav aria-label="主要功能" :style="{ '--tab': tabIndex }">
             <button v-for="p in pages" :key="p.key" class="rail-link" :aria-label="p.label" :title="p.label"
-              :aria-current="page === p.key ? 'page' : undefined" @click="go(p.key)">
+              :aria-current="active === p.key ? 'page' : undefined" @click="go(p.key)">
               <component :is="p.icon" :size="18"/><span>{{ p.label }}</span>
               <small v-if="p.key === 'plan' && page !== 'plan' && cleanupCount" title="可一键清理的文件数">{{ cleanupCount > 999 ? '999+' : cleanupCount }}</small>
             </button>
@@ -200,7 +218,18 @@ onBeforeUnmount(() => {
         </aside>
         <main class="workspace" :class="{ 'cleaning': page === 'plan' }">
           <header class="toolbar pywebview-drag-region">
-            <h1 class="pywebview-drag-region">{{ title }}</h1>
+            <div class="page-title">
+              <h1 class="pywebview-drag-region">{{ title }}</h1>
+              <button v-if="page === 'plan'" class="link-button" aria-label="操作记录" title="操作记录" @click="go('history')">
+                <History :size="15"/><span>操作记录</span>
+              </button>
+              <button v-if="page === 'projects'" class="link-button" aria-label="会话中心" title="会话中心" @click="go('sessions')">
+                <MessagesSquare :size="15"/><span>会话中心</span>
+              </button>
+              <button v-if="page === 'history' || page === 'sessions'" class="link-button" :aria-label="'返回' + pages[tabIndex].label" @click="go(active)">
+                <ArrowLeft :size="15"/><span>返回{{ pages[tabIndex].label }}</span>
+              </button>
+            </div>
             <div v-if="!desktop" class="tools">
               <button class="round" aria-label="搜索会话" title="搜索会话 ⌘F" @click="openModal('search', $event)">
                 <Search :size="18"/>
@@ -220,11 +249,14 @@ onBeforeUnmount(() => {
             <ActivityLog v-else-if="page === 'history'"/>
             <Review v-else-if="page === 'plan'" ref="review" :source="cleanupSource"
               :glass="glass" @sessions="viewSessions" @volume="openVolume"
+              @projects="openProjects" @apps="openApplication"
               @reviewed="cleaned" @disk="(scope, view) => go('disk', scope, view)">
               <div v-if="notice" role="alert" class="notice">
                 <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
               </div>
-              <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
+              <template #outcome>
+                <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
+              </template>
             </Review>
             <Disk v-else-if="page === 'disk'" ref="disk" :key="report?.snapshot" :source="diskSource" :view="diskView"
               :landing="landing" @cleanup="go('plan', $event)" @sessions="go('sessions', $event)"
@@ -233,12 +265,14 @@ onBeforeUnmount(() => {
               <ScanLine/>{{ progress ? '正在建立本地索引' : '暂无扫描结果' }}
               <button v-if="!progress" class="link-button" @click="scan()">快速扫描</button>
             </div>
+            <ProjectsView v-else-if="page === 'projects'" :key="report.snapshot" v-model="projectView" v-model:focus="locationFilter"
+              @reviewed="cleaned" @frames="openFrames"/>
             <Sessions v-else-if="page === 'sessions'" :key="report.snapshot + (focus?.id ?? '') + subset" :subset="subset" :obscured="!!modal"
               v-model:scope="scope" :focus="focus" @disk="go('disk', $event)" @cleanup="go('plan', $event)"
               @reviewed="outcome = $event">
               <CleanupResult v-if="outcome" :result="outcome" @history="go('history')" @dismiss="outcome = undefined"/>
             </Sessions>
-            <Applications v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
+            <Applications :focus="locationFilter" v-else-if="page === 'apps'" :key="report.snapshot" @reviewed="go('history')"/>
           </div>
           <footer v-if="page !== 'plan'" class="status">
             <span v-if="diskProgress && !progress" role="status" class="scan-state">
@@ -281,7 +315,14 @@ onBeforeUnmount(() => {
               <template v-else-if="material === 'vibrancy'">侧栏实时模糊窗口背后的内容，选中项随页面切换。原生 Liquid Glass 需要 macOS 26 或更高版本。</template>
               <template v-else-if="material === 'solid'">{{ opaque ? '已关闭窗口透光。' : '系统辅助功能已关闭窗口透光。' }}</template>
             </p>
-            <AgentAdvice v-if="connected"/>
+            <template v-if="connected">
+              <label class="toggle-row">跟踪空间变化
+                <input type="checkbox" :checked="changes?.enabled" @change="monitor(($event.target as HTMLInputElement).checked)">
+              </label>
+              <p class="secondary">{{ changes?.unavailable ? '系统监听暂不可用，仍可手动扫描。' :
+                '仅在应用运行时监听常用目录。变化后按需统计大小，不读正文。关闭后仍可比较扫描结果。' }}</p>
+              <AgentAdvice/>
+            </template>
             <div v-if="menu" class="menu-options">
               <label class="toggle-row">在菜单栏显示实时用量
                 <input v-model="menu.showMenuBar" role="switch" type="checkbox" @change="reportState({ ...menu })">

@@ -128,6 +128,32 @@ def old_task(home, name="旅行手册排版", days=20, date="2024-05-09", *, out
     return folder
 
 
+def project_samples(home):
+    web = home / "Projects/海报编辑器"
+    put(web, "package.json", b"{}")
+    put(web, "package-lock.json", b"{}")
+    put(web, "src/editor.vue", b"source")
+    put(web, "node_modules/.package-lock.json", b"{}")
+    put(web, "node_modules/renderer/index.js", b"a" * 2**24)
+    model = home / "Projects/本地文档检索"
+    put(model, "pyproject.toml")
+    put(model, "uv.lock")
+    put(model, ".venv/pyvenv.cfg")
+    put(model, ".venv/bin/tools", b"a" * 2**20)
+    rust = home / "Projects/图像转换工具"
+    put(rust, "Cargo.toml")
+    put(rust, "target/.rustc_info.json", b"{}")
+    age_tree(home / "Projects", 4)
+
+
+def registered_job(jobs):
+    job = jobs.begin("整理产品演示稿")
+    put(Path(job["work"]), "draft.png", days=2)
+    put(Path(job["outputs"]), "demo.pdf")
+    jobs.register(job["task"], ["work/draft.png", "outputs/demo.pdf"])
+    jobs.finish(job["task"])
+
+
 def app_bundle(home, name="Paper Garden", identifier=APP_ID):
     folder = home / "Applications" / (name + ".app")
     meta = dict(CFBundleIdentifier=identifier, CFBundlePackageType="APPL", CFBundleShortVersionString="2.4.0")

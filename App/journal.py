@@ -13,7 +13,7 @@ else:
 
 
 class Journal:
-    def __init__(self, home):
+    def __init__(self, home, *, maintain=True):
         parent = home / "Library" / "Application Support"
         with open_directory(parent) as fd:
             try:
@@ -58,9 +58,10 @@ class Journal:
                 self.db.execute("ALTER TABLE operations ADD COLUMN kind TEXT DEFAULT 'files'")
             if "fingerprint" not in {row["name"] for row in self.db.execute("PRAGMA table_info(receipts)")}:
                 self.db.execute("ALTER TABLE receipts ADD COLUMN fingerprint BLOB")
-            cutoff = time.time() - MONTH
-            self.db.execute("DELETE FROM scans WHERE ts < ?", (cutoff,))
-            self.db.execute("DELETE FROM operations WHERE ts < ?", (cutoff,))
+            if maintain:
+                cutoff = time.time() - MONTH
+                self.db.execute("DELETE FROM scans WHERE ts < ?", (cutoff,))
+                self.db.execute("DELETE FROM operations WHERE ts < ?", (cutoff,))
 
     def auto_preview(self):
         row = self.db.execute("SELECT auto_preview FROM session_options WHERE id=1").fetchone()
@@ -173,6 +174,8 @@ class Journal:
             result[row["status"]] = row["n"]
             if row["status"] == "moved":
                 result["amount"] = row["bytes"]
+                result["freeDelta"] = self.db.execute(
+                    "SELECT after - before FROM operations WHERE id=?", (op,)).fetchone()[0]
         return result
 
     def receipts(self, op, offset=0):

@@ -71,6 +71,46 @@ class DiskTests(unittest.TestCase):
         rows = self.rows()
         return self.req("previewDisk", ids=[rows[name]["id"] for name in names])
 
+    def test_progress_has_live_categories_and_no_paths_or_candidates(self):
+        put(self.root, "System/Library/first", days=2)
+        for i in range(1100):
+            put(self.home, f"Downloads/private{i}.pkg", days=2)
+        report = self.scan()
+        first = next(r for r in self.progress if r["phase"] == "scan" and r["files"])
+        self.assertEqual(first["categories"][0]["id"], "downloads")
+        self.assertGreater(first["speed"], 0)
+        self.assertLess(first["files"], report["files"])
+        final = self.progress[-1]
+        self.assertEqual(final["phase"], "index")
+        self.assertEqual(final["bytes"], report["amount"])
+        self.assertEqual(final["skipped"], sum(report["skips"].values()))
+        self.assertEqual(sum(r["amount"] for r in final["categories"]), final["bytes"])
+        self.assertEqual(sum(r["count"] for r in final["categories"]), final["files"])
+        for field in ("private", "demo", "selectable", "snapshot", "topics"):
+            self.assertNotIn(field, str(self.progress))
+
+    def test_cancel_while_indexing_keeps_the_previous_report(self):
+        put(self.home, "Downloads/a.pkg", days=5)
+        before = self.scan()
+        put(self.home, "Downloads/b.pkg", days=4)
+
+        def stop(update):
+            if update["phase"] == "index":
+                self.cancel.set()
+
+        with self.assertRaises(Cancelled):
+            self.lib.build_disk(self.cancel, stop)
+        self.assertEqual(self.lib.disk.snapshot, before["snapshot"])
+        self.assertEqual(set(self.rows(selectable=True)), {"a.pkg"})
+
+    def test_generated_projects_and_registered_outputs_cannot_bypass_review_via_disk(self):
+        for name in ("target", "node_modules", "build", ".venv", "venv", "outputs"):
+            put(self.home, f"Projects/App/{name}/test.pkg", days=3)
+        put(self.home, "Library/Application Support/AgentDisk/Workspaces/task/outputs/test.pkg", days=5)
+        put(self.home, "Downloads/visible.pkg", days=3)
+        self.scan()
+        self.assertEqual(set(self.rows(selectable=True)), {"visible.pkg"})
+
     def test_volume_categories_all_paths_totals_and_links(self):
         items = [
             put(self.home, "Downloads/installer.dmg", b"a" * 180000, days=1),

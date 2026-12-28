@@ -7,7 +7,10 @@ from dataclasses import replace
 from pathlib import Path
 
 if __package__:
-    from . import safe_cleanup, session_records, tasks
+    from . import docker_usage, safe_cleanup, session_records, tasks, workspaces
+    from .changes import Changes
+    from .footprints import Footprints
+    from .projects import Projects
     from .risk import RiskIndex
     from .applications import Applications, present
     from .catalog import Catalog, PAGE
@@ -19,7 +22,12 @@ if __package__:
     from .storage import Cancelled, LABELS, RETENTION_DAYS, Unavailable, roots, volume
     from .targets import execute_targets
 else:
+    import docker_usage
     import safe_cleanup
+    import workspaces
+    from changes import Changes
+    from footprints import Footprints
+    from projects import Projects
     import session_records
     import tasks
     from risk import RiskIndex
@@ -73,6 +81,10 @@ class Library:
         self.hold_next_scan = set()
         self.task_reviews = {}
         self.journal = Journal(self.home)
+        self.changes = Changes(self.journal.db, self.home)
+        self.footprints = Footprints(self.applications, self.changes)
+        self.projects = Projects(self.home, self.changes)
+        self.jobs = workspaces.Workspaces(self.home, self.journal.db)
         self.auto_preview = self.journal.auto_preview()
         self.saved, self.aliases = self.journal.preferences()
 
@@ -86,6 +98,7 @@ class Library:
         if self.disk is not None:
             self.disk.close()
         self.disk = self.disk_plan = None
+        self.changes.forget_kind("volume")
 
     def build_disk(self, cancel, progress):
         # This job uses only immutable paths. Agent inventory and journal stay
@@ -103,6 +116,7 @@ class Library:
             raise Cancelled()
         self.drop_disk()
         self.disk = index
+        self.changes.volume(index)
         return dict(disk=index.summary(), volume=volume())
 
     def disk_request(self, op, args, progress):
@@ -168,6 +182,10 @@ class Library:
             if pending:
                 self.journal.record_batch(operation, pending)
             self.journal.end(operation, free_space())
+            if moved:
+                # The report is adjusted in memory. Only a fresh complete scan
+                # can establish the new allocation, including the Trash.
+                self.changes.forget_kind("volume")
             return dict(outcome=self.journal.outcome(operation), disk=disk.update(moved), volume=volume())
         except BaseException:
             self.drop_disk()
@@ -185,6 +203,7 @@ class Library:
             if cancel.is_set():
                 raise Cancelled()
             report = self.journal.snapshot(catalog)
+            self.changes.quick(catalog)
         except BaseException:
             catalog.close()
             raise
@@ -199,6 +218,7 @@ class Library:
                                   if (x.root, x.parts) not in self.hold_next_scan}
             self.hold_next_scan.clear()
         self.catalog = catalog
+        self.projects.index.clear()
         self.extra = extra
         return dict(report=report, volume=volume(), eligible=self.eligible(startup))
 
@@ -216,7 +236,15 @@ class Library:
             self.catalog.close()
         self.catalog = self.risk = self.quick = None
         self.active = {}
+        self.projects.index.clear()
+        self.changes.forget_kind("root", "task", "project", "build", "app")
+        self.changes.task_nodes.clear()
         self.reset_reviews()
+
+    def register_project(self, folder):
+        require(self.catalog)
+        self.projects.add(folder, [r.path for r in self.catalog.roots.values()])
+        return True
 
     def clean_safe(self, token, progress):
         """Called only by the trusted native action. No paths, IDs or levels from the page."""
@@ -304,6 +332,13 @@ class Library:
         if op == "volume":
             fields(args)
             return volume()
+        if op == "changes":
+            fields(args)
+            return self.changes.summary()
+        if op == "setMonitoring":
+            fields(args, enabled=bool)
+            self.changes.enable(args["enabled"])
+            return self.changes.summary()
         if op == "history":
             fields(args, offset=int)
             return self.journal.history(args["offset"])
@@ -314,6 +349,46 @@ class Library:
         if not c or args.get("snapshot") != c.snapshot:
             raise Unavailable("扫描结果已更新，请重新选择")
         args = {k: v for k, v in args.items() if k != "snapshot"}
+        if op == "revealPersonal":
+            fields(args, id=str)
+            require(self.reveal and self.changes.enabled)
+            self.reveal(self.changes.personal_folder(args["id"]))
+            return True
+        if op == "dockerUsage":
+            fields(args)
+            return docker_usage.usage(self.home)
+        if op == "jobs":
+            fields(args)
+            return dict(rows=self.jobs.list(), server=workspaces.command())
+        if op in ("inspectJob", "revealJob"):
+            fields(args, id=str)
+            if op == "revealJob":
+                require(self.reveal)
+                self.reveal(self.jobs.folder(args["id"]))
+                return True
+            self.reset_reviews()
+            self.inspection = self.jobs.inspect(args["id"])
+            return self.inspection.public()
+        if op == "projects":
+            fields(args)
+            if self.inspection and self.inspection.kind == "project":
+                self.reset_reviews()
+            return self.projects.collect(self.saved, [r.path for r in c.roots.values()])
+        if op in ("revealProject", "pinProject", "inspectProject"):
+            fields(args, id=str, **({"saved": bool} if op == "pinProject" else {}))
+            key = args["id"]
+            path = self.projects.lookup(key)
+            if op == "revealProject":
+                require(self.reveal)
+                self.reveal(path)
+                return True
+            self.reset_reviews()
+            if op == "pinProject":
+                self.journal.update(key, args["saved"], "")
+                self.saved, self.aliases = self.journal.preferences()
+                return True
+            self.inspection = self.projects.inspect(key, self.saved)
+            return self.inspection.public()
         if op == "items":
             args.setdefault("category", "")
             fields(args, parent=str, group=str, largest=bool, descending=bool, offset=int, category=str)
@@ -466,8 +541,14 @@ class Library:
                 self.comparison = None
             return True
         if op == "timeline":
-            fields(args, offset=int)
-            return tasks.timeline(c, self.risk.timeline, args["offset"])
+            args.setdefault("focus", "")
+            fields(args, offset=int, focus=str)
+            key = args["focus"]
+            rows = self.risk.timeline
+            if key:
+                require(key in self.changes.task_nodes)
+                rows = [r for r in rows if r["key"] == key]
+            return dict(**tasks.timeline(c, rows, args["offset"]), location=self.changes.task_nodes.get(key))
         if op == "pinTask":
             fields(args, id=str, saved=bool)
             number = c.decode(args["id"])
@@ -483,15 +564,29 @@ class Library:
             if "delivered" in args:
                 require(type(args["delivered"]) is bool)
             delivered = args.pop("delivered", None)
-            fields(args, days=int, offset=int)
+            args.setdefault("withoutFrames", False)
+            fields(args, days=int, offset=int, withoutFrames=bool)
+            limited = args.pop("withoutFrames")
+            require(not limited or delivered is True)
             if args["days"] == tasks.AGES[0]:
-                return self.risk.task_page(args["offset"], delivered=delivered)
+                return self.risk.task_page(args["offset"], delivered=delivered, without_frames=limited)
             require(delivered is None)
             return tasks.summary(c, **args)
         if op == "applications":
             fields(args)
             self.reset_reviews()
-            return self.applications.list(self.journal.codex_leftovers())
+            rows = self.applications.list(self.journal.codex_leftovers())
+            self.footprints.note()
+            return rows
+        if op == "appSizes":
+            args.setdefault("cursor", "")
+            fields(args, cursor=str)
+            return self.footprints.collect(cursor=args["cursor"])
+        if op == "revealLeftover":
+            fields(args, id=str)
+            require(self.reveal)
+            self.reveal(self.footprints.reveal(args["id"]))
+            return True
         if op == "revealApp":
             fields(args, id=str)
             require(self.reveal)
@@ -537,7 +632,7 @@ class Library:
             require(args["index"] < len(entries))
             entry = entries[args["index"]]
             path = Path(entry["path"]) if args["protected"] else entry.path
-            require(present(path))
+            require((not args["protected"] or entry.get("revealable", True)) and path.is_absolute() and present(path))
             self.reveal(path)
             return True
         if op == "previewTargets":
@@ -613,6 +708,10 @@ class Library:
                     retain = (kind == "codexUninstall" and item.kind != "app" and status in ("failed", "skipped"))
                     self.journal.record(operation, item, status, reason, destination,
                                         fingerprint=item.inventory.stamp if retain else None)
+                    if kind == "project" and status == "moved":
+                        self.projects.retired(item.path)
+                    if kind == "manifest" and status == "moved":
+                        self.jobs.removed(item.path)
                 for review, selected in batches:
                     if review:
                         self.target_mover(review, selected, record)

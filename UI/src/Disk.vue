@@ -61,7 +61,7 @@ function inspect(key: string) {
       <h2 class="with-mark"><Mark kind="drive"/>启动磁盘</h2>
       <div class="inline-actions">
         <button class="link-button" @click="$emit('cleanup', filter === 'codex' || filter === 'claude' ? filter : 'all')">
-          返回空间清理
+          返回首页
         </button>
         <button class="pill neutral" :disabled="scanning" @click="scan('choose')">
           <FolderPlus :size="16"/>{{ custom ? '更换目录' : '选择目录' }}

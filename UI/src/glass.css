@@ -188,6 +188,10 @@
 .ad-stage .settings { margin-top: auto }
 .ad-stage .workspace { min-width: 0; display: flex; flex-direction: column; padding-inline: var(--gutter) }
 .ad-stage .toolbar { min-height: 77px; padding-block: 18px }
+.ad-stage .page-title { display: flex; align-items: center; gap: 16px }
+.ad-stage .page-title h1 { white-space: nowrap }
+.ad-stage .page-title .link-button { color: var(--sub); font-size: 12px; white-space: nowrap; gap: 5px }
+.ad-stage .page-title .link-button:hover { color: var(--accent) }
 .ad-stage .tools { display: flex; align-items: center; gap: 10px }
 .ad-stage .round, .ad-stage .pill, .ad-stage .select-glass {
   position: relative;
@@ -540,7 +544,7 @@
   .ad-stage .side .brand, .ad-stage .side .rail-top { display: none }
   .ad-stage .side nav { display: flex; flex: 1; gap: 2px }
   .ad-stage nav::before {
-    width: calc((100% - 8px) / 5);
+    width: calc((100% - 6px) / 4);
     margin-inline: 0;
     height: 100%;
     border-radius: 12px;
@@ -551,6 +555,8 @@
   .ad-stage .workspace { flex: 1 }
   .ad-stage .toolbar { padding-block: 9px 13px; min-height: 54px }
   .ad-stage h1 { font-size: 18px }
+  .ad-stage .page-title { gap: 9px }
+  .ad-stage:not(.desktop) .page-title .link-button span { display: none }
   .ad-stage .tools { gap: 7px }
   .ad-stage .pill { padding-inline: 11px; font-size: 12px; gap: 5px }
   .ad-stage .legend { grid-template-columns: repeat(2,minmax(0, 1fr)); gap: 3px }

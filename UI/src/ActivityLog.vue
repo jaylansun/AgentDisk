@@ -8,6 +8,7 @@ import ReceiptList from './ReceiptList.vue'
 const { data, offset, busy, load } = usePage<Activity>('history', () => ({}))
 const states = { moved: '已移入', skipped: '跳过', failed: '失败', pending: '待核对' }
 const titles = {
+  project: '项目休眠', manifest: '已登记的临时文件清理',
   disk: '整盘文件清理',
   frames: '连续图片清理', generated: '生成图片清理',
   session: '删除本地会话记录', duplicates: '重复媒体清理', safe: '一键安全清理', cleanup: '空间清理', files: '缓存与日志', task: '旧任务清理', uninstall: '应用卸载',
@@ -36,7 +37,7 @@ const titles = {
           </small>
           <small v-if="item.kind === 'codexUninstall' && item.items[0]?.status === 'moved'
             && item.items.some(r => r.status === 'failed' || r.status === 'skipped')">
-            可在「应用卸载」复查 Codex 卸载残留。
+            可在「应用管理」复查 Codex 卸载残留。
           </small>
           <small>卷可用 {{ size(item.before) }} → {{ size(item.after) }}
             <template v-if="item.after != null && item.before != null">（{{ change(item.after - item.before) }}）</template>

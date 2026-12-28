@@ -4,7 +4,7 @@ import {
 } from '@lucide/vue'
 import type { DiskCategory, DiskTopic } from './model'
 
-export type DiskLanding = 'usage' | 'folders' | 'largest' | 'cleanup' | DiskTopic
+export type DiskLanding = 'usage' | 'folders' | 'largest' | 'cleanup' | DiskTopic | { category: DiskCategory }
 export const categories = {
   downloads: { title: '下载', icon: Download, tone: '#1782ef' },
   desktop: { title: '桌面', icon: Monitor, tone: '#5292d3' },

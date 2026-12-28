@@ -77,7 +77,7 @@ test.describe('file columns', () => {
     await page.locator('.plan-tabs').getByText('空间去向').click()
     await page.locator('[data-family=working]').click()
     await files(page, '.purpose-file')
-    await button(page, '磁盘分析').click()
+    await button(page, '磁盘探索').click()
     await button(page, '大文件').click()
     await files(page, '.entry-list .entry')
   })

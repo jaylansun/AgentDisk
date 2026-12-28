@@ -14,6 +14,7 @@ from App.cleanup import execute
 from App.library import Library
 from App.storage import Unavailable
 from App.targets import execute_targets
+from sample_data import project_samples, registered_job
 from sample_data import (CLAUDE_RECORD, RECORD, age_tree, app_bundle, app_data, install_peers, old_task,
                          disk_samples, populate, put, native_sessions, picture_samples, sessions, title_index)
 
@@ -61,6 +62,10 @@ def main(home):
     preferences = Preferences()
     if scenario == "disk":
         disk_samples(home)
+        preferences.mode = "local"
+    if scenario == "workspace":
+        disk_samples(home)
+        project_samples(home)
         preferences.mode = "local"
     if scenario == "first-use":
         preferences.mode = "ask"
@@ -121,6 +126,18 @@ def main(home):
     library.applications.is_running = is_running
     library.applications.verify_codex = lambda path: path == chatgpt
     try:
+        if scenario == "workspace":
+            put(home, "Projects/本地文档检索/.venv/.env", b"fixture")
+            age_tree(home / "Projects/本地文档检索", 4)
+            registered_job(library.jobs)
+            gone = app_bundle(home, "Past", "test.past")
+            put(home, "Library/Caches/test.past/temp")
+            library.applications.list()
+            library.footprints.note()
+            gone.rename(home / "out-of-scope.app")
+            library.install_disk(library.build_disk(Event(), lambda _: None))
+            library.drop_disk()
+            put(home, "Downloads/新增示例.txt", days=3)
         library.scan(Event(), lambda _: None, None)
         if scenario != "plain":
             put(home, ".codex/files/more.bin", b"x" * (1024 * 1024))
@@ -165,6 +182,9 @@ def main(home):
                     result = True
                 else:
                     result = library.request(op, request["args"])
+                if op in ("scan", "choose", "forget", "projects", "appSizes", "scanDisk", "setMonitoring",
+                          "releaseDisk", "confirmDisk", "cleanSafe", "confirm"):
+                    response["changes"] = library.changes.summary()
                 response["result"] = result
             except Unavailable as exc:
                 response["error"] = str(exc)

@@ -4,6 +4,14 @@ import secrets
 import sys
 from pathlib import Path
 
+if __name__ == "__main__" and sys.argv[1:] == ["--mcp"]:
+    if __package__:
+        from .mcp_server import serve
+    else:
+        from mcp_server import serve
+    serve()
+    raise SystemExit(0)
+
 import AppKit
 import webview
 from objc import super

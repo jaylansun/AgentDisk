@@ -16,11 +16,10 @@ else:
 
 
 PAGES = {
-    "plan": ("空间清理", "paintbrush"),
-    "disk": ("磁盘分析", "chart.pie"),
-    "apps": ("应用卸载", "app.dashed"),
-    "sessions": ("会话中心", "bubble.left.and.bubble.right"),
-    "history": ("操作记录", "clock.arrow.circlepath"),
+    "plan": ("首页", "house"),
+    "projects": ("项目管理", "folder"),
+    "apps": ("应用管理", "app.dashed"),
+    "disk": ("磁盘探索", "chart.pie"),
 }
 APPEARANCES = {"light": NS.NSAppearanceNameAqua, "dark": NS.NSAppearanceNameDarkAqua}
 CHANNEL = "agentDiskChrome"

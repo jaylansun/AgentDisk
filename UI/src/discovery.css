@@ -196,7 +196,7 @@
 .ad-stage .picture-group.chosen .picture-sample { outline: 2px solid var(--accent); outline-offset: 1px }
 .ad-stage .generated-gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding-top: 5px }
 .ad-stage .generated-gallery .sample-strip { grid-template-columns: minmax(0, 1fr) }
-.ad-stage .generated-gallery .picture-sample { aspect-ratio: 1.25 }
+.ad-stage .generated-gallery .picture-sample { aspect-ratio: 1.25; max-height: 28vh }
 .ad-stage .generated-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-top: 5px }
 .ad-stage .generated-info .truncate { font-size: 13px; font-weight: 540 }
 .ad-stage .generated-info small { grid-column: 1 / -1; font-size: 11px; margin-top: 0 }

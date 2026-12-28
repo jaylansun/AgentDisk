@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronRight } from '@lucide/vue'
-import { size, type Candidate, type Inspection } from './model'
+import { size, type Candidate, type Inspection, type MoveOutcome } from './model'
 import { call, finishMove, moving, scanning, snapshot } from './library'
 import SelectionRows from './SelectionRows.vue'
 
 type Plan = { token: string, rows: Candidate[] }
 const props = defineProps<{ items: Candidate[], inspection: Inspection }>()
-const emit = defineEmits<{ reviewed: [] }>()
+const emit = defineEmits<{ reviewed: [result: MoveOutcome] }>()
 const checked = ref<string[]>([])
 const plan = ref<Plan>()
 const list = ref<HTMLElement>()
@@ -16,7 +16,8 @@ const selectedSize = computed(() => size(rows.value.reduce((n, s) => n + s.amoun
 const preparing = ref(false)
 const disabled = computed(() => moving.value || scanning.value || preparing.value)
 const retry = computed(() => props.inspection.kind === 'codexRetry')
-const ready = computed(() => retry.value ? rows.value.length > 0 : rows.value.some(s => s.kind === 'app'))
+const manual = computed(() => ['task', 'project', 'manifest'].includes(props.inspection.kind))
+const ready = computed(() => manual.value || retry.value ? rows.value.length > 0 : rows.value.some(s => s.kind === 'app'))
 const profile = computed(() => props.items.find(s => s.kind === 'profile'))
 const standard = computed(() => props.items.filter(s => s.kind !== 'profile'))
 const selectedStandard = computed(() => standard.value.every(item => checked.value.includes(item.id)))
@@ -44,7 +45,7 @@ async function preview() {
 }
 async function finish() {
   if (!plan.value || disabled.value) return
-  await finishMove(plan.value.token, () => emit('reviewed'))
+  await finishMove(plan.value.token, result => emit('reviewed', result))
   plan.value = undefined
 }
 </script>
@@ -52,7 +53,7 @@ async function finish() {
 <template>
   <section ref="list" class="checklist">
     <template v-if="plan">
-      <h2>{{ retry ? '核对残留清单' : '核对卸载清单' }}</h2>
+      <h2>{{ manual ? '核对所选项目' : retry ? '核对残留清单' : '核对卸载清单' }}</h2>
       <p class="secondary">仅移入系统废纸篓。请在两分钟内确认，磁盘可用空间可能不变。</p>
       <p v-if="profile" class="uninstall-note" role="status">{{ plan.rows.some(row => row.kind === 'profile')
         ? '将移走整个 ~/.codex，包括会话、登录信息和工作树。请先备份需要保留的内容。'
@@ -68,17 +69,18 @@ async function finish() {
       </div>
     </template>
     <div class="review-list">
-      <SelectionRows v-model="checked" :items="items" :inspection="inspection" :preview="plan?.rows" :disabled="disabled"/>
+      <SelectionRows v-model="checked" :items="items" :inspection="inspection" :preview="plan?.rows"
+        :at-limit="checked.length >= 50" :disabled="disabled"/>
     </div>
     <div v-if="items.length" class="review-buttons">
       <span aria-live="polite">{{ ready ? '已选 ' + rows.length + ' 项 · ' + selectedSize
-        : retry ? '请勾选要清理的残留' : '请先勾选应用本体' }}</span>
+        : manual ? '仅选择确认不再需要的项目' : retry ? '请勾选要清理的残留' : '请先勾选应用本体' }}</span>
       <template v-if="plan">
         <button class="pill neutral" :disabled="disabled" @click="decline">返回修改</button>
-        <button class="pill primary" :disabled="disabled" @click="finish">{{ retry ? '确认清理…' : '确认卸载…' }}</button>
+        <button class="pill primary" :disabled="disabled" @click="finish">{{ manual ? '移入废纸篓…' : retry ? '确认清理…' : '确认卸载…' }}</button>
       </template>
       <button v-else class="pill primary" :disabled="disabled || !ready" @click="preview">
-        {{ retry ? '预览清理' : '预览卸载' }}<ChevronRight :size="14"/>
+        {{ retry || manual ? '预览清理' : '预览卸载' }}<ChevronRight :size="14"/>
       </button>
     </div>
   </section>

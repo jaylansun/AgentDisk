@@ -7,8 +7,10 @@ from PyInstaller.utils.hooks import copy_metadata
 
 root = Path(SPECPATH).parent
 icon = str(root / ".build" / "AppIcon.icns")
+core = root / ".build" / "libagentdisk.dylib"
 analysis = Analysis(
     [str(root / "App" / "preview.py")],
+    binaries=[(str(core), ".")] if core.is_file() else [],
     datas=[
         *(copy_metadata("backports.zstd") if sys.version_info < (3, 14) else []),
         (str(root / "UI" / "dist" / "index.html"), "UI/dist"),

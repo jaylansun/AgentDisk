@@ -56,18 +56,19 @@ test('offline, system appearance and volume totals', async ({ page }) => {
 })
 
 test('growth, protection, direct cleanup and receipt', async ({ page }) => {
-  await button(page, '磁盘分析').click()
+  await button(page, '磁盘探索').click()
   await button(page, '占用趋势').click()
   await expect(page.locator('.source-row').first()).toContainText('+1 MiB')
   await page.getByRole('combobox', { name: '对比范围' }).selectOption('0')
   await expect(page.locator('.baseline')).toContainText('2 次完整扫描')
+  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await expect(page.locator('.pick')).toHaveCount(2)
   await expect(page.locator('.inspector h2')).toHaveText('Claude Code · 87654321')
   await button(page, '保留').click()
   await expect(button(page, '已保留')).toHaveAttribute('aria-pressed', 'true')
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expand(page, 'safe', 'caution')
   await expect(page.getByRole('checkbox')).toHaveCount(2)
   await expect(button(page, '移入废纸篓…')).toHaveCount(0)
@@ -81,12 +82,13 @@ test('growth, protection, direct cleanup and receipt', async ({ page }) => {
   await expect(page.locator('.log .outcomes')).toContainText('已移入 3')
   await page.locator('.log summary').click()
   await expect(page.locator('.receipt')).toHaveCount(3)
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expand(page, 'danger')
   await expect(page.locator('.task-row')).toHaveCount(1)
   await expect(page.getByLabel('文件时间')).toHaveCount(0)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.locator('.summary-title')).toContainText('暂无可安全清理')
+  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('saved')
   await expect(page.locator('.pick')).toHaveCount(1)
@@ -117,6 +119,7 @@ test('search, keyboard selection, sidebar and reduce transparency', async ({ pag
   await page.locator('.pick[aria-pressed=true]').press('ArrowUp')
   await expect(page.locator('.inspector h2')).toHaveText('Claude Code · 87654321')
   await button(page, '展开侧栏').click()
+  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await expect(page.getByLabel('会话来源')).toHaveValue('claude')
@@ -133,6 +136,7 @@ test('search, keyboard selection, sidebar and reduce transparency', async ({ pag
 test('new scans persist locally and stay offline', async ({ page }) => {
   const requests: string[] = []
   page.on('request', r => requests.push(r.url()))
+  await button(page, '首页').click()
   await button(page, '操作记录').click()
   await expect(page.locator('.log .file-row')).toHaveCount(2)
   await button(page, '快速扫描').click()
@@ -143,6 +147,7 @@ test('new scans persist locally and stay offline', async ({ page }) => {
 
 test('narrow screens preserve list filters and show details on demand', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
+  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await page.locator('.pick').last().click()
@@ -154,7 +159,8 @@ test('narrow screens preserve list filters and show details on demand', async ({
 
 test('all screens fit from the narrowest preview to desktop', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  for (const title of ['空间清理', '磁盘分析', '会话中心', '应用卸载', '操作记录']) {
+  for (const title of ['首页', '磁盘探索', '项目管理', '会话中心', '应用管理', '操作记录']) {
+    if (title === '操作记录') await button(page, '首页').click()
     await button(page, title).click()
     for (const width of [320, 375, 456, 560, 591, 696, 736, 800, 1024, 1440]) {
       await page.setViewportSize({ width, height: 780 })
@@ -187,6 +193,7 @@ test('all screens fit from the narrowest preview to desktop', async ({ page }) =
 
 test('a search sheet fits even above a short page and the last row is reachable', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 650 })
+  await button(page, '首页').click()
   await button(page, '操作记录').click()
   await button(page, '搜索会话').click()
   await expect(page.getByRole('searchbox')).toBeFocused()
@@ -254,6 +261,7 @@ test('a sheet refracts the document only while open and follows size changes', a
 })
 
 test('cleanup follows the selected Agent and clears checks on source change without asking for an age', async ({ page }) => {
+  await button(page, '项目管理').click()
   await button(page, '会话中心').click()
   await page.getByLabel('会话来源').selectOption('claude')
   await button(page, '清理空间').click()
@@ -303,7 +311,7 @@ test('old tasks require expansion and opt-in, preserving outputs through confirm
 })
 
 test('application lookup, global search and a narrowly scoped uninstall', async ({ page }) => {
-  await button(page, '应用卸载').click()
+  await button(page, '应用管理').click()
   const appFilter = page.getByLabel('筛选应用')
   await appFilter.fill('absent')
   await expect(page.locator('.apps-view')).toContainText('未找到匹配')
@@ -329,7 +337,7 @@ test('application lookup, global search and a narrowly scoped uninstall', async 
   await button(page, '确认卸载…').click()
   await expect(page.locator('.log')).toContainText('应用卸载')
   await expect(page.locator('.outcomes')).toContainText('已移入 2')
-  await button(page, '应用卸载').click()
+  await button(page, '应用管理').click()
   await appFilter.fill('org.example')
   await expect(page.locator('.apps-view')).toContainText('未找到匹配')
 })
@@ -337,8 +345,8 @@ test('application lookup, global search and a narrowly scoped uninstall', async 
 const operations = (page: Page) => page.evaluate(() => (window as Window & { testOperations: string[] }).testOperations)
 
 test('home cleans only rebuildable data in one click with no model or selection prerequisite', async ({ page }) => {
-  await expect(button(page, '空间清理')).toHaveAttribute('aria-current', 'page')
-  await expect(page.locator('.side nav button')).toHaveCount(5)
+  await expect(button(page, '首页')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.side nav button')).toHaveCount(4)
   await expect(page.locator('.side')).not.toContainText('.codex')
   await expect(page.locator('.cleanup-plan')).not.toContainText(/7 天前|30 天前|90 天前/)
   await expect(page.locator('.cleanup-plan select')).toHaveCount(1)
@@ -381,7 +389,7 @@ test.describe('cold start', () => {
 })
 
 async function openCodex(page: Page) {
-  await button(page, '应用卸载').click()
+  await button(page, '应用管理').click()
   await page.getByLabel('筛选应用').fill('codex')
   await expect(page.locator('.app-row')).toContainText('ChatGPT（含 Codex）')
   await page.locator('.app-row').click()
@@ -411,7 +419,7 @@ test('Codex uninstall identifies the combined app and requires intentional selec
   await expect(page.locator('.receipt')).toHaveCount(4)
   await expect(page.locator('.receipt').nth(1)).toContainText('/.codex')
   await expect(page.locator('.log')).not.toContainText('/outputs/')
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expand(page, 'danger')
   await expect(page.locator('.task-row')).toHaveCount(1)
   await expand(page, 'caution')
@@ -427,7 +435,7 @@ test.describe('partial uninstall', () => {
     await button(page, '预览卸载').click()
     await button(page, '确认卸载…').click()
     await expect(page.locator('.log')).toContainText('复查 Codex 卸载残留')
-    await button(page, '应用卸载').click()
+    await button(page, '应用管理').click()
     await page.locator('.app-row').filter({ hasText: 'Codex 卸载残留' }).click()
     await expect(page.locator('.plan-item')).toHaveCount(1)
     await expect(page.locator('.sensitive input')).not.toBeChecked()
@@ -437,7 +445,7 @@ test.describe('partial uninstall', () => {
     await expect(page.locator('.checklist')).toContainText('将移走整个 ~/.codex')
     await button(page, '确认清理…').click()
     await expect(page.locator('.log')).toContainText('Codex 卸载残留清理')
-    await button(page, '应用卸载').click()
+    await button(page, '应用管理').click()
     await expect(page.locator('.app-row').first()).toBeVisible()
     await expect(page.locator('.apps-view')).not.toContainText('Codex 卸载残留')
   })
@@ -523,7 +531,7 @@ test.describe('partial safe cleanup', () => {
     await expect(page.locator('.outcomes')).toContainText('失败 1')
     await page.locator('.log summary').click()
     await expect(page.locator('.receipt').filter({ hasText: '文件正在使用' })).toHaveCount(1)
-    await button(page, '空间清理').click()
+    await button(page, '首页').click()
     await button(page, '快速扫描').click()
     await expect(page.locator('.tier-safe')).toContainText('2 个文件')
     await expect(button(page, '一键清理')).toBeEnabled()
@@ -569,8 +577,8 @@ test('analysis starts on the cleanup homepage and survives navigation without a 
   await expect(page.locator('.review-buttons')).toHaveCount(1)
   await expect(button(page, '预览所选')).toHaveCount(0)
   await expect(button(page, '发送摘要并分析')).toHaveCount(0)
-  await button(page, '磁盘分析').click()
-  await button(page, '空间清理').click()
+  await button(page, '磁盘探索').click()
+  await button(page, '首页').click()
   await expect(page.locator('.analysis-line')).toContainText('Codex 已分析')
   const calls = await operations(page)
   expect(calls.filter(op => op === 'agentAnalyze')).toHaveLength(1)
@@ -580,7 +588,7 @@ test('analysis starts on the cleanup homepage and survives navigation without a 
 })
 
 test('one approval covers files and individually reviewed work without automatic follow-up inference', async ({ page }) => {
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expand(page, 'caution', 'danger')
   await page.getByRole('checkbox', { name: 'Claude Code 调试日志' }).check()
   await page.locator('.task-row .file-row').click()
@@ -599,7 +607,7 @@ test('one approval covers files and individually reviewed work without automatic
   await expect(page.locator('.receipt')).toHaveCount(2)
   await expect(page.locator('.receipt').first()).toContainText('/debug/')
   await expect(page.locator('.receipt').last()).toContainText('/work')
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await risks(page)
   await expect(page.locator('.tier-safe .risk-header')).toBeVisible()
   expect((await operations(page)).filter(op => op === 'agentAnalyze')).toHaveLength(1)
@@ -607,7 +615,7 @@ test('one approval covers files and individually reviewed work without automatic
 })
 
 test('group selection is scoped, exposes details and can be cleared', async ({ page }) => {
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expand(page, 'caution')
   const group = page.locator('.file-group').filter({ hasText: 'Codex 轮转日志' })
   await group.getByRole('checkbox').check()
@@ -632,7 +640,7 @@ test('CLI is primary and optional ACP stays in settings', async ({ page }) => {
   await preference.selectOption('claude')
   await expect(preference).toHaveValue('claude')
   await button(page, '关闭').click()
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expect(page.locator('.analysis-line')).toContainText('Claude Code 已分析')
   await button(page, '设置').click()
   await preference.selectOption('local')
@@ -645,7 +653,7 @@ test('CLI is primary and optional ACP stays in settings', async ({ page }) => {
 })
 
 test('a stopped analysis cannot overwrite the current plan or disable manual choices', async ({ page }) => {
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expect(page.locator('.analysis-line.done')).toBeVisible()
   await page.evaluate(() => {
     const host = window as Window & {
@@ -689,7 +697,7 @@ test('narrow detail, advice and confirmation screens respect window bounds', asy
       expect.soft(overflow, 'at ' + width).toEqual([])
     }
   }
-  await button(page, '空间清理').click()
+  await button(page, '首页').click()
   await expand(page, 'danger')
   await page.locator('.task-row .file-row').click()
   await page.getByRole('checkbox', { name: '临时文件 (tmp)' }).check()
@@ -700,7 +708,7 @@ test('narrow detail, advice and confirmation screens respect window bounds', asy
   await page.locator('.agent-settings summary').click()
   await check()
   await button(page, '关闭').click()
-  await button(page, '应用卸载').click()
+  await button(page, '应用管理').click()
   await page.locator('.app-row').filter({ hasText: 'Paper Garden' }).click()
   await page.getByRole('checkbox', { name: 'Paper Garden.app' }).check()
   await check()

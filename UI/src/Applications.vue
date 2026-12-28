@@ -1,37 +1,76 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { AppWindow, ArrowLeft, ChevronRight, FolderSearch, RefreshCw } from '@lucide/vue'
-import { size, type Application } from './model'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { AppWindow, ArrowLeft, ChartPie, ChevronRight, FolderSearch, RefreshCw } from '@lucide/vue'
+import { size, when, type Application, type AppSizes } from './model'
 import { call, moving, scanning, snapshot, useInspection } from './library'
 import Checklist from './Checklist.vue'
 import SearchField from './SearchField.vue'
 
 defineEmits<{ reviewed: [] }>()
 const apps = shallowRef<Application[]>([])
-const query = ref('')
+const props = defineProps<{ focus: string }>()
+const query = ref(props.focus)
+watch(() => props.focus, value => { query.value = value })
 const busy = ref(false)
+const measuring = ref(false)
+const footprints = shallowRef<AppSizes>()
+const sizes = computed(() => new Map(footprints.value?.rows.map(r => [r.id, r])))
+function occupied(app: Application) {
+  const used = sizes.value.get(app.id)
+  return used ? (used.body ?? 0) + (used.related ?? 0) : -1
+}
+function sizeLabel(app: Application) {
+  const used = sizes.value.get(app.id)
+  if (!used) return ''
+  return '本体 ' + size(used.body) + ' · 关联 ' + (app.duplicate ? '共享' : size(used.related)) + (used.complete ? '' : ' · 部分未读')
+}
 const { expanded, inspecting, detail, inspect, reset } = useInspection()
 const active = computed(() => apps.value.find(a => a.id === expanded.value))
 const matches = computed(() => apps.value.filter(a =>
-  (a.name + ' ' + a.identifier).toLowerCase().includes(query.value.trim().toLowerCase())))
+  (a.name + ' ' + a.identifier).toLowerCase().includes(query.value.trim().toLowerCase()))
+  .sort((a, b) => Number(!!b.retry) - Number(!!a.retry) || occupied(b) - occupied(a)))
 const total = computed(() => detail.value?.rows.reduce((n, row) => n + row.amount, 0))
 
 function appName(app: Application) {
   return app.codex && !app.retry && app.name.toLowerCase() !== 'codex' ? app.name + '（含 Codex）' : app.name
 }
 async function refresh() {
-  if (busy.value) return
+  if (busy.value || measuring.value) return
   reset()
+  footprints.value = undefined
   busy.value = true
   const list = await call<Application[]>('applications', { snapshot: snapshot.value })
   if (list) apps.value = list
   busy.value = false
 }
+const pausing = ref(false)
+function stop() {
+  if (measuring.value) pausing.value = true
+}
+async function measure(resume = false) {
+  if (busy.value) return
+  if (measuring.value) return stop()
+  pausing.value = false
+  if (!resume) footprints.value = undefined
+  measuring.value = true
+  do {
+    const cursor = footprints.value?.cursor || ''
+    const data = await call<AppSizes>('appSizes', { snapshot: snapshot.value, cursor })
+    if (!data) {
+      footprints.value = undefined
+      break
+    }
+    footprints.value = { ...data, rows: [...(footprints.value?.rows ?? []), ...data.rows] }
+  } while (footprints.value.cursor && !pausing.value)
+  measuring.value = false
+}
 function show(app: Application) {
   void call('revealApp', { snapshot: snapshot.value, id: app.id })
 }
 onMounted(refresh)
-watch(scanning, reset)
+watch(scanning, () => { stop(); reset() })
+watch(expanded, id => { if (id) stop() })
+onBeforeUnmount(stop)
 </script>
 
 <template>
@@ -39,9 +78,28 @@ watch(scanning, reset)
     <template v-if="!active">
       <div class="section-heading review-heading">
         <h2>{{ apps.some(a => a.retry) ? '应用与卸载残留' : '已安装的应用' }}<span>{{ matches.length }} 项</span></h2>
-        <button class="pill neutral" :disabled="busy || scanning" @click="refresh"><RefreshCw :size="14"/>刷新列表</button>
+        <div class="project-tools">
+          <button class="link-button" :disabled="busy || scanning || (measuring && pausing)" @click="measure(!!footprints?.cursor)">
+            <ChartPie :size="15"/>{{ measuring ? pausing ? '正在暂停…' : '停止统计' : footprints?.cursor ? '继续统计' : '统计占用' }}
+          </button>
+          <button class="pill neutral" :disabled="busy || scanning || measuring" @click="refresh"><RefreshCw :size="14"/>刷新列表</button>
+        </div>
       </div>
-      <p class="secondary">选中第三方应用，检查应用本体和关联数据。优先使用原厂卸载程序。</p>
+      <p class="secondary">{{ footprints ? '按本体和已核实的关联目录合计排序。部分共享文件可能重复，不能跨应用相加。'
+        : '选中第三方应用，检查应用本体和关联数据。优先使用原厂卸载程序。' }}</p>
+      <p v-if="measuring || footprints?.cursor" class="context-note" role="status">
+        {{ measuring ? '正在统计应用和关联数据' : '已暂停' }} · {{ footprints?.scanned ?? 0 }} / {{ footprints?.total ?? apps.length }}
+      </p>
+      <p v-else-if="footprints?.limited" class="context-note">部分位置暂未统计，可进入单个应用核对。</p>
+      <details v-if="footprints?.leftovers.length" class="project-extra">
+        <summary>可能的卸载残留 · {{ footprints.leftovers.length }} 处</summary>
+        <p>曾在本机见过这些应用，本次没有找到。应用也可能已移动或暂时不可读，先在 Finder 核实。</p>
+        <button v-for="row in footprints.leftovers" :key="row.id" class="goal-row"
+          @click="call('revealLeftover', { snapshot, id: row.id })">
+          <span><strong>{{ row.identifier }}</strong><small>{{ row.label }} · 上次见到应用 {{ when(row.last) }}</small></span>
+          <b>{{ size(row.amount) }}</b><FolderSearch :size="15"/>
+        </button>
+      </details>
       <SearchField v-model="query" class="app-filter" label="筛选应用" placeholder="搜索应用名称或标识符"
         @submit="matches.length === 1 && !busy && inspect(matches[0].id)"/>
       <p v-if="busy" class="empty" role="status">正在读取应用列表…</p>
@@ -50,8 +108,11 @@ watch(scanning, reset)
         <button class="file-row app-row" :disabled="scanning" @click="inspect(app.id)">
           <img v-if="app.icon" class="mark" :src="app.icon" alt="" draggable="false">
           <AppWindow v-else :size="20"/>
-          <span>{{ appName(app) }}<small>{{ app.retry ? '上次卸载有未移走的数据，点此重新检查' : app.identifier }}{{ app.duplicate ? ' · 存在副本' : '' }}</small></span>
-          <small class="version">{{ app.release }}</small><ChevronRight :size="14"/>
+          <span>{{ appName(app) }}<small>{{ app.retry ? '上次卸载有未移走的数据，点此重新检查' : app.identifier }}{{ app.duplicate ? ' · 存在副本' : '' }}</small>
+            <small v-if="sizes.has(app.id)">{{ sizeLabel(app) }}</small>
+          </span>
+          <b v-if="sizes.has(app.id)">{{ sizes.get(app.id)?.complete ? size(occupied(app)) : occupied(app) > 0 ? '≥ ' + size(occupied(app)) : '—' }}</b>
+          <small v-else class="version">{{ app.release }}</small><ChevronRight :size="14"/>
         </button>
         <button v-if="!app.retry" class="finder" aria-label="在 Finder 中显示应用" @click="show(app)"><FolderSearch :size="16"/></button>
       </div>
@@ -66,6 +127,10 @@ watch(scanning, reset)
         {{ appName(active) }}<span v-if="total">可选 {{ size(total) }}</span>
       </h2>
       <p v-if="!active.retry" class="secondary selectable">{{ active.identifier }} · {{ active.path }}</p>
+      <details v-if="sizes.has(active.id)" class="project-extra">
+        <summary>{{ sizeLabel(active) }}</summary>
+        <p v-for="item in sizes.get(active.id)?.parts" :key="item.label">{{ item.label }} · {{ size(item.amount) }}</p>
+      </details>
       <p v-if="active.retry" class="uninstall-note">应用已移走。这里只复查上次勾选但未成功移走的数据。请重新核对并勾选。</p>
       <p v-else-if="active.codex" class="uninstall-note">卸载本体会移走整个 {{ active.name }}.app 和随附的 Codex CLI。独立安装的 CLI、钥匙串和个人文稿会保留。</p>
       <p v-if="inspecting" class="empty" role="status">正在核对应用和关联文件…</p>

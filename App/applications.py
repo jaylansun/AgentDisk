@@ -168,7 +168,7 @@ def codex_locations(home):
 
 
 def codex_retained(home, external):
-    yield home / "Documents/Codex", "Codex 任务与交付物", "保留 outputs。工作文件可在「空间清理」中单独核对。"
+    yield home / "Documents/Codex", "Codex 任务与交付物", "保留 outputs。工作文件可在「项目管理 → Codex 任务」中单独核对。"
     group = f"{CODEX_TEAM}.{CODEX_ID}.notifications"
     yield home / "Library/Group Containers" / group, "通知共享容器", "由系统和通知扩展管理，保留。"
     if external:

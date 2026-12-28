@@ -54,7 +54,7 @@ BLOCK_FLAGS = (getattr(stat, "UF_IMMUTABLE", 2) | getattr(stat, "SF_IMMUTABLE", 
 REASONS = {
     "quick": "固定缓存目录，仅首页识别的可重建项可清理",
     "system": "系统和其他用户的文件仅供查看",
-    "app": "应用包受保护，请到应用卸载中核对",
+    "app": "应用包受保护，请到应用管理中核对",
     "agent": "请在 Agent 专项清理中核对，保留交付物",
     "library": "应用数据、配置和数据库受保护",
     "trash": "已在废纸篓中，不会自动清空",
@@ -73,6 +73,13 @@ IMPACT = {
     "videos": "请确认不再使用这段视频。",
     "personal": "个人文件可能是唯一副本，移走后原路径将失效。",
 }
+
+
+def sensitive_name(name):
+    lower = name.casefold()
+    return lower.endswith(SENSITIVE) or lower in (
+        "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "credentials", "credentials.json", "auth.json",
+    )
 
 
 def folded(parts):
@@ -130,6 +137,8 @@ class DiskPolicy:
             return Area("apps", "app")
         if p[:2] == ("library", "developer"):
             family = "developer"
+        if p[0] != "library" and any(s in ("target", "build", "venv") for s in p):
+            return Area(family, "protected")
         if any(s in RESERVED or s.endswith(PACKAGES) or not s.isprintable() for s in p):
             return Area(family, "protected")
         for prefix, (group, rule) in REVIEW_ROOTS.items():
@@ -168,9 +177,9 @@ class DiskPolicy:
             return "protected"
         if not info.st_blocks:
             return "empty"
-        lower = name.casefold()
-        if lower.endswith(SENSITIVE) or lower in ("id_rsa", "id_ed25519", "credentials", "auth.json"):
+        if sensitive_name(name):
             return "protected"
+        lower = name.casefold()
         if info.st_mtime > self.now - (QUIET if rule == "personal" else DAY):
             return "recent"
         if rule == "logs" and not lower.endswith(LOGS):

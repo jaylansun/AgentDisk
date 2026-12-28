@@ -1,5 +1,6 @@
 """Run the native menu and WKWebView against real counters and synthetic files."""
 
+import os
 import sys
 import tempfile
 from unittest.mock import patch
@@ -17,9 +18,11 @@ from PyObjCTools import AppHelper
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from App.catalog import Catalog
 from App.disk_index import DiskIndex
+from App.library import Library
 from App.cleanup import execute
 from App.targets import execute_targets
 from App.chrome import PAGES
+from sample_data import project_samples, registered_job
 from sample_data import (install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task,
                          disk_samples, populate, native_sessions, picture_samples, sessions, title_index)
 from App.materials import SidebarSelection, material_mode
@@ -192,13 +195,22 @@ def check_search_surface(window):
         js("document.querySelector('#text-probe')?.remove()")
 
 
-def main(*, startup=False, media=False, records=False, pictures=False, disk=False):
+def main(*, startup=False, media=False, records=False, pictures=False, disk=False, workspace=False):
     suite = "app.agentdisk.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
     temp = tempfile.TemporaryDirectory()
     home = Path(temp.name).resolve()
     populate(home)
     task = old_task(home)
+    if workspace:
+        preferences.setObject_forKey_("local", "cleanupAnalyzer")
+        project_samples(home)
+        put(home, "Downloads/test.dat")
+        initial = Library(home)
+        try:
+            registered_job(initial.jobs)
+        finally:
+            initial.close()
     if disk:
         preferences.setObject_forKey_("local", "cleanupAnalyzer")
         disk_samples(home)
@@ -224,8 +236,8 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
     checks = []
     finished = Future()
 
-    def expect(name, test):
-        deadline = time.monotonic() + 4
+    def expect(name, test, timeout=4):
+        deadline = time.monotonic() + timeout
         while not test():
             if time.monotonic() > deadline:
                 raise AssertionError(name)
@@ -236,6 +248,13 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect(name, lambda: on_main(lambda: test(window.chrome)))
 
     def click(key):
+        if key in ("sessions", "history"):
+            click("projects" if key == "sessions" else "plan")
+            label = "会话中心" if key == "sessions" else "操作记录"
+            selector = f'.page-title [aria-label="{label}"]'
+            expect(label + " entry", lambda: js(f"!!document.querySelector('{selector}')"))
+            js(f"document.querySelector('{selector}').click()")
+            return
         on_main(lambda: window.chrome.buttons[key].performClick_(None))
 
     def status(name, test):
@@ -350,7 +369,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         status("new sample while hidden", lambda b: b.reading is not before and b.reading.cpu is not None)
         on_main(lambda: choose(bar.item.menu().itemWithTitle_("打开 AgentDisk")))
         status("reopen", lambda b: not NS.NSApp.isHidden() and b.window.isVisible())
-        native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 1)
+        native("same active page", lambda c: c.selected == "projects" and c.state["count"] == 1)
         on_main(lambda: bar.wake_(None))
         status("new CPU baseline on wake", lambda b: b.reading.cpu is None and tuple(b.history) == (None,))
         status("load after wake", lambda b: b.reading.cpu is not None)
@@ -373,7 +392,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
             raise RuntimeError("Preview did not load")
         native("bridge ready", lambda c: c.ready and c.state["count"] == 1)
         native("cleanup first, no consent modal on launch", lambda c:
-               c.selected == "plan" and c.window.attachedSheet() is None and len(PAGES) == 5)
+               c.selected == "plan" and c.window.attachedSheet() is None and len(PAGES) == 4)
         expect("ready to act before AI", lambda: js("""
           !!document.querySelector('.ask-analysis') && document.querySelectorAll('.risk-header').length === 4 &&
           !document.querySelector('.cleanup-plan input[type=checkbox]:checked, .cleanup-filters')
@@ -556,7 +575,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
             b.frame().origin.x + b.frame().size.width / 2 == c.sidebar.frame().size.width / 2
             and not b.title() for key, b in c.buttons.items() if key in (*PAGES, "settings")))
         click("sessions")
-        native("circular selection follows active icon", lambda c: c.selected == "sessions" and flush_sidebar(c))
+        native("circular selection follows active icon", lambda c: c.selected == "projects" and flush_sidebar(c))
         click("toggle")
         native("alignment after restoring sidebar", lambda c: aligned(c) and flush_sidebar(c))
         expect("sessions from native control", lambda: js("!!document.querySelector('.inspector h2')"))
@@ -758,7 +777,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect("baseline on disk trends", lambda: js("document.querySelector('.baseline')?.textContent.includes('已建立基线')"))
         expect("back to chart", lambda: js("!!document.querySelector('.source-row')"))
         js("document.querySelector('.source-row').click()")
-        native("state from web content", lambda c: c.selected == "sessions")
+        native("state from web content", lambda c: c.selected == "projects")
         expect("growth links to source", lambda: js("""document.querySelector('[aria-label="会话来源"]')?.value""") == "codex")
         on_main(lambda: window.native.setContentSize_((760, 580)))
         native("controls at minimum size", lambda c: toolbar_aligned(c)
@@ -1051,7 +1070,8 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         """))
         on_main(lambda: window.native.setContentSize_(NS.NSMakeSize(760, 580)))
         expect("checkbox visible at minimum window size", lambda: js("""
-          window.innerHeight <= 580 && document.querySelector('.picture-choice input').getBoundingClientRect().bottom <
+          window.innerHeight <= 580 && !document.querySelector('.cleanup-result') &&
+          document.querySelector('.picture-choice input').getBoundingClientRect().bottom <
             document.querySelector('.review-buttons').getBoundingClientRect().top
         """))
         js("document.querySelector('.picture-choice input').click()")
@@ -1168,9 +1188,90 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         assert len(list(trash.iterdir())) == 63
         print("startup disk", len(checks), "checks passed")
 
+    def verify_workspace():
+        def press(selector):
+            expect(selector, lambda: js(f"!!document.querySelector('{selector}')?.matches(':enabled')"))
+            js(f"document.querySelector('{selector}').click()")
+
+        def move(path, meta):
+            assert path.is_relative_to(home) and os.path.samestat(path.lstat(), meta)
+            dest = home / "simulated" / path.name
+            dest.parent.mkdir(exist_ok=True)
+            path.rename(dest)
+            return "moved", "仅测试", str(dest)
+
+        def approved_paths(chrome, expected, phrase):
+            sheet = chrome.window.attachedSheet()
+            if not sheet:
+                return False
+            views = [sheet.contentView()]
+            for view in views:
+                views.extend(view.subviews())
+            return (any(phrase in v.stringValue() for v in views if isinstance(v, NS.NSTextField))
+                    and any(v.string() == str(expected) for v in views
+                            if isinstance(v, NS.NSTextView) and not v.isEditable()))
+
+        def handoff(expected, phrase, accept):
+            expect("no preselection", lambda: js("!!document.querySelector('.checklist input:not(:checked)')"))
+            press(".checklist input")
+            press(".checklist .primary")
+            expect("local preview", lambda: js("!!document.querySelector('.checklist .neutral')"))
+            press(".checklist .primary")
+            native("native sheet scope", lambda c: approved_paths(c, expected, phrase))
+            assert expected.exists()
+            answer = NS.NSAlertSecondButtonReturn if accept else NS.NSAlertFirstButtonReturn
+            on_main(lambda: window.native.endSheet_returnCode_(window.native.attachedSheet(), answer))
+            if accept:
+                expect("receipt", lambda: js("document.querySelector('.cleanup-result')?.innerText.includes('已移入废纸篓 1 项')"))
+                assert not expected.exists()
+            else:
+                expect("cancelled", lambda: js("document.body.innerText.includes('未移动任何文件')"))
+                assert expected.exists()
+
+        expect("workspace boot", lambda: js("!!document.querySelector('.home-tools')"))
+        bridge = window.data_bridge
+        assert not bridge.watcher.stream and bridge.library.home == home
+        bridge.library.target_mover = lambda review, selected, record: execute_targets(
+            review, selected, record, check_idle=lambda _: True, move=move)
+        click("settings")
+        press('.settings-sheet input[type=checkbox]:not([role])')
+        native("local watcher started", lambda _: bridge.watcher.stream is not None)
+        press(".settings-sheet .close")
+        press(".change-title")
+        expect("baseline", lambda: js("document.querySelector('.growth-panel')?.innerText.includes('已开启跟踪')"
+                                     " && !document.querySelector('.growth-panel').innerText.includes('已测量 0 ')"))
+        put(home, "Downloads/change.dat", b"a" * 8192)
+        expect("live change", lambda: js("document.querySelector('.growth-panel')?.innerText.includes('下载')"), timeout=20)
+        click("settings")
+        press('.settings-sheet input[type=checkbox]:not([role])')
+        native("local watcher stopped", lambda _: bridge.watcher.stream is None and not bridge.watcher.keys)
+        press(".settings-sheet .close")
+        press(".goal-toggle")
+        expect("capacity plan", lambda: js("document.querySelector('.goal-body')?.innerText.includes('暂时不用的开发项目')"))
+        click("projects")
+        press(".project-entry .inspect-button")
+        dependency = home / "Projects/海报编辑器/node_modules"
+        handoff(dependency, "选中的项目依赖", False)
+        click("apps")
+        press(".apps-view .project-tools .link-button")
+        expect("separate application sizes", lambda: js("document.querySelector('.app-row')?.innerText.includes('关联')"))
+        click("projects")
+        press(".project-toolbar .tab-group button:nth-child(3)")
+        press(".project-entry .inspect-button")
+        job = next((home / "Library/Application Support/AgentDisk/Workspaces").iterdir())
+        handoff(job / "work/draft.png", "选中的临时文件", True)
+        assert (job / "outputs/demo.pdf").exists() and dependency.is_dir()
+        expect("target survived refresh", lambda: js("document.querySelector('.goal-summary')?.innerText.includes('累计移入')"))
+        assert not calls.exists()
+        print("workspace", len(checks), "checks passed")
+
     def tests():
         try:
-            if disk:
+            if workspace:
+                if not window.events.loaded.wait(20):
+                    raise RuntimeError("Preview did not load")
+                verify_workspace()
+            elif disk:
                 if not window.events.loaded.wait(20):
                     raise RuntimeError("Preview did not load")
                 verify_disk()
@@ -1226,4 +1327,4 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
 
 if __name__ == "__main__":
     main(startup="--startup" in sys.argv, media="--media" in sys.argv, records="--sessions" in sys.argv,
-         pictures="--pictures" in sys.argv, disk="--disk" in sys.argv)
+         pictures="--pictures" in sys.argv, disk="--disk" in sys.argv, workspace="--workspace" in sys.argv)

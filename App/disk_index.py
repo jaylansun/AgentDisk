@@ -1,6 +1,7 @@
 """Local, short-lived startup disk inventory. Never reads contents or follows links."""
 
 from collections import Counter, defaultdict
+from itertools import islice
 import os
 from pathlib import Path
 import secrets
@@ -36,6 +37,15 @@ LABELS = {"downloads": "下载", "desktop": "桌面", "documents": "文稿", "pe
           "system": "系统目录", "trash": "废纸篓"}
 REVIEW_SQL = "rule IN (" + ",".join("'" + k + "'" for k in IMPACT) + ")"
 MASK = (1 << 64) - 1
+INDEXES = (
+    "CREATE INDEX children ON nodes(parent,amount)",
+    f"CREATE INDEX largest ON nodes(amount) WHERE folder=0 AND amount>={MIB}",
+    f"CREATE INDEX actionable ON nodes(rule,amount) WHERE {REVIEW_SQL}",
+    "CREATE INDEX grouped ON nodes(rule,batch,amount) WHERE batch>0",
+)
+INSERT_FILE = "INSERT INTO nodes VALUES(?,?,0,?,?,1,?,?,?,?,?,0,?)"
+PRIORITY = ("downloads", "desktop", "movies", "documents", ".codex", ".claude",
+            "projects", "developer", "pictures", "library", "applications")
 
 
 def inode(value):
@@ -50,9 +60,15 @@ class Limit(Exception):
 class DiskIndex(SignedNodes):
     """The scanner alone writes until handoff to the library's serial worker."""
 
+    @staticmethod
+    def label(category):
+        return LABELS[category]
+
     def __init__(self, root, home, cancel, progress, *, codex_home=None, limit=LIMIT):
         self.root, self.home = root, home
         self.started = time.time()
+        self.begin = time.monotonic()
+        self.pending = []
         self.policy = DiskPolicy(root, home, self.started, codex_home)
         self.cancel, self.progress, self.limit = cancel, progress, limit
         self.secret = secrets.token_bytes(16)
@@ -69,7 +85,7 @@ class DiskIndex(SignedNodes):
         # is removed on close. A result crosses threads once, never concurrently.
         self.db = sqlite3.connect("", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(f"""
+        self.db.executescript("""
             PRAGMA cache_size = -4096;
             PRAGMA journal_mode = OFF;
             PRAGMA synchronous = OFF;
@@ -78,10 +94,6 @@ class DiskIndex(SignedNodes):
                 logical INTEGER, files INTEGER, ino INTEGER, mtime INTEGER, ctime INTEGER,
                 area TEXT, rule TEXT, partial INTEGER, batch INTEGER);
             CREATE UNIQUE INDEX directories ON nodes(ino) WHERE folder=1;
-            CREATE INDEX children ON nodes(parent,amount);
-            CREATE INDEX largest ON nodes(amount) WHERE folder=0 AND amount>={MIB};
-            CREATE INDEX actionable ON nodes(rule,amount) WHERE {REVIEW_SQL};
-            CREATE INDEX grouped ON nodes(rule,batch,amount) WHERE batch>0;
             CREATE TABLE linked(ino INTEGER PRIMARY KEY);
         """)
 
@@ -101,10 +113,43 @@ class DiskIndex(SignedNodes):
         if self.visited % 16384 == 0 and shutil.disk_usage(self.root).free < 64 * MIB:
             raise Limit("临时空间不足")
         self.visited += 1
+        if self.visited in (1, 65) or self.visited % 64 == 0:
+            self.publish(area, force=self.visited == 65)
+
+    def publish(self, area, *, force=False, phase="scan"):
         now = time.monotonic()
-        if now >= self.next_update:
-            self.next_update = now + .25
-            self.progress(dict(label=LABELS[area], files=self.files, bytes=self.amount))
+        if force or now >= self.next_update:
+            self.next_update = now + .2
+            elapsed = now - self.begin
+            categories = sorted((dict(id=k, amount=v["amount"], count=v["count"])
+                                 for k, v in self.totals.items() if v["count"]), key=lambda r: -r["amount"])
+            self.progress(dict(label=LABELS[area], phase=phase, files=self.files, bytes=self.amount,
+                               elapsed=round(elapsed, 2), speed=round(self.files / max(elapsed, .01)),
+                               skipped=sum(self.skips.values()), categories=categories))
+
+    def flush(self):
+        if self.pending:
+            self.db.executemany(INSERT_FILE, self.pending)
+            self.pending.clear()
+
+    def finish_index(self):
+        # Sorted bulk builds avoid updating four B-trees for each file. The
+        # temporary connection is never exposed until all indexes are complete.
+        self.flush()
+        self.publish("system", phase="index", force=True)
+        self.db.set_progress_handler(self.cancel.is_set, 8000)
+        try:
+            for sql in INDEXES:
+                if self.cancel.is_set():
+                    raise Cancelled()
+                self.db.execute(sql)
+                self.publish("system", phase="index")
+        except sqlite3.OperationalError:
+            if self.cancel.is_set():
+                raise Cancelled() from None
+            raise
+        finally:
+            self.db.set_progress_handler(None, 0)
 
     def scan(self):
         with open_directory(self.root) as fd:
@@ -118,6 +163,7 @@ class DiskIndex(SignedNodes):
                 self.data_remainder()
         if self.cancel.is_set():
             raise Cancelled()
+        self.finish_index()
         self.db.commit()
         self.finished = time.time()
         return self
@@ -164,15 +210,43 @@ class DiskIndex(SignedNodes):
             pass
         fresh = os.open(".", DIRECTORY, dir_fd=fd)
         try:
-            scanned = {row[0] for row in self.db.execute("SELECT name FROM nodes WHERE parent=?", (parent,))}
+            self.flush()
+            scanned = {row[0] for row in self.db.execute(
+                "SELECT name FROM nodes WHERE rowid>? AND parent=?", (parent, parent))}
             with os.scandir(fresh) as batch:
                 for entry in batch:
                     if self.cancel.is_set():
                         raise Cancelled()
                     if entry.name not in scanned:
+                        # A prioritized batch may outlive the retry descriptor.
+                        try:
+                            entry.stat(follow_symlinks=False)
+                        except OSError:
+                            self.skip("读取失败")
+                            continue
                         yield entry
         finally:
             os.close(fresh)
+
+    def ordered(self, fd, parts, parent):
+        """Prefer useful user data. Bound sorting to the first 256 top-level entries."""
+        home = self.policy.home
+        stream = self.stream(fd, parent)
+        if home is None or parts != home[:len(parts)]:
+            yield from stream
+            return
+        priorities = PRIORITY if parts == home else (home[len(parts)], "applications", "library")
+        rank = {name: i for i, name in enumerate(priorities)}
+        batch = {}
+        for entry in islice(stream, 256):
+            # A bulk retry can include names that haven't reached SQLite yet.
+            if self.cancel.is_set():
+                raise Cancelled()
+            batch[entry.name] = entry
+        yield from sorted(batch.values(), key=lambda e: rank.get(e.name.casefold(), 99))
+        for entry in stream:
+            if entry.name not in batch:
+                yield entry
 
     def walk(self, fd, parts, parent, area):
         errors = self.errors
@@ -180,7 +254,7 @@ class DiskIndex(SignedNodes):
         self.ancestors[len(parts)] = parent
         group = self.ancestors[self.policy.group_depth(parts)] if area.rule in GROUP_RULES else 0
         try:
-            for entry in self.stream(fd, parent):
+            for entry in self.ordered(fd, parts, parent):
                 if self.limited:
                     break
                 self.tick(area.family)
@@ -213,10 +287,16 @@ class DiskIndex(SignedNodes):
                             continue
                         size = info.st_blocks * 512
                         rule = self.policy.classify(area, name, info)
-                        self.db.execute("INSERT INTO nodes VALUES(?,?,0,?,?,1,?,?,?,?,?,0,?)",
-                                        (parent, name, size, info.st_size, inode(info.st_ino),
-                                         info.st_mtime_ns, info.st_ctime_ns, area.family, rule,
-                                         group if rule in GROUP_RULES else 0))
+                        if (not 0 <= size < 1 << 63 or not 0 <= info.st_size < 1 << 63
+                                or not -(1 << 63) <= info.st_mtime_ns < 1 << 63
+                                or not -(1 << 63) <= info.st_ctime_ns < 1 << 63):
+                            self.skip("文件属性超出范围")
+                            continue
+                        self.pending.append((parent, name, size, info.st_size, inode(info.st_ino),
+                                             info.st_mtime_ns, info.st_ctime_ns, area.family, rule,
+                                             group if rule in GROUP_RULES else 0))
+                        if len(self.pending) >= 1024:
+                            self.flush()
                         amount += size
                         logical += info.st_size
                         files += 1

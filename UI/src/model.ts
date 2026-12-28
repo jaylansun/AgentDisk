@@ -6,7 +6,7 @@ export const sources = {
 export type Source = keyof typeof sources
 export const sourceKeys = Object.keys(sources) as Source[]
 export type Scope = Source | 'all' | 'saved'
-export type Page = 'plan' | 'disk' | 'apps' | 'sessions' | 'history'
+export type Page = 'plan' | 'projects' | 'disk' | 'apps' | 'sessions' | 'history'
 export type DiskView = 'folders' | 'largest' | 'trends' | 'volume'
 export type DiskCategory = 'downloads' | 'desktop' | 'documents' | 'personal' | 'media' | 'apps' |
   'library' | 'agent' | 'cache' | 'developer' | 'logs' | 'users' | 'system' | 'trash'
@@ -23,6 +23,26 @@ export type DiskReport = {
   transferred: number, transferCount: number, batchLimit: number, indexBytes: number,
 }
 export type Volume = { free: number, total: number } | null
+export type Growth = {
+  kind: 'task' | 'root' | 'volume' | 'app' | 'project' | 'build' | 'personal', key: string, name: string,
+  amount: number, delta: number, since: number, when: number, spike: boolean, live: boolean,
+}
+export type Changes = {
+  enabled: boolean, unavailable?: boolean, watched: number, baselines: number, complete: boolean, rows: Growth[],
+}
+export type Project = {
+  id: string, name: string, path: string, pinned: boolean, amount: number,
+  folders: { name: string, tool: string, amount: number | null, manifest: string, lock: string,
+    command: string, asleep: boolean, reason: string }[],
+}
+export type Projects = { rows: Project[], limited: boolean, skipped: number }
+export type Job = { id: string, name: string, created: number, done: number | null, files: number, amount: number, kept: number }
+export type Jobs = { rows: Job[], server: { command: string, args: string[] } }
+export type AppSizes = {
+  rows: { id: string, body: number | null, related: number | null, complete: boolean, parts: { label: string, amount: number }[] }[],
+  cursor: string, scanned: number, total: number,
+  leftovers: { id: string, identifier: string, label: string, amount: number | null, last: number }[], limited: boolean,
+}
 export type CleanupSource = 'all' | Source
 export type RiskLevel = 'safe' | 'caution' | 'danger' | 'protected'
 export type Risk = RiskLevel | 'mixed'
@@ -55,7 +75,7 @@ export type Insights = {
   pictures: PictureSummary,
   breakdown: Purpose[], sessions: Record<'codex' | 'claude', SessionUsage>, media: MediaSummary, pairs: MediaSummary,
   tasks: Amount & {
-    outputs: number, delivered: number, deliveredAmount: number, recent: number, recentCount: number, held: number, pinned: number, pinnedAmount: number,
+    outputs: number, delivered: number, deliveredAmount: number, withoutFrames: number, recent: number, recentCount: number, held: number, pinned: number, pinnedAmount: number,
   },
 }
 export type Eligible = Amount & {
@@ -99,10 +119,11 @@ export type Session = {
 }
 export type Candidate = {
   id: string, name: string, amount: number, modified: number,
-  path: string, source?: Source, impact: string, risk?: RiskLevel, rebuildable?: boolean, kind?: 'duplicate' | 'work' | 'app' | 'data' | 'profile' | 'codexData',
+  path: string, source?: Source, impact: string, risk?: RiskLevel, rebuildable?: boolean,
+  kind?: 'duplicate' | 'work' | 'app' | 'data' | 'profile' | 'codexData' | 'dependency' | 'registered',
   files?: number, examples?: string[],
 }
-type InspectionKind = 'session' | 'duplicates' | 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task' | PictureKind
+type InspectionKind = 'session' | 'duplicates' | 'uninstall' | 'codexUninstall' | 'codexRetry' | 'task' | 'project' | 'manifest' | PictureKind
 export type Inspection = {
   token: string, kind: InspectionKind, name: string, rows: Candidate[],
   blocked?: string, protected: { path: string, reason: string, name?: string, amount?: number, revealable?: boolean }[],
@@ -119,7 +140,7 @@ export type Receipt = {
   original: string, destination: string, amount: number, reason: string,
   status: 'moved' | 'skipped' | 'failed' | 'pending',
 }
-export type MoveOutcome = Record<Receipt['status'], number> & { amount: number }
+export type MoveOutcome = Record<Receipt['status'], number> & { amount: number, freeDelta?: number | null }
 export type Activity = ({ type: 'scan' } & Summary) | {
   type: 'move', kind: 'files' | InspectionKind | 'cleanup' | 'safe' | 'disk', when: number, before: number | null, after: number | null,
   op: number, outcome: MoveOutcome, items: Receipt[], more: boolean,

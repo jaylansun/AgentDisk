@@ -15,12 +15,14 @@ if __package__:
     from .artwork import app_thumbnails
     from .library import Library, fields, require
     from .storage import Cancelled, Unavailable
+    from .watch import Watcher
 else:
     import advisor
     import planner
     from artwork import app_thumbnails
     from library import Library, fields, require
     from storage import Cancelled, Unavailable
+    from watch import Watcher
 
 
 CHANNEL = "agentDiskData"
@@ -53,6 +55,7 @@ class DataBridge(NS.NSObject):
         self.closed = False
         self.cancel = None
         self.pending = 0
+        self.watcher = Watcher(self.changed)
         self.web.configuration().userContentController().addScriptMessageHandler_name_(self, CHANNEL)
         NS.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
             self, "closing:", NS.NSWindowWillCloseNotification, self.window)
@@ -61,6 +64,7 @@ class DataBridge(NS.NSObject):
         if self.closed:
             return
         self.closed = True
+        self.watcher.close()
         if self.cancel:
             self.cancel.set()
         if self.agent_job:
@@ -76,6 +80,22 @@ class DataBridge(NS.NSObject):
     def cleanup(self):
         if self.library:
             self.library.close()
+
+    @objc.python_method
+    def changed(self, keys):
+        if self.closed:
+            return
+        if self.cancel or self.pending:
+            self.watcher.schedule(keys, 4)
+            return
+
+        def measure_dirty():
+            changes = self.library.changes
+            if changes.enabled:
+                changes.refresh(keys)
+                AppHelper.callAfter(self.send, dict(changes=changes.summary()))
+
+        self.worker.submit(measure_dirty)
 
     @objc.python_method
     def send(self, data):
@@ -97,6 +117,12 @@ class DataBridge(NS.NSObject):
             warning = "个人文件可能是唯一副本。同步文件的变更可能影响其他设备。缓存可能需要重新下载或构建。" + warning
         if any(row.get("kind") == "work" for row in rows):
             warning = "保留 outputs。工作目录可能有源码或唯一副本，移走后可能无法继续任务。" + warning
+        if rows[0].get("kind") == "registered":
+            title = "将选中的临时文件移入废纸篓？"
+            warning = "Agent 登记的用途可能不准确。确认无需再用这些文件，保留 outputs 和未选择的内容。" + warning
+        if rows[0].get("kind") == "dependency":
+            title = "将选中的项目依赖或构建目录移入废纸篓？"
+            warning = "目录中的手动改动也会移走。请先停止构建并确认可重新安装。项目清单和源目录会保留。" + warning
         if rows[0].get("kind") == "frame":
             title = f"将这一组 {len(rows)} 张连续图片移入废纸篓？"
             warning = ("编号连续只是线索。将移走整组，包括未预览的图片，可能影响重新渲染。"
@@ -286,6 +312,8 @@ class DataBridge(NS.NSObject):
                         next_update = time.monotonic() + .25
 
                 result = self.library.request(op, args, picture_progress=moved, disk_progress=moved)
+            elif op == "chooseProject":
+                result = self.library.register_project(folder)
             elif op == "agentStatus":
                 fields(args)
                 result = self.planner.status()
@@ -348,6 +376,10 @@ class DataBridge(NS.NSObject):
                 if op == "applications":
                     app_thumbnails(result)
             response["result"] = result
+            if op in ("setMonitoring", "scan", "forget", "choose", "scanDisk", "releaseDisk", "confirmDisk",
+                      "projects", "appSizes", "cleanSafe", "confirm"):
+                response["_watch"] = self.library.changes.watch_paths()
+                response["changes"] = self.library.changes.summary()
         except Cancelled:
             response["cancelled"] = True
         except Unavailable as exc:
@@ -364,6 +396,9 @@ class DataBridge(NS.NSObject):
             self.cancel = None
         if event and event is self.agent_job:
             self.agent_job = None
+        paths = response.pop("_watch", None)
+        if paths is not None and not self.closed and not self.watcher.configure(paths):
+            response["changes"]["unavailable"] = True
         self.send(response)
 
     def userContentController_didReceiveScriptMessage_(self, controller, message):
@@ -401,6 +436,21 @@ class DataBridge(NS.NSObject):
                     self.agent_job.set()
             if op in ("previewDisk", "confirmDisk", "confirm"):
                 require(self.cancel is None)
+            if op == "chooseProject":
+                fields(args)
+                require(self.cancel is None)
+                panel = NS.NSOpenPanel.openPanel()
+                panel.setTitle_("添加本地开发项目")
+                panel.setMessage_("选择一个项目根目录，仅在本次运行中添加。只有已识别的生成目录能手动核对。")
+                panel.setPrompt_("添加项目")
+                panel.setCanChooseFiles_(False)
+                panel.setCanChooseDirectories_(True)
+                panel.setAllowsMultipleSelection_(False)
+                panel.setCanCreateDirectories_(False)
+                if panel.runModal() != NS.NSModalResponseOK:
+                    self.send(dict(request=request, cancelled=True))
+                    return
+                folder = Path(str(panel.URL().path()))
             if op in AGENT_ACTIONS:
                 require((self.agent_job is None or self.agent_job.is_set()) and self.cancel is None)
                 event = self.agent_job = threading.Event()

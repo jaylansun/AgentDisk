@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 npm --prefix UI run build
+sh Scripts/build-core.sh
 mkdir -p .build
 iconutil -c icns UI/.vite/AppIcon.iconset -o .build/AppIcon.icns
 iconutil -c icns UI/.vite/AgentDisk.iconset -o .build/AgentDisk.icns

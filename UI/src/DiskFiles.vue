@@ -35,7 +35,7 @@ const groupCount = computed(() => Math.min(group.value?.files ?? 0, limit.value)
 const current = computed(() => data.value.crumbs?.at(-1))
 const note = computed(() => {
   if (props.topic) return topics[props.topic].note
-  if (props.category === 'apps') return '应用包内部文件受保护，请通过应用卸载核对关联数据。'
+  if (props.category === 'apps') return '应用包内部文件受保护，请在「应用管理」中核对关联数据。'
   if (props.category === 'agent') return '保留会话、任务和交付物。请在专项清理中按用途核对。'
   if (props.category === 'cache' && quick.value?.shared) return '已识别的可重建缓存可单独核对，其他应用缓存需手选。'
   if (props.category === 'trash') return '已在废纸篓中。请在 Finder 核对，清空后才可能释放空间。'
@@ -87,7 +87,7 @@ async function submit(batch = false) {
       <strong class="truncate" :title="group?.path">{{ group?.name ?? title }}</strong>
       <b>{{ size(group?.amount ?? reading?.amount) }}</b>
       <button v-if="category === 'agent' && report" class="link-button" @click="$emit('agent')">Agent 专项清理</button>
-      <button v-if="category === 'apps' && report" class="link-button" @click="$emit('apps')">应用卸载</button>
+      <button v-if="category === 'apps' && report" class="link-button" @click="$emit('apps')">应用管理</button>
       <button v-if="category === 'cache' && report && quick?.shared" class="link-button" @click="$emit('safe')">查看可重建缓存</button>
     </div>
     <p v-if="note" class="volume-context">{{ note }}<template v-if="grouped(topic)">只列出至少 24 小时未写入的文件。</template></p>

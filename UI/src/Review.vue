@@ -15,18 +15,22 @@ import {
 } from './model'
 import {
   analysis, analyze, analyzing, call, cleaning, cleanSafe, comparing, eligible, finishMove, moving, notice, preparing, progress,
-  diskProgress, pictureProgress, quick, report, reveal, scan, scanning, snapshot, stopAnalysis, usePage,
+  diskProgress, diskReport, pictureProgress, quick, report, reveal, scan, scanning, snapshot, stopAnalysis, usePage,
 } from './library'
 import { risk, riskOrder } from './risk'
 import RiskFiles from './RiskFiles.vue'
 import Mark from './Mark.vue'
 import OldTasks from './OldTasks.vue'
 import Overview from './Overview.vue'
+import HomeTools from './HomeTools.vue'
+import type { Action } from './goals'
+import type { Growth } from './model'
 import DiskShortcut from './DiskShortcut.vue'
 import type { DiskLanding } from './volume'
 
 const props = defineProps<{ source: Scope, glass: boolean }>()
 const emit = defineEmits<{ reviewed: [result: MoveOutcome], sessions: [scope: Scope, subset: Subset],
+  projects: [tab: 'dev' | 'tasks' | 'jobs', focus?: string], apps: [focus: string],
   disk: [scope: Scope, view?: DiskView], volume: [target: DiskLanding] }>()
 const tabs = [
   { value: 'suggestions', label: '清理建议' },
@@ -39,6 +43,7 @@ const pictureKind = computed<PictureKind | undefined>(() =>
 const pictures = ref<PictureSelection>()
 const tab = computed(() => view.value === 'media' || pictureKind.value ? 'suggestions' : view.value === 'timeline' ? 'usage' : view.value)
 const delivered = ref<boolean>()
+const withoutFrames = ref(false)
 const category = ref<Purpose>()
 const media = ref<InstanceType<typeof MediaReview>>()
 const copies = ref<ComparedFile[]>([])
@@ -66,7 +71,7 @@ const ticket = computed(() => {
   return offer.value?.token ?? ''
 })
 const { data: tasks, offset: taskOffset, busy: loadingTasks, load: loadTasks } = usePage<OldTask>('tasks',
-  () => expanded.value.has('danger') ? (delivered.value == null ? {} : { delivered: delivered.value }) : undefined)
+  () => expanded.value.has('danger') ? (delivered.value == null ? {} : { delivered: delivered.value, withoutFrames: withoutFrames.value }) : undefined)
 const provider = computed(() => analysis.value.provider && sources[analysis.value.provider].label)
 const agentResult = computed(() => analysis.value.status === 'done')
 const headline = computed(() => {
@@ -96,12 +101,35 @@ function navigate(target: string, item?: Purpose) {
 function switchTab(value: string | null) {
   if (value && tabs.some(t => t.value === value)) navigate(value)
 }
-function openRisk(level: RiskLevel, hasOutput?: boolean) {
+function openRisk(level: RiskLevel, hasOutput?: boolean, excludeFrames = false) {
   if (disabled.value || selection.value.length) return
   navigate('risk')
   delivered.value = hasOutput
+  withoutFrames.value = excludeFrames
   if (levels.value?.[level].count) expanded.value.add(level)
   nextTick(() => home.value?.querySelector<HTMLElement>('.tier-' + level)?.scrollIntoView({ block: 'start' }))
+}
+function goalAction(action: Action) {
+  if (action === 'safe' || action === 'caution') return openRisk(action)
+  if (action === 'tasks') return openRisk('danger', true, true)
+  if (action === 'frames') return navigate('frames')
+  if (action === 'projects') return emit('projects', 'dev')
+  emit('volume', action)
+}
+function growth(row: Growth) {
+  if (row.kind === 'volume') {
+    const category = diskReport.value?.categories.find(item => item.id === row.key)
+    return emit('volume', category ? { category: category.id } : 'usage')
+  }
+  if (row.kind === 'task') return emit('projects', 'tasks', row.key)
+  if (row.kind === 'project' || row.kind === 'build') return emit('projects', 'dev', row.key)
+  if (row.kind === 'app') return emit('apps', row.key)
+  if (row.kind === 'personal') return call('revealPersonal', { snapshot: snapshot.value, id: row.key })
+  if (row.kind === 'root') {
+    const entry = report.value?.roots.find(r => r.key === row.key)
+    if (entry?.id) return reveal(entry.id)
+  }
+  emit('disk', 'all')
 }
 function openSuggestion(item: Suggestion) {
   if (disabled.value || selection.value.length) return
@@ -133,7 +161,7 @@ watch([source, scanning, snapshot], () => {
 function runSafe(token: string, grant: string) {
   if (token && token === ticket.value) void cleanSafe(token, grant, result => emit('reviewed', result))
 }
-defineExpose({ ticket, runSafe, openRisk })
+defineExpose({ ticket, runSafe, openRisk, navigate })
 
 async function submitPictures() {
   const selected = pictures.value
@@ -170,6 +198,9 @@ async function submit() {
       :common="source === 'all' || source === 'shared' ? quick?.shared?.amount : undefined"
       @disk="emit('disk', $event)" @clean="runSafe(ticket, '')" @safe="openRisk('safe')"/>
     <slot/>
+    <slot v-if="!pictureKind" name="outcome"/>
+    <HomeTools v-if="report && !filtered && view === 'suggestions' && !cleaning" :disabled="disabled || !!selection.length"
+      @action="goalAction" @growth="growth" @volume="emit('volume', $event)"/>
     <DiskShortcut v-if="!filtered && view === 'suggestions' && !cleaning" :disabled="!!selection.length"
       @open="emit('volume', $event)"/>
     <div v-if="!report && !cleaning" class="empty startup">
@@ -245,7 +276,7 @@ async function submit() {
               :remaining="remaining" :disabled="disabled"/>
             <template v-else-if="level === 'danger'">
               <div v-if="delivered != null" class="session-filter">
-                <span>{{ delivered ? '已有交付物' : '未发现交付物' }} · 工作文件 {{ size(tasks.amount) }}</span>
+                <span>{{ withoutFrames ? '目标清单 · 排除含连续图片的任务' : delivered ? '已有交付物' : '未发现交付物' }} · 工作文件 {{ size(tasks.amount) }}</span>
                 <button class="link-button" :disabled="disabled || !!work.length" @click="delivered = undefined">显示全部旧任务</button>
               </div>
               <OldTasks :key="String(delivered)" v-model="work" :data="tasks" :offset="taskOffset"

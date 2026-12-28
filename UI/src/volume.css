@@ -46,9 +46,16 @@
 .ad-stage .volume-help div { padding: 8px 12px; background: var(--hover); border-radius: 10px; margin-top: 5px }
 .ad-stage .volume-help p { margin: 4px 0; line-height: 1.6 }
 .ad-stage .volume-help span { display: inline-block; margin-right: 12px }
-.ad-stage .volume-scanning { display: grid; justify-items: center; gap: 9px; padding: 52px 12px; color: var(--sub); text-align: center; font-size: 13px }
-.ad-stage .volume-scanning strong { font-size: 30px; letter-spacing: -.75px; color: var(--ink) }
-.ad-stage .volume-scanning progress { height: 8px; width: min(250px,90%); margin: 10px 0; accent-color: var(--blue) }
+.ad-stage .volume-scanning { color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums }
+.ad-stage .scan-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 26px 0 12px }
+.ad-stage .scan-heading h3 { color: var(--ink); margin-bottom: 4px }
+.ad-stage .scan-heading strong { margin-left: auto; color: var(--ink); font-size: 26px; letter-spacing: -.5px }
+.ad-stage .scan-caption { font-size: 12px; line-height: 1.6; margin: 7px 0 14px }
+.ad-stage .live-row {
+  display: grid; align-items: center; grid-template-columns: 35px minmax(90px,1fr) minmax(40px,1.5fr) 88px;
+  gap: 12px; color: var(--ink); padding: 10px 0; border-top: 1px solid var(--line);
+}
+.ad-stage .live-row b { text-align: right }
 .ad-stage .volume-tabs { flex-wrap: wrap; gap: 5px; margin: 18px 0 9px }
 .ad-stage .volume-tabs .tab-group { border-radius: 16px }
 .ad-stage .volume-tabs .tab-group button { white-space: nowrap; border-radius: 13px; padding-block: 5px }

@@ -41,6 +41,7 @@ class RiskIndex:
         catalog.saved_tasks = saved
         self.work_cutoff = catalog.started - tasks.AGES[0] * 86400
         self.timeline = tasks.collect(catalog, tasks.AGES[0])
+        self.frame_tasks = {g.items[0].task for g in catalog.pictures.rows["frames"]}
         self.tasks = tasks.partition(catalog, tasks.AGES[0], rows=self.timeline)
         known = {g.uuid for g in catalog.groups.values() if g.source == "claude"}
         held = {g.uuid for g in catalog.groups.values() if g.key in saved}
@@ -112,10 +113,12 @@ class RiskIndex:
         item = self.active.get(row["rowid"])
         return item.risk if item else "protected"
 
-    def task_page(self, offset=0, *, delivered=None):
+    def task_page(self, offset=0, *, delivered=None, without_frames=False):
         rows, recent, count = self.tasks
         if delivered is not None:
             rows = [r for r in rows if bool(r["kept"]) == delivered and r["files"]]
+        if without_frames:
+            rows = [r for r in rows if (r["day"], r["name"]) not in self.frame_tasks]
         return tasks.page(self.catalog, rows, recent, count, offset)
 
     def public(self):

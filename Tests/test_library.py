@@ -187,7 +187,7 @@ class LibraryTests(unittest.TestCase):
         history = self.library.request("history", {"offset": 0})["rows"]
         self.assertEqual(history[0]["before"], history[0]["after"])
         moved = next(row for row in history[0]["items"] if row["status"] == "moved")
-        self.assertEqual(outcome, dict(moved=1, skipped=2, failed=0, pending=0, amount=moved["amount"]))
+        self.assertEqual(outcome, dict(moved=1, skipped=2, failed=0, pending=0, amount=moved["amount"], freeDelta=0))
         self.assertCountEqual([x["status"] for x in history[0]["items"]], ["moved", "skipped", "skipped"])
         self.assertIsNone(self.library.catalog)
         self.assertEqual(self.scan()["eligible"]["count"], 2)

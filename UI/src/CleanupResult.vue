@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CircleCheck, CircleAlert, X } from '@lucide/vue'
-import { size, type MoveOutcome } from './model'
+import { change, size, type MoveOutcome } from './model'
 
 const props = defineProps<{ result: MoveOutcome }>()
 defineEmits<{ history: [], dismiss: [] }>()
@@ -18,6 +18,7 @@ const exceptions = computed(() => {
     <div>
       <strong v-if="result.moved">已移入废纸篓 {{ result.moved }} 项 · {{ size(result.amount) }}</strong>
       <strong v-else>没有确认移入废纸篓的项目</strong>
+      <p v-if="result.freeDelta != null">操作前后可用空间变化 {{ change(result.freeDelta) }}，含其他程序读写的影响。</p>
       <p v-if="exceptions">{{ exceptions }}。可在「操作记录」查看原因，稍后快速扫描可重新核对。</p>
       <p v-else>废纸篓未清空，磁盘可用空间可能暂时不变。</p>
     </div>

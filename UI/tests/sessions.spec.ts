@@ -2,7 +2,10 @@ import { expect, type Page } from '@playwright/test'
 import { test } from './host'
 
 test.use({ scenario: 'sessions' })
-const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
+async function press(page: Page, name: string) {
+  if (name === '会话中心') await page.getByRole('button', { name: '项目管理', exact: true }).click()
+  await page.getByRole('button', { name, exact: true }).click()
+}
 const calls = (page: Page) => page.evaluate(() => (window as Window & { testOperations: string[] }).testOperations)
 const switchPreview = (page: Page) => page.getByRole('switch', { name: '自动摘录' })
 
@@ -64,7 +67,7 @@ test('automatic names, times and only the visible excerpt, including clearing an
   await expect(page.locator('.session-brief')).toContainText('最初需求')
   await expect(page.locator('.inspector h2')).toHaveText('商城登录故障排查')
   await expect(page.locator('.session-list')).not.toContainText('弱网测试')
-  await press(page, '磁盘分析')
+  await press(page, '磁盘探索')
   await press(page, '搜索会话')
   await page.getByRole('searchbox').fill('弱网')
   await expect(page.locator('.search-results button')).toHaveCount(1)

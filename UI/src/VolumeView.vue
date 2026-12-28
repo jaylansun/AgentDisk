@@ -13,9 +13,10 @@ defineEmits<{ quick: [], agent: [], apps: [], history: [], safe: [] }>()
 const tabs = [
   ['usage', '空间分布'], ['cleanup', '整盘清理'], ['folders', '目录'], ['largest', '大文件'],
 ] as const
-const section = ref<typeof tabs[number][0]>(props.landing in topics ? 'cleanup' : props.landing as typeof tabs[number][0])
-const topic = ref<DiskTopic | ''>(props.landing in topics ? props.landing as DiskTopic : '')
-const category = ref<DiskCategory | ''>('')
+const initial = typeof props.landing === 'string' ? props.landing : 'usage'
+const section = ref<typeof tabs[number][0]>(initial in topics ? 'cleanup' : initial as typeof tabs[number][0])
+const topic = ref<DiskTopic | ''>(initial in topics ? initial as DiskTopic : '')
+const category = ref<DiskCategory | ''>(typeof props.landing === 'string' ? '' : props.landing.category)
 const outcome = ref<MoveOutcome>()
 const used = computed(() => volume.value ? volume.value.total - volume.value.free : 0)
 const remaining = computed(() => used.value - (disk.value?.amount ?? 0))
@@ -55,7 +56,7 @@ watch(() => disk.value?.when, () => {
       </button>
     </div>
     <div v-if="volume" class="volume-meter" role="img" :aria-label="'已使用 ' + size(used) + '，总容量 ' + size(volume.total)">
-      <template v-if="disk && remaining >= 0">
+      <template v-if="disk && !progress && remaining >= 0">
         <span v-for="row in disk.categories" :key="row.id" :title="categories[row.id].title + ' · ' + size(row.amount)"
           :style="{ width: 100 * row.amount / volume.total + '%', background: categories[row.id].tone }"/>
         <span v-if="disk.transferred" class="volume-trashed" :style="{ width: 100 * disk.transferred / volume.total + '%' }"/>
@@ -63,14 +64,32 @@ watch(() => disk.value?.when, () => {
       </template>
       <span v-else :style="{ width: 100 * used / volume.total + '%', background: 'var(--blue)' }"/>
     </div>
-    <div v-if="progress" class="volume-scanning" role="status">
-      <span class="volume-icon"><ScanLine :size="23"/></span>
-      <h3 v-if="diskQueued">快速扫描结束后将自动开始整盘扫描</h3>
-      <h3 v-else>正在扫描{{ progress.label === '正在准备' ? '启动磁盘' : progress.label }}</h3>
-      <strong>{{ size((quickProgress ?? progress).bytes) }}</strong>
-      <span>已检查 {{ (quickProgress ?? progress).files.toLocaleString() }} 个文件</span>
-      <progress aria-label="整盘扫描进度"/>
-      <p>仅读取本机文件信息。可切换到其他页面，或在右上角取消扫描。</p>
+    <div v-if="progress" class="volume-scanning">
+      <div v-if="volume" class="volume-stat">磁盘已用 {{ size(used) }} · {{ Math.round(100 * used / volume.total) }}%</div>
+      <div class="scan-heading" role="status">
+        <span class="volume-icon"><ScanLine :size="21"/></span>
+        <div>
+          <h3 v-if="diskQueued">快速扫描结束后将自动开始整盘扫描</h3>
+          <h3 v-else-if="progress.phase === 'index'">正在整理目录和大文件索引</h3>
+          <h3 v-else>正在扫描{{ progress.label === '正在准备' ? '启动磁盘' : progress.label }}</h3>
+          <span>已检查 {{ (quickProgress ?? progress).files.toLocaleString() }} 个文件</span>
+        </div>
+        <strong>{{ size((quickProgress ?? progress).bytes) }}</strong>
+      </div>
+      <div v-if="progress.phase" class="volume-stat">
+        <span>用时 {{ Math.floor(progress.elapsed ?? 0) }} 秒</span>
+        <span v-if="progress.speed && progress.phase === 'scan'">平均 {{ progress.speed.toLocaleString() }} 个文件/秒</span>
+        <span>跳过 {{ (progress.skipped ?? 0).toLocaleString() }} 项</span>
+      </div>
+      <p class="scan-caption">仅读取本机文件信息，可切换页面或取消。统计完成后可核对清理。</p>
+      <div v-if="progress.categories?.length" class="live-breakdown" aria-label="已统计的空间分布">
+        <div v-for="row in progress.categories" :key="row.id" class="live-row" :style="{ '--tone': categories[row.id].tone }">
+          <span class="volume-icon"><component :is="categories[row.id].icon" :size="17"/></span>
+          <span class="volume-name">{{ categories[row.id].title }}<small>{{ row.count.toLocaleString() }} 个文件</small></span>
+          <span class="volume-bar"><i :style="{ width: 100 * row.amount / (progress.bytes || 1) + '%' }"/></span>
+          <b>{{ size(row.amount) }}</b>
+        </div>
+      </div>
     </div>
     <template v-else-if="disk">
       <div class="volume-stat">
@@ -113,7 +132,7 @@ watch(() => disk.value?.when, () => {
           <span class="volume-bar"><i :style="{ width: 100 * row.amount / (disk.amount || 1) + '%' }"/></span>
           <span class="volume-number"><b>{{ size(row.amount) }}</b>
             <small v-if="row.id === 'agent'">专项清理</small>
-            <small v-else-if="row.id === 'apps'">应用卸载</small>
+            <small v-else-if="row.id === 'apps'">应用管理</small>
             <small v-else-if="row.id === 'cache' && quick?.shared && !row.selectable" class="available">查看可重建缓存</small>
             <small v-else-if="row.selectable" class="available">可手选 {{ size(row.selectable) }}</small>
             <small v-else>仅查看</small>
@@ -145,7 +164,7 @@ watch(() => disk.value?.when, () => {
         <div class="volume-more">
           <button v-if="report && quick?.shared" class="link-button" @click="$emit('safe')">可重建缓存 {{ size(quick.shared.amount) }}<ChevronRight :size="14"/></button>
           <button v-if="report" class="link-button" @click="$emit('agent')">Agent 专项清理<ChevronRight :size="14"/></button>
-          <button v-if="report" class="link-button" @click="$emit('apps')">应用卸载<ChevronRight :size="14"/></button>
+          <button v-if="report" class="link-button" @click="$emit('apps')">应用管理<ChevronRight :size="14"/></button>
         </div>
       </div>
     </template>

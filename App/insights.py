@@ -171,10 +171,14 @@ class Insights:
         todo = [r for r in old if r["files"]]
         pinned = [r for r in old if r["pinned"]]
         delivered = [r for r in todo if r["kept"]]
+        # A frame run can also be part of a whole work directory. In goal
+        # planning prefer group-level review and leave that entire task out.
         return dict(breakdown=self.breakdown(), sessions=sessions, media=catalog.media.summary(),
                     pairs=catalog.media.summary(risk), pictures=catalog.pictures.summary(catalog, risk, saved),
                     tasks=dict(count=len(todo), amount=sum(r["amount"] for r in todo),
                                outputs=sum(r["kept"] for r in todo), delivered=len(delivered),
                                deliveredAmount=sum(r["amount"] for r in delivered),
+                               withoutFrames=sum(r["amount"] for r in delivered
+                                                 if (r["day"], r["name"]) not in risk.frame_tasks),
                                recent=recent, recentCount=count, held=sum(r["held"] for r in old),
                                pinned=len(pinned), pinnedAmount=sum(r["held"] for r in pinned)))

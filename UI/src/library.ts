@@ -1,14 +1,18 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import type { Analysis, DiskReport, DiskTopic, Eligible, Inspection, MoveOutcome, QuickOffers, Report, Summary, Volume } from './model'
+import { trackMove } from './goals'
+import type { Analysis, Changes, DiskReport, DiskTopic, Eligible, Inspection, MoveOutcome, Projects, QuickOffers, Report, Summary, Volume } from './model'
 
 type Sender = { postMessage: (body: string) => void }
 type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
-type Progress = { files: number, label: string, bytes: number }
+type Progress = {
+  files: number, label: string, bytes: number, phase?: 'scan' | 'index',
+  skipped?: number, speed?: number, elapsed?: number, categories?: DiskReport['categories'],
+}
 type Cleaning = { done: number, count: number }
 type Reply = {
   request: number, summarizing?: Cleaning, comparing?: { done: number, total: number }, progress?: Progress,
   cleaning?: Cleaning, pictures?: Cleaning, result?: unknown, error?: string, cancelled?: boolean,
-  diskProgress?: Progress, diskMoving?: Cleaning,
+  diskProgress?: Progress, diskMoving?: Cleaning, changes?: Changes,
 }
 type DiskScan = { disk: DiskReport, volume: Volume }
 type Scan = { volume: Volume, report: Report, eligible: Eligible }
@@ -43,9 +47,17 @@ let analysisRevision = 0
 export const scanning = computed(() => !!progress.value || !!diskProgress.value)
 export const notice = ref('')
 export const snapshot = computed(() => report.value?.snapshot)
+export const changes = shallowRef<Changes>()
+export const projects = shallowRef<Projects>()
+export const findingProjects = ref(false)
+watch(snapshot, () => { projects.value = undefined }, { flush: 'sync' })
 
 window.addEventListener('agentdisk:data', event => {
   const data = (event as CustomEvent<Reply>).detail
+  if (data.changes) {
+    changes.value = data.changes
+    if (!data.request) return
+  }
   if (data.diskProgress) {
     if (diskProgress.value) diskProgress.value = data.diskProgress
     return
@@ -93,6 +105,20 @@ export function call<T>(op: string, args: Params = {}): Promise<T | undefined> {
 
 export function stopSessionRead() {
   if (summarizing.value) return call('cancel')
+}
+
+export async function monitor(enabled: boolean) {
+  const state = await call<Changes>('setMonitoring', { enabled })
+  if (state && !changes.value?.unavailable) changes.value = state
+}
+
+export async function findProjects() {
+  const id = snapshot.value
+  if (!id || findingProjects.value || moving.value) return
+  findingProjects.value = true
+  const data = await call<Projects>('projects', { snapshot: id })
+  findingProjects.value = false
+  if (snapshot.value === id) projects.value = data
 }
 
 export async function readSessions(ids: string[]) {
@@ -187,6 +213,7 @@ export async function cleanSafe(ticket: string, grant: string, reviewed: (result
 }
 
 async function refreshAfterMove(confirmed: MoveOutcome, reviewed: (result: MoveOutcome) => void) {
+  trackMove(confirmed)
   stopAnalysis()
   diskReport.value = undefined
   quick.value = undefined
@@ -243,6 +270,7 @@ export async function moveDisk(ids: string[], group?: string, topic?: DiskTopic)
     if (value) {
       diskReport.value = value.disk
       volume.value = value.volume
+      trackMove(value.outcome)
       return value.outcome
     }
     diskReport.value = undefined
@@ -304,7 +332,7 @@ export function reveal(id: string) {
 type Folder = { id: string, name: string, files: number, amount: number, logical: number }
 export type Results<T> = {
   rows: T[], more: boolean, count?: number, amount?: number, offset?: number, crumbs?: Folder[],
-  autoPreview?: boolean,
+  autoPreview?: boolean, location?: string,
   recent?: number, recentCount?: number, reviewable?: number, held?: number, blocked?: number, suggestedCount?: number, suggestedAmount?: number,
 }
 
@@ -313,21 +341,28 @@ export function useInspection() {
   const inspecting = ref(false)
   const expanded = ref('')
   let revision = 0
+  const release = (review: Inspection | undefined, id: string | undefined) => {
+    if (review?.kind === 'task' && id && snapshot.value === id) {
+      void call('releaseTasks', { snapshot: id, inspections: [review.token] })
+    }
+  }
+  const original = snapshot.value
   function reset() {
     revision++
+    release(detail.value, original)
     detail.value = undefined
     inspecting.value = false
     expanded.value = ''
   }
-  async function inspect(id: string) {
+  async function inspect(id: string, op: 'inspectApp' | 'inspectProject' | 'inspectJob' | 'inspectTask' = 'inspectApp') {
     if (scanning.value || moving.value) return
     reset()
     const ticket = revision
     expanded.value = id
     inspecting.value = true
     const args = { snapshot: snapshot.value, id }
-    const data = await call<Inspection>('inspectApp', args)
-    if (ticket !== revision) return
+    const data = await call<Inspection>(op, args)
+    if (ticket !== revision) return release(data, args.snapshot)
     inspecting.value = false
     detail.value = data
     if (!data) reset()

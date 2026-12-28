@@ -13,9 +13,11 @@ from typing import Callable
 
 if __package__:
     from .cleanup import busy_files, mac_trash, path_batches
+    from .disk_policy import BLOCK_FLAGS, sensitive_name
     from .storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, validate_file, version
 else:
     from cleanup import busy_files, mac_trash, path_batches
+    from disk_policy import BLOCK_FLAGS, sensitive_name
     from storage import DIRECTORY, Unavailable, offline, open_directory, protected_work, validate_file, version
 
 
@@ -28,7 +30,7 @@ class Inventory:
     examples: tuple
 
 
-def inspect_tree(path, *, work=False, codex_data=False, limit=300_000, timeout=25):
+def inspect_tree(path, *, work=False, codex_data=False, generated=False, limit=300_000, timeout=25):
     """Fingerprint metadata below an anchored parent. Never open file contents."""
     digest = hashlib.sha256()
     deadline = time.monotonic() + timeout
@@ -49,8 +51,13 @@ def inspect_tree(path, *, work=False, codex_data=False, limit=300_000, timeout=2
             raise Unavailable("链接或特殊文件不参与清理")
         if codex_data and item.st_uid != os.getuid():
             raise Unavailable("包含其他用户的数据，已保护")
-        if work and protected_work(name, item):
+        if (work or generated) and protected_work(name, item):
             raise Unavailable("包含仓库、交付目录或其他用户的数据，已保护")
+        if generated and (name.casefold() in (".hg", ".svn", ".env", ".ssh", ".gitmodules", ".npmrc",
+                                              ".yarnrc", ".cargo")
+                          or sensitive_name(name) or getattr(item, "st_flags", 0) & BLOCK_FLAGS
+                          or stat.S_ISREG(item.st_mode) and item.st_nlink != 1):
+            raise Unavailable("含版本库、密钥、数据库或其他受保护文件，已保留整个目录")
         if depth == 1 and len(examples) < 6 and name.isprintable():
             examples.append(name)
         digest.update(repr((depth, name, version(item), item.st_mode, item.st_uid)).encode("utf-8", "backslashreplace"))
@@ -89,7 +96,8 @@ def inspect_tree(path, *, work=False, codex_data=False, limit=300_000, timeout=2
 
 
 def inventory(path, kind):
-    return inspect_tree(path, work=kind == "work", codex_data=kind in ("profile", "codexData"))
+    return inspect_tree(path, work=kind == "work", codex_data=kind in ("profile", "codexData"),
+                        generated=kind == "dependency")
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +146,8 @@ class Target:
     def public(self):
         info = self.inventory
         return dict(id=self.token, name=self.name, path=str(self.path), amount=info.amount, kind=self.kind,
-                    modified=info.modified, impact=self.impact, files=info.files, examples=info.examples if self.kind == "work" else ())
+                    modified=info.modified, impact=self.impact, files=info.files,
+                    examples=info.examples if self.kind in ("work", "dependency") else ())
 
 
 @dataclass
@@ -216,7 +225,7 @@ def execute_targets(inspection, selected, record, *, check_idle=idle, move=mac_t
         inspection.check()
         if inspection.verify_batch:
             inspection.verify_batch(selected)
-        exact_files = inspection.kind in ("frames", "generated", "disk")
+        exact_files = inspection.kind in ("frames", "generated", "disk", "manifest")
         grouped = exact_files and check_idle is idle
         if exact_files:
             verify_files(selected)
