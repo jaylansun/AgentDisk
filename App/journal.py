@@ -1,5 +1,6 @@
 """Private application state. No persistent directory index or conversation data."""
 
+from contextlib import closing
 import json
 import os
 import sqlite3
@@ -7,20 +8,51 @@ import stat
 import time
 
 if __package__:
-    from .storage import MONTH, Unavailable, open_directory
+    from .storage import MONTH, Unavailable, offline, open_directory
 else:
-    from storage import MONTH, Unavailable, open_directory
+    from storage import MONTH, Unavailable, offline, open_directory
+
+
+def support_directory(home):
+    """Keep an existing installation in place, including absolute paths in its receipts."""
+    parent = home / "Library/Application Support"
+    current = parent / "DiskMori"
+    if os.path.lexists(current):
+        return current
+    legacy = parent / "AgentDisk"
+    # Other products used this name. Only adopt our private v0.1.0 journal,
+    # never a directory just because its name matches, and never follow links.
+    try:
+        with open_directory(legacy) as fd:
+            folder = os.fstat(fd)
+            if folder.st_uid != os.getuid() or folder.st_mode & 0o077:
+                return current
+            info = os.stat("state.sqlite3", dir_fd=fd, follow_symlinks=False)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o077 or offline(info)):
+                return current
+            uri = (legacy / "state.sqlite3").as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
+                names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if {"preferences", "session_options", "scans", "operations", "receipts"} <= names:
+                    return legacy
+    except (FileNotFoundError, Unavailable):
+        pass
+    except sqlite3.Error as exc:
+        # A busy journal must not cause a second, empty history to be created.
+        if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_NOTADB:
+            raise Unavailable("暂时无法核对旧版记录，请退出旧版后重试") from exc
+    return current
 
 
 class Journal:
     def __init__(self, home, *, maintain=True):
-        parent = home / "Library" / "Application Support"
-        with open_directory(parent) as fd:
+        self.directory = directory = support_directory(home)
+        with open_directory(directory.parent) as fd:
             try:
-                os.mkdir("AgentDisk", 0o700, dir_fd=fd)
+                os.mkdir(directory.name, 0o700, dir_fd=fd)
             except FileExistsError:
                 pass
-        directory = parent / "AgentDisk"
         with open_directory(directory) as fd:
             if os.fstat(fd).st_uid != os.getuid():
                 raise Unavailable("本地记录目录不可用")

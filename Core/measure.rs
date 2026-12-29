@@ -114,7 +114,7 @@ impl Scan {
 /// # Safety
 /// fd is a borrowed fresh directory descriptor. out points to two writable u64s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agentdisk_measure(
+pub unsafe extern "C" fn diskmori_measure(
     fd: i32, device: u32, limit: u64, millis: u32, out: *mut u64,
 ) -> bool {
     if out.is_null() || fd < 0 {

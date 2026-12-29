@@ -1,4 +1,4 @@
-# AgentDisk 改造计划
+# DiskMori 改造计划
 
 首页先回答“最近哪里变大了”和“现在能做什么”。用户只需决定是否还要继续手上的工作。项目、应用、整盘视图用于核对具体文件和影响。
 
@@ -51,7 +51,7 @@ Docker 统计只在点击时运行一次 [docker system df](https://docs.docker.
 
 ### 用本机 Agent 登记任务
 
-打开「项目管理 → Agent 登记 → 连接本机 Agent（MCP）」。把页面显示的启动命令和参数填入支持标准输入输出的客户端。如果安装位置发生变化，请更新客户端中的命令路径。AgentDisk 不会替你改配置，也不启用 HTTP 服务。
+打开「项目管理 → Agent 登记 → 连接本机 Agent（MCP）」。把页面显示的启动命令和参数填入支持标准输入输出的客户端。如果安装位置发生变化，请更新客户端中的命令路径。DiskMori 不会替你改配置，也不启用 HTTP 服务。
 
 登记使用 [MCP 初始化流程](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)和[工具调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。支持下列三个操作。
 

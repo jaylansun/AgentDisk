@@ -9,9 +9,80 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 from App.cleanup import busy_files, execute
+from App.advisor import private_folder
+from App.journal import Journal
 from App.library import Library
 from App.storage import Cancelled, Unavailable
 from sample_data import CACHE, CLAUDE_ID, DEBUG, RECORD, ROTATION, populate, put
+
+
+class RenameTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name).resolve()
+        self.parent = self.home / "Library/Application Support"
+        self.parent.mkdir(parents=True)
+        self.current = self.parent / "DiskMori"
+        self.legacy = self.parent / "AgentDisk"
+
+    def test_upgrade_keeps_the_same_journal_tasks_and_adapters(self):
+        # Give a synthetic v0.1.0 install its original directory name.
+        previous = Library(self.home)
+        try:
+            previous.journal.set_auto_preview(False)
+            previous.journal.update("sample", True, "测试会话")
+            summary = previous.scan(Event(), lambda _: None, None)["report"]
+            task = previous.jobs.begin("测试任务")
+            (Path(task["outputs"]) / "report.txt").write_bytes(b"sample")
+        finally:
+            previous.close()
+        self.current.rename(self.legacy)
+        db = self.legacy / "state.sqlite3"
+        inode = db.stat().st_ino
+        upgraded = Library(self.home)
+        self.addCleanup(upgraded.close)
+        self.assertFalse(upgraded.auto_preview)
+        self.assertEqual(upgraded.aliases, {"sample": "测试会话"})
+        self.assertEqual(upgraded.saved, {"sample"})
+        self.assertEqual(upgraded.journal.latest()["when"], summary["when"])
+        self.assertEqual(upgraded.jobs.path, self.legacy / "Workspaces")
+        self.assertEqual(upgraded.jobs.register(task["task"], ["outputs/report.txt"]), {"registered": 1})
+        self.assertEqual(private_folder(self.home, "codex"), self.legacy / "adapters/codex")
+        self.assertEqual(db.stat().st_ino, inode)
+        self.assertFalse(self.current.exists())
+
+    def test_matching_directory_name_is_not_proof_of_an_installation(self):
+        self.legacy.mkdir(mode=0o700)
+        other = self.legacy / "state.sqlite3"
+        other.write_bytes(b"some other application's data")
+        other.chmod(0o600)
+        journal = Journal(self.home)
+        self.addCleanup(journal.db.close)
+        self.assertEqual(journal.directory, self.current)
+        self.assertEqual(other.read_bytes(), b"some other application's data")
+
+    def test_a_link_cannot_redirect_the_new_installation(self):
+        previous = Journal(self.home)
+        previous.db.close()
+        other = self.parent / "Elsewhere"
+        self.current.rename(other)
+        self.legacy.symlink_to(other, target_is_directory=True)
+        journal = Journal(self.home)
+        self.addCleanup(journal.db.close)
+        self.assertEqual(journal.directory, self.current)
+        self.assertFalse((self.current / "state.sqlite3").samefile(other / "state.sqlite3"))
+
+    def test_existing_new_installation_takes_precedence(self):
+        previous = Journal(self.home)
+        previous.update("sample", True, "旧会话")
+        previous.db.close()
+        self.current.rename(self.legacy)
+        self.current.mkdir(mode=0o700)
+        journal = Journal(self.home)
+        self.addCleanup(journal.db.close)
+        self.assertEqual(journal.directory, self.current)
+        self.assertEqual(journal.preferences(), (set(), {}))
 
 
 class LibraryTests(unittest.TestCase):
@@ -61,7 +132,7 @@ class LibraryTests(unittest.TestCase):
         state = self.library.request("boot", {})
         self.assertEqual(state["last"]["files"], self.result["report"]["files"])
         self.assertNotIn("roots", state["last"])
-        db = self.home / "Library/Application Support/AgentDisk/state.sqlite3"
+        db = self.home / "Library/Application Support/DiskMori/state.sqlite3"
         self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(db.parent.stat().st_mode), 0o700)
         for secret in (b"no messages", b"rollout-", b"config.toml", CLAUDE_ID.encode()):

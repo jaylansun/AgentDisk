@@ -54,7 +54,7 @@ def endpoint(home):
 def usage(home):
     try:
         socket = endpoint(home)
-        with TemporaryDirectory(prefix="agentdisk-docker-") as tmp:
+        with TemporaryDirectory(prefix="diskmori-docker-") as tmp:
             task = subprocess.run([str(BIN), "--config", tmp, "--host", socket, "system", "df",
                                    "--format", "{{json .}}"],
                                   cwd=tmp, env=dict(PATH="/usr/bin:/bin", HOME=tmp, LC_ALL="C"),

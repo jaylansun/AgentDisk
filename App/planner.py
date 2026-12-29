@@ -30,7 +30,7 @@ SCHEMA = {
     "required": ["focus", "reason"],
 }
 INSTRUCTION = (
-    '你负责 AgentDisk 的磁盘清理建议。只根据末尾分类统计输出单个 JSON 对象，'
+    '你负责 DiskMori 的磁盘清理建议。只根据末尾分类统计输出单个 JSON 对象，'
     '例如 {"focus":"tasks","reason":"工作文件占用较多，请先核对并备份需要保留的源码。"}。'
     'focus 只能为 files（缓存与日志）、tasks（旧任务）、media（同大小媒体）、sessions（归档或长期未写入会话）、'
     'frames（连续图片）或 generated（生成图片）。连续图片可能是渲染帧，包含在工作区中，统计有重叠。'
@@ -122,7 +122,7 @@ def run_cli(home, lookup, question, cancel, *, timeout=90):
         raise Unavailable("未找到本机 CLI")
     try:
         parent = "/private/tmp" if Path("/private/tmp").is_dir() else None
-        with tempfile.TemporaryDirectory(prefix="agentdisk-plan-", dir=parent) as folder:
+        with tempfile.TemporaryDirectory(prefix="diskmori-plan-", dir=parent) as folder:
             scratch = Path(folder).resolve()
             work = scratch / "work"
             work.mkdir(mode=0o700)

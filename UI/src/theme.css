@@ -1,16 +1,16 @@
 /* The desktop WebView only owns the document. AppKit renders the window chrome. */
-#agentdisk-app {
-  container: agentdisk / inline-size;
+#diskmori-app {
+  container: diskmori / inline-size;
   font: 14px/1.42 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   text-align: start;
 }
-#agentdisk-app *, #agentdisk-app *::before, #agentdisk-app *::after { box-sizing: border-box }
-#agentdisk-app .auto { color-scheme: light }
-@media (prefers-color-scheme: dark) { #agentdisk-app .auto { color-scheme: dark } }
-#agentdisk-app .light { color-scheme: light }
-#agentdisk-app .dark { color-scheme: dark }
+#diskmori-app *, #diskmori-app *::before, #diskmori-app *::after { box-sizing: border-box }
+#diskmori-app .auto { color-scheme: light }
+@media (prefers-color-scheme: dark) { #diskmori-app .auto { color-scheme: dark } }
+#diskmori-app .light { color-scheme: light }
+#diskmori-app .dark { color-scheme: dark }
 .ad-stage {
   --ink: light-dark(#1a2030,#f6f8ff);
   --sub: light-dark(#596274,#b1bacd);
@@ -439,7 +439,7 @@
 .ad-stage .search-results .file-row:last-child { border-bottom: 0 }
 
 /* Native window bounds and inline preview dimensions are independent. */
-#agentdisk-app[data-inline] .ad-stage { min-height: 0; padding: clamp(9px, 3cqi, 32px) }
+#diskmori-app[data-inline] .ad-stage { min-height: 0; padding: clamp(9px, 3cqi, 32px) }
 .ad-stage.desktop { padding: 0; height: 100svh; min-height: 0; background: transparent }
 .desktop .ad-window { max-width: none; height: 100%; border-radius: 0; box-shadow: none }
 .ad-stage.desktop .layout { display: block; height: 100%; min-height: 0 }
@@ -458,17 +458,17 @@
 .ad-stage .compact .rail-link { padding-inline: 0; justify-content: center }
 
 @media (max-height: 795px) {
-  #agentdisk-app:not([data-inline]) .ad-stage:not(.desktop) { padding-block: clamp(12px, 4svh, 32px) }
+  #diskmori-app:not([data-inline]) .ad-stage:not(.desktop) { padding-block: clamp(12px, 4svh, 32px) }
 }
 @media (max-height: 757px) {
-  #agentdisk-app:not([data-inline]) .layout { min-height: 0 }
-  #agentdisk-app:not([data-inline]) .toolbar { min-height: 64px; padding-block: 12px }
-  #agentdisk-app:not([data-inline]) .source-row { min-height: 57px }
-  #agentdisk-app:not([data-inline]) .col-labels { padding-block: 11px 5px }
-  #agentdisk-app:not([data-inline]) .status { min-height: 42px; margin-top: 4px }
-  #agentdisk-app:not([data-inline]) .pick { padding-block: 7px }
+  #diskmori-app:not([data-inline]) .layout { min-height: 0 }
+  #diskmori-app:not([data-inline]) .toolbar { min-height: 64px; padding-block: 12px }
+  #diskmori-app:not([data-inline]) .source-row { min-height: 57px }
+  #diskmori-app:not([data-inline]) .col-labels { padding-block: 11px 5px }
+  #diskmori-app:not([data-inline]) .status { min-height: 42px; margin-top: 4px }
+  #diskmori-app:not([data-inline]) .pick { padding-block: 7px }
 }
-@container agentdisk (max-width: 970px) {
+@container diskmori (max-width: 970px) {
   .ad-stage { --rail-width: 183px; --gutter: 23px; --radius: 24px; font-size: 13px; padding-inline: 2.8cqi }
   .ad-stage .side { padding-inline: 8px }
   .ad-stage .brand strong { font-size: 17px }
@@ -486,7 +486,7 @@
   .ad-stage h2 { font-size: 17px }
   .ad-stage .toolbar { min-height: 68px; padding-block: 13px }
 }
-@container agentdisk (max-width: 784px) {
+@container diskmori (max-width: 784px) {
   .ad-stage { --row-height: 37px; --rail-width: 159px; --gutter: 18px; --button-height: 33px }
   .ad-stage .rail-link { font-size: 13px; min-height: 37px; gap: 7px; padding-inline: 8px }
   .ad-stage .brand { gap: 5px; padding: 10px 3px 20px }
@@ -503,7 +503,7 @@
   .ad-stage .session-panes { gap: 12px }
   .ad-stage .part-row { min-height: 51px }
 }
-@container agentdisk (max-width: 695px) {
+@container diskmori (max-width: 695px) {
   .ad-stage { --rail-width: 73px; --selection-width: var(--row-height) }
   .ad-stage .sidebar-toggle, .ad-stage .rail-link span, .ad-stage .rail-link small,
   .ad-stage .brand strong { display: none }
@@ -512,7 +512,7 @@
   .ad-stage .lights i { width: 10px; height: 10px }
   .ad-stage .rail-link, .ad-stage .brand { padding-inline: 0; justify-content: center }
 }
-@container agentdisk (max-width: 590px) {
+@container diskmori (max-width: 590px) {
   .ad-stage { --radius: 21px; --gutter: 16px; --button-height: 32px; padding-inline: 2.5cqi }
   .ad-stage .ad-window { --rail-width: 0px }
   .ad-stage .layout { display: flex; flex-direction: column; min-height: 0 }
@@ -548,7 +548,7 @@
   .ad-stage .measure { font-size: 22px }
   .ad-stage .search-box input { font-size: 16px }
 }
-@container agentdisk (max-width: 455px) {
+@container diskmori (max-width: 455px) {
   .ad-stage .legend { width: 100%; gap: 2px; margin: 0 }
   .ad-stage .legend button { grid-template-columns: 7px auto; column-gap: 5px; padding: 6px 9px 6px 17px }
   .ad-stage .legend .dot { width: 7px; height: 7px }
@@ -565,7 +565,7 @@
   .ad-stage .theme-options button { font-size: 12px }
   .ad-stage .file-row, .ad-stage .disk-row { gap: 6px }
 }
-@container agentdisk (max-width: 355px) {
+@container diskmori (max-width: 355px) {
   .ad-stage { --gutter: 12px }
   .ad-stage .tools .scan span { display: none }
   .ad-stage .tools .scan { width: var(--button-height); padding: 0 }
@@ -586,15 +586,15 @@
   .ad-stage .detail-active .session-controls { display: none }
 }
 @media (pointer: coarse) {
-  #agentdisk-app .ad-stage { --row-height: 44px }
+  #diskmori-app .ad-stage { --row-height: 44px }
   .ad-stage .side .rail-link, .ad-stage .pill, .ad-stage .select-field, .ad-stage .round,
   .ad-stage .link-button, .ad-stage .session-controls select, .ad-stage summary, .ad-stage .toggle-row { min-height: 44px }
   .ad-stage .round, .ad-stage .close, .ad-stage .tools .scan { min-width: 44px }
   .ad-stage .close { min-height: 44px }
 }
 @media (prefers-reduced-motion: reduce) {
-  #agentdisk-app *, #agentdisk-app *::before { transition: none; animation: none }
-  #agentdisk-app button:enabled:active, .ad-stage .ring path.chosen { transform: none }
+  #diskmori-app *, #diskmori-app *::before { transition: none; animation: none }
+  #diskmori-app button:enabled:active, .ad-stage .ring path.chosen { transform: none }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .ad-stage { --sub: var(--ink); --line: var(--hint) }
@@ -666,7 +666,7 @@
     grid-template-columns: minmax(0, 1fr) 96px 15px; gap: 3px 8px
   }
 }
-@container agentdisk (max-width: 410px) {
+@container diskmori (max-width: 410px) {
   .ad-stage .purpose-file.file-columns {
     grid-template-areas: "name amount action" "name risk action";
     grid-template-columns: minmax(0, 1fr) var(--amount-width) var(--finder-width); gap: 3px 6px
@@ -707,7 +707,7 @@
   .ad-stage .detail-active .session-browser { display: none }
   .ad-stage .session-view:not(.detail-active) .session-controls { gap: 5px }
 }
-@container agentdisk (max-width: 455px) {
+@container diskmori (max-width: 455px) {
   .ad-stage .log .file-row { flex-wrap: wrap }
   .ad-stage .log .file-row time { width: 100%; margin-left: 29px }
   .ad-stage .session-controls span { display: none }
@@ -884,9 +884,9 @@
 .ad-stage .agent-settings summary { color: var(--sub); padding: 3px 0; cursor: pointer }
 .ad-stage .agent-settings details .secondary { margin: 6px 0 9px }
 @media (max-height: 632px) {
-  #agentdisk-app .desktop .source-summary { padding-top: 12px }
-  #agentdisk-app .desktop .col-labels { padding: 6px 0 3px }
-  #agentdisk-app .desktop .source-row { min-height: 49px; padding-block: 5px }
+  #diskmori-app .desktop .source-summary { padding-top: 12px }
+  #diskmori-app .desktop .col-labels { padding: 6px 0 3px }
+  #diskmori-app .desktop .source-row { min-height: 49px; padding-block: 5px }
 }
 @container cleanup (max-width: 635px) {
   .ad-stage .overview { gap: 13px }
@@ -917,7 +917,7 @@
   .ad-stage .analysis-line > div { min-width: min(175px, 80%) }
   .ad-stage .review-buttons .scan-summary { max-width: 48% }
 }
-@container agentdisk (max-width: 455px) {
+@container diskmori (max-width: 455px) {
   .ad-stage .cleanup-plan .review-buttons { gap: 6px }
   .ad-stage .cleanup-plan .review-buttons span { font-size: 12px }
   .ad-stage .cleanup-plan .file-children { padding-left: 8px }

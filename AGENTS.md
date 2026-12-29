@@ -1,4 +1,4 @@
-# AgentDisk 协作约定
+# DiskMori 协作约定
 
 - 本项目的 GitHub 仓库为 `jaylansun/AgentDisk`，使用远程 `origin`。
 - 每次完成本项目的代码或文档变更后，先执行相关验证，核对暂存差异，只提交本次任务包含的改动。除非用户另有指示，将提交推送到 GitHub 上对应的分支，并核对远端提交号。

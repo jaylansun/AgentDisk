@@ -26,7 +26,7 @@ TOOLS = [
     tool("register_artifacts", "Record existing files by relative path, e.g. work/preview.png or outputs/final.pdf. "
          "Up to 100 per task. Never register secrets or unique source files as temporary.", task=TASK,
          paths=dict(type="array", items=dict(type="string", maxLength=512), minItems=1, maxItems=50)),
-    tool("finish_task", "Close registration for local review in AgentDisk. No file is deleted.", task=TASK),
+    tool("finish_task", "Close registration for local review in DiskMori. No file is deleted.", task=TASK),
 ]
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_LINE = 65536
@@ -66,7 +66,7 @@ class Server:
             if not isinstance(version, str):
                 return error(-32602, "Missing protocol version")
             result = dict(protocolVersion=version if version in VERSIONS else VERSIONS[0],
-                          serverInfo=dict(name="agentdisk", version="1.0.0"), capabilities={"tools": {}})
+                          serverInfo=dict(name="diskmori", version="1.0.0"), capabilities={"tools": {}})
             self.phase = "handshake"
         elif self.phase != "ready":
             return error(-32600, "Initialize first")
@@ -80,7 +80,7 @@ class Server:
             try:
                 if not self.journal:
                     self.journal = Journal(self.home, maintain=False)
-                    self.jobs = Workspaces(self.home, self.journal.db)
+                    self.jobs = Workspaces(self.journal.directory, self.journal.db)
                 action = {"begin_task": self.jobs.begin, "register_artifacts": self.jobs.register,
                           "finish_task": self.jobs.finish}[name]
                 value = action(**params)

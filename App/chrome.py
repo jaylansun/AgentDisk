@@ -24,7 +24,7 @@ PAGES = {
     "disk": ("磁盘探索", "chart.pie"),
 }
 APPEARANCES = {"light": NS.NSAppearanceNameAqua, "dark": NS.NSAppearanceNameDarkAqua}
-CHANNEL = "agentDiskChrome"
+CHANNEL = "diskMoriChrome"
 RECT = NS.NSMakeRect
 TOP = NS.NSViewMinYMargin
 RAIL_INSET = 22
@@ -110,7 +110,7 @@ class WindowChrome(NS.NSObject):
             mark.setAccessibilityElement_(False)
             mark.setAutoresizingMask_(TOP)
             rail.addSubview_(mark)
-            rail.addSubview_(label("AgentDisk", 19, RECT(59, height - 90, 139, 26)))
+            rail.addSubview_(label("DiskMori", 19, RECT(59, height - 90, 139, 26)))
 
         selection_width = 38 if compact else width - 24
         self.selection = sidebar_selection(RECT((width - selection_width) / 2, 0, selection_width, 38))
@@ -216,7 +216,7 @@ class WindowChrome(NS.NSObject):
 
     @objc.python_method
     def send(self, key):
-        script = "window.dispatchEvent(new CustomEvent('agentdisk:chrome',{detail:" + json.dumps(key) + "}))"
+        script = "window.dispatchEvent(new CustomEvent('diskmori:chrome',{detail:" + json.dumps(key) + "}))"
         self.web.evaluateJavaScript_completionHandler_(script, None)
 
     def clicked_(self, sender):

@@ -19,11 +19,11 @@ class AdvisorTests(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name).resolve()
-        self.base = self.home / "Library/Application Support/AgentDisk"
+        self.base = self.home / "Library/Application Support/DiskMori"
         self.base.mkdir(parents=True, mode=0o700)
         self.event = Event()
         self.summary = {"Codex": {"占用 MiB": 200}, "Claude Code": {"占用 MiB": 10}}
-        self.question = "AgentDisk test\n" + json.dumps(self.summary)
+        self.question = "DiskMori test\n" + json.dumps(self.summary)
 
     def invoke(self, mode, question=True, timeout=3):
         script = Path(__file__).with_name("fake_acp.py").resolve()

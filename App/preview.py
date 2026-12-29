@@ -1,4 +1,4 @@
-"""AgentDisk desktop application with a local WebKit document."""
+"""DiskMori desktop application with a local WebKit document."""
 
 import secrets
 import sys
@@ -21,12 +21,12 @@ if __package__:
     from .artwork import app_icon
     from .bridge import DataBridge
     from .chrome import WindowChrome
-    from .statusbar import AgentDiskStatusBar
+    from .statusbar import DiskMoriStatusBar
 else:
     from artwork import app_icon
     from bridge import DataBridge
     from chrome import WindowChrome
-    from statusbar import AgentDiskStatusBar
+    from statusbar import DiskMoriStatusBar
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 DOCUMENT = ROOT / "UI" / "dist" / "index.html"
@@ -37,7 +37,7 @@ WINDOW_BUTTONS = (
 )
 
 
-class AgentDiskWindowDelegate(BrowserView.WindowDelegate):
+class DiskMoriWindowDelegate(BrowserView.WindowDelegate):
     def windowShouldClose_(self, window):
         # Intercept only the red button and Cmd-W. pywebview also consults
         # events.closing for Cmd-Q and system logout, which must still work.
@@ -57,9 +57,9 @@ def configure_window(window):
     native.setTitlebarSeparatorStyle_(AppKit.NSTitlebarSeparatorStyleNone)
     for kind in WINDOW_BUTTONS:
         native.standardWindowButton_(kind).setHidden_(False)
-    window.status = AgentDiskStatusBar.alloc().init()
+    window.status = DiskMoriStatusBar.alloc().init()
     window.status.install(native, window.preferences)
-    window.delegate = AgentDiskWindowDelegate.alloc().init()
+    window.delegate = DiskMoriWindowDelegate.alloc().init()
     window.delegate.status = window.status
     native.setDelegate_(window.delegate)
     window.chrome = WindowChrome.alloc().init()
@@ -72,9 +72,9 @@ def create_preview(*, focus=True, preferences=None, data_home=None):
     if not DOCUMENT.is_file():
         raise SystemExit("请先在项目目录运行 npm --prefix UI run build")
     page = DOCUMENT.read_text(encoding="utf-8")
-    host = '<div id="agentdisk-app"'
+    host = '<div id="diskmori-app"'
     if page.count(host) != 1:
-        raise ValueError("无法识别 AgentDisk 页面入口")
+        raise ValueError("无法识别 DiskMori 页面入口")
     secret = secrets.token_hex(24)
     page = page.replace(host, host + f' data-desktop data-channel="{secret}"', 1)
     page = page.replace("<head>", """<head><meta http-equiv="Content-Security-Policy"
@@ -82,12 +82,13 @@ def create_preview(*, focus=True, preferences=None, data_home=None):
                  base-uri 'none'; form-action 'none'; frame-src 'none'">""", 1)
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
     window = webview.create_window(
-        "AgentDisk", html=page, width=1060, height=720,
+        "DiskMori", html=page, width=1060, height=720,
         min_size=(760, 580), frameless=True,
         easy_drag=False, focus=focus,
     )
     window.channel_secret = secret
     window.data_home = data_home
+    # Reuse the original defaults suite so upgrades keep the user's menu and theme.
     window.preferences = preferences or AppKit.NSUserDefaults.alloc().initWithSuiteName_(
         "app.agentdisk.preview.menubar")
     window.events.before_show += configure_window

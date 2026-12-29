@@ -13,10 +13,10 @@ type WindowState = {
 export type Material = 'vibrancy' | 'solid'
 export type MenuOptions = { showMenuBar: boolean, keepRunning: boolean }
 type Host = Window & {
-  webkit?: { messageHandlers?: { agentDiskChrome?: { postMessage: (state: WindowState | MenuOptions) => void } } }
+  webkit?: { messageHandlers?: { diskMoriChrome?: { postMessage: (state: WindowState | MenuOptions) => void } } }
 }
-const channel = (window as Host).webkit?.messageHandlers?.agentDiskChrome
-export const desktop = !!channel && document.getElementById('agentdisk-app')?.hasAttribute('data-desktop') === true
+const channel = (window as Host).webkit?.messageHandlers?.diskMoriChrome
+export const desktop = !!channel && document.getElementById('diskmori-app')?.hasAttribute('data-desktop') === true
 
 export function reportState(state: WindowState | MenuOptions) {
   channel?.postMessage(state)
@@ -36,6 +36,6 @@ export function listenToMac(command: (key: string) => void, material: (name: Mat
       menu({ showMenuBar: detail.showMenuBar, keepRunning: detail.keepRunning })
     }
   }
-  window.addEventListener('agentdisk:chrome', receive)
-  return () => window.removeEventListener('agentdisk:chrome', receive)
+  window.addEventListener('diskmori:chrome', receive)
+  return () => window.removeEventListener('diskmori:chrome', receive)
 }

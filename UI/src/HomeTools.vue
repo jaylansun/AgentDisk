@@ -87,7 +87,7 @@ useProjectInventory(() => opened.value && !props.disabled)
           <small><template v-if="goalMoved">累计移入 {{ size(goalMoved) }} · </template>
             <template v-if="free != null">可用空间变化 {{ change(free) }}</template></small>
         </div>
-        <p v-if="!target && (free ?? 0) < wanted">移入废纸篓的文件仍会占用磁盘，请先核对废纸篓中的内容。AgentDisk 不会自动清空。</p>
+        <p v-if="!target && (free ?? 0) < wanted">移入废纸篓的文件仍会占用磁盘，请先核对废纸篓中的内容。DiskMori 不会自动清空。</p>
         <p v-if="target">从低风险开始核对，未预选任何文件。移入废纸篓后可用空间可能不变。</p>
         <button v-for="item in result.steps" :key="item.action" class="goal-row" :disabled="disabled"
           @click="emit('action', item.action)">

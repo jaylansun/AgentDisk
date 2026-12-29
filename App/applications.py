@@ -20,7 +20,7 @@ else:
 
 
 BUNDLE_ID = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-PROTECTED = ("com.apple.", "app.agentdisk.")
+PROTECTED = ("com.apple.", "app.agentdisk.", "app.diskmori.")
 LOCATIONS = (
     ("Caches", "", "应用缓存", "下次启动可能需要重新下载。"),
     ("Logs", "", "应用日志", "可能失去历史排障线索。"),
@@ -63,7 +63,7 @@ def read_bundle(path):
         return
     key = data.get("CFBundleIdentifier")
     if (not isinstance(key, str) or len(key) > 200 or not BUNDLE_ID.fullmatch(key)
-            or (key.casefold() + ".").startswith(PROTECTED) or path.stem.casefold() == "agentdisk"):
+            or (key.casefold() + ".").startswith(PROTECTED) or path.stem.casefold() in ("agentdisk", "diskmori")):
         return
     release = data.get("CFBundleShortVersionString", "")
     return Bundle(path, path.stem, key, release[:60] if isinstance(release, str) and release.isprintable() else "",

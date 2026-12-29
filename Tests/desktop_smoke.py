@@ -142,7 +142,7 @@ def check_search_surface(window):
 
 
 def main(*, startup=False, media=False, records=False, pictures=False, disk=False, workspace=False):
-    suite = "app.agentdisk.test." + uuid.uuid4().hex
+    suite = "app.diskmori.test." + uuid.uuid4().hex
     preferences = NS.NSUserDefaults.alloc().initWithSuiteName_(suite)
     temp = tempfile.TemporaryDirectory()
     home = Path(temp.name).resolve()
@@ -314,7 +314,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                and b.stays_open() and b.timer.isValid())
         before = on_main(lambda: bar.reading)
         status("new sample while hidden", lambda b: b.reading is not before and b.reading.cpu is not None)
-        on_main(lambda: choose(bar.item.menu().itemWithTitle_("打开 AgentDisk")))
+        on_main(lambda: choose(bar.item.menu().itemWithTitle_("打开 DiskMori")))
         status("reopen", lambda b: not NS.NSApp.isHidden() and b.window.isVisible())
         native("same active page", lambda c: c.selected == "sessions" and c.state["count"] == 1)
         on_main(lambda: bar.wake_(None))
@@ -394,7 +394,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                and b.item.button().image().isTemplate() and b.item.button().image().size().height == 18
                and "内存" in b.item.button().accessibilityLabel() and b.parts[0][2].endswith("%"))
         js("""(() => {
-          const bridge = window.webkit.messageHandlers.agentDiskChrome
+          const bridge = window.webkit.messageHandlers.diskMoriChrome
           bridge.postMessage({ showMenuBar: false, keepRunning: 1 })
           bridge.postMessage({ showMenuBar: false, keepRunning: false, extra: true })
         })()""")
@@ -781,14 +781,14 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         ticket = on_main(lambda: window.chrome.state["quick"])
         js("""(() => {
           window.quickEvents = 0
-          window.addEventListener('agentdisk:chrome', event => {
+          window.addEventListener('diskmori:chrome', event => {
             if (event.detail?.quickGrant) window.quickEvents++
           })
-          window.addEventListener('agentdisk:data', event => {
+          window.addEventListener('diskmori:data', event => {
             if (event.detail.request === 777777) window.denied = !!event.detail.error
           })
-          window.webkit.messageHandlers.agentDiskData.postMessage(JSON.stringify({
-            secret: document.getElementById('agentdisk-app').dataset.channel, op: 'cleanSafe',
+          window.webkit.messageHandlers.diskMoriData.postMessage(JSON.stringify({
+            secret: document.getElementById('diskmori-app').dataset.channel, op: 'cleanSafe',
             request: 777777, args: { ticket: '%s', grant: 'forged' }
           }))
         })()""" % ticket)
@@ -1268,7 +1268,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         click("projects")
         press(".project-toolbar .tab-group button:nth-child(3)")
         press(".project-entry .inspect-button")
-        job = next((home / "Library/Application Support/AgentDisk/Workspaces").iterdir())
+        job = next((home / "Library/Application Support/DiskMori/Workspaces").iterdir())
         handoff(job / "work/draft.png", "选中的临时文件", True)
         assert (job / "outputs/demo.pdf").exists() and dependency.is_dir()
         expect("target survived refresh", lambda: js("document.querySelector('.goal-summary')?.innerText.includes('累计移入')"))

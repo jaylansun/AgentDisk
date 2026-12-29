@@ -12,8 +12,10 @@ import tempfile
 import time
 
 if __package__:
+    from .journal import support_directory
     from .storage import Cancelled, Unavailable, open_directory
 else:
+    from journal import support_directory
     from storage import Cancelled, Unavailable, open_directory
 
 
@@ -40,13 +42,14 @@ def locations(home):
 
 
 def private_folder(home, provider):
-    return home / "Library/Application Support/AgentDisk/adapters" / provider
+    return support_directory(home) / "adapters" / provider
 
 
 def tools(home, provider):
     name, package = ADAPTERS[provider]
     path = locations(home)
-    private = private_folder(home, provider) / "node_modules/.bin"
+    folder = private_folder(home, provider)
+    private = folder / "node_modules/.bin"
     installed = shutil.which(name, path=str(private))
     adapter = installed or shutil.which(name, path=path)
     cli = shutil.which(provider, path=path)
@@ -54,7 +57,7 @@ def tools(home, provider):
         bundled = Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
         if bundled.is_file() and os.access(bundled, os.X_OK):
             cli = str(bundled)
-    uses_cli = bool(installed and (private_folder(home, provider) / ".use-local-cli").is_file())
+    uses_cli = bool(installed and (folder / ".use-local-cli").is_file())
     return dict(id=provider, command=name, package=package, adapter=adapter, cli=cli, usesCli=uses_cli,
                 npm=shutil.which("npm", path=path), path=path)
 
@@ -246,7 +249,7 @@ class Client:
 
     def run(self, cwd, question):
         hello = self.request("initialize", protocolVersion=1, clientCapabilities={},
-                             clientInfo={"name": "agentdisk", "version": "1.0"})
+                             clientInfo={"name": "diskmori", "version": "1.0"})
         if type(hello.get("protocolVersion")) is not int or hello["protocolVersion"] != 1:
             raise Unavailable("此适配器不支持 ACP v1")
         if question is None:
@@ -272,7 +275,7 @@ class Client:
 def invoke(command, env, question, cancel, *, timeout=90):
     if cancel.is_set():
         raise Cancelled()
-    with tempfile.TemporaryDirectory(prefix="agentdisk-acp-") as work:
+    with tempfile.TemporaryDirectory(prefix="diskmori-acp-") as work:
         try:
             process = subprocess.Popen(command, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.DEVNULL, start_new_session=True)

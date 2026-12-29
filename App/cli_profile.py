@@ -70,8 +70,8 @@ def codex_options(directory):
             raise Unavailable("该提供方需要额外配置，可在设置中切换分析方式")
         websockets = "true" if settings.get("supports_websockets") is True else "false"
         options.extend([
-            'model_provider="agentdisk"',
-            'model_providers.agentdisk={name="OpenAI",wire_api="responses",requires_openai_auth=true,'
+            'model_provider="diskmori"',
+            'model_providers.diskmori={name="OpenAI",wire_api="responses",requires_openai_auth=true,'
             'supports_websockets=' + websockets + ',request_max_retries=0,stream_max_retries=0}',
         ])
     return options

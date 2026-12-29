@@ -22,7 +22,7 @@ def native():
         return None
     root = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1] / ".build"
     try:
-        fn = ct.CDLL(str(root / "libagentdisk.dylib")).agentdisk_measure
+        fn = ct.CDLL(str(root / "libdiskmori.dylib")).diskmori_measure
         fn.argtypes = [ct.c_int, ct.c_uint32, ct.c_uint64, ct.c_uint32, ct.POINTER(ct.c_uint64)]
         fn.restype = ct.c_bool
         return fn

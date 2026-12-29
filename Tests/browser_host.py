@@ -30,7 +30,7 @@ class Preferences:
 
 
 def main(home):
-    scenario = os.environ.get("AGENTDISK_TEST_SCENARIO", "")
+    scenario = os.environ.get("DISKMORI_TEST_SCENARIO", "")
 
     def move(path, _):
         # This test has no macOS Trash capability.

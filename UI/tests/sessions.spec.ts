@@ -94,10 +94,10 @@ test('a slow reply for an earlier selection cannot overwrite the active excerpt'
       const { detail } = event as CustomEvent
       if (!detail.result?.brief?.start) return
       event.stopImmediatePropagation()
-      window.removeEventListener('agentdisk:data', hold, true)
-      host.releaseFirst = () => window.dispatchEvent(new CustomEvent('agentdisk:data', { detail }))
+      window.removeEventListener('diskmori:data', hold, true)
+      host.releaseFirst = () => window.dispatchEvent(new CustomEvent('diskmori:data', { detail }))
     }
-    window.addEventListener('agentdisk:data', hold, true)
+    window.addEventListener('diskmori:data', hold, true)
   })
   await press(page, '会话中心')
   await page.waitForFunction(() => 'releaseFirst' in window)

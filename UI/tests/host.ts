@@ -10,12 +10,12 @@ export const test = base.extend<{ scenario: '' | 'workspace' | 'project-sync' | 
   page: async ({ page, scenario }, use) => {
     const file = new URL('../dist/index.html', import.meta.url)
     const html = (await readFile(file, 'utf8'))
-      .replace('<div id="agentdisk-app"', '<div id="agentdisk-app" data-channel="test"')
+      .replace('<div id="diskmori-app"', '<div id="diskmori-app" data-channel="test"')
       .replace('<head>', '<head><link rel="icon" href="data:,">')
     const venv = fileURLToPath(new URL('../../.venv/bin/python3', import.meta.url))
     const python = scenario === 'pictures' && existsSync(venv) ? venv : 'python3'
     const child = spawn(python, [fileURLToPath(new URL('../../Tests/browser_host.py', import.meta.url))],
-      { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, AGENTDISK_TEST_SCENARIO: scenario } })
+      { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, DISKMORI_TEST_SCENARIO: scenario } })
     const lines = createInterface({ input: child.stdout })
     const pending = new Map<number, (reply: unknown) => void>()
     lines.on('line', line => {
@@ -39,19 +39,19 @@ export const test = base.extend<{ scenario: '' | 'workspace' | 'project-sync' | 
             const detail = operations.includes('cleanSafe') || operations.includes('cancel')
               ? { request: JSON.parse(message).request, result: false }
               : await host.localTestHost(message)
-            window.dispatchEvent(new CustomEvent('agentdisk:data', { detail }))
+            window.dispatchEvent(new CustomEvent('diskmori:data', { detail }))
           } })
           return
         }
         const detail = await host.localTestHost(message)
-        window.dispatchEvent(new CustomEvent('agentdisk:data', { detail }))
+        window.dispatchEvent(new CustomEvent('diskmori:data', { detail }))
       }
-      Object.defineProperty(window, 'webkit', { value: { messageHandlers: { agentDiskData: { postMessage } } } })
+      Object.defineProperty(window, 'webkit', { value: { messageHandlers: { diskMoriData: { postMessage } } } })
     }, scenario)
-    await page.route('**/*', route => route.request().url() === 'https://agentdisk.test/'
+    await page.route('**/*', route => route.request().url() === 'https://diskmori.test/'
       ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort())
     try {
-      await page.goto('https://agentdisk.test/')
+      await page.goto('https://diskmori.test/')
       await page.locator(scenario === 'startup' ? '.quick-clean:enabled' : '.plan-tabs').waitFor()
       await use(page)
     } finally {

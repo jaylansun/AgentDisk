@@ -1,4 +1,4 @@
-# AgentDisk 技术架构
+# DiskMori 技术架构
 
 macOS 版已接入磁盘管理、旧任务检查、应用卸载和扫描后自动分析。本文也记录增强关联与后台调度等后续设计。当前使用方式和限制见[使用指南](guide.md)。[构建流程](build.md)分别为 Apple Silicon 和 Intel Mac 生成原生安装包，并在对应架构上验证。
 
@@ -30,7 +30,7 @@ macOS 版已接入磁盘管理、旧任务检查、应用卸载和扫描后自�
 
 `App/chrome.py` 把 WebView 限定在正文区域，使用 AppKit 按钮承载导航、搜索、扫描和一键清理。窗口侧栏独立于网页。原生控件向 Vue 发送固定动作，页面通过 WebKit 消息回传当前页、安全文件数、可用的清单凭据、扫描与弹层状态、外观和透明度偏好。消息不包含文件路径、会话文本或用户输入。
 
-`UI/scripts/icon.mjs` 从 `UI/artwork/AgentDiskMark.png` 生成十种尺寸的应用图标。Finder、Dock 和原生侧栏共用 `AppIcon.icns`，网页预览只内嵌同一套图标中的 64 像素版本。菜单面板保留 `UI/artwork/AgentDisk.png` 生成的 `AgentDisk.icns`。顶部菜单栏的实时用量图形仍由 `App/gauges.py` 按读数绘制。`App/artwork.py` 分别缓存两套图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
+`UI/scripts/icon.mjs` 从 `UI/artwork/DiskMoriMark.png` 生成十种尺寸的应用图标。Finder、Dock 和原生侧栏共用 `AppIcon.icns`，网页预览只内嵌同一套图标中的 64 像素版本。菜单面板保留 `UI/artwork/DiskMori.png` 生成的 `DiskMori.icns`。顶部菜单栏的实时用量图形仍由 `App/gauges.py` 按读数绘制。`App/artwork.py` 分别缓存两套图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
 
 `App/materials.py` 只在侧栏使用一层 `NSVisualEffectView`。侧栏使用 `sidebar` 材质和 `behindWindow` 混合模式，轮廓由窗口统一裁剪。应用或系统开启降低透明度、系统开启增强对比度时，侧栏改用实色的 `NSBox`。
 
@@ -44,7 +44,7 @@ macOS 版已接入磁盘管理、旧任务检查、应用卸载和扫描后自�
 
 ## 已接入的本机数据通道
 
-`App/bridge.py` 使用独立的 `agentDiskData` 通道。桌面页面只加载内嵌资源，桥接检查主框架、页面地址和每次启动生成的随机凭据。原生目录选择器传入自选路径。前端可以回传当前快照的不透明 ID、筛选条件、别名和选择，不接受路径或命令作为操作目标。串行工作线程管理已发布的扫描结果、查询和 SQLite 事务。整盘索引在独立线程构建，完成后一次性交给串行线程。常规列表每页 50 条，图片每页 12 组或 12 张，活动每页 30 条。
+`App/bridge.py` 使用独立的 `diskMoriData` 通道。桌面页面只加载内嵌资源，桥接检查主框架、页面地址和每次启动生成的随机凭据。原生目录选择器传入自选路径。前端可以回传当前快照的不透明 ID、筛选条件、别名和选择，不接受路径或命令作为操作目标。串行工作线程管理已发布的扫描结果、查询和 SQLite 事务。整盘索引在独立线程构建，完成后一次性交给串行线程。常规列表每页 50 条，图片每页 12 组或 12 张，活动每页 30 条。
 
 `App/entries.py` 在 macOS 按 [getattrlistbulk](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/getattrlistbulk.2) 批量读取目录项，接口不可用时使用 `os.scandir`。目录以不跟随链接的描述符逐层打开，快速扫描限制为同一卷、最多 100 万个目录项、96 层及 10 分钟。中断保留上次报告，达到限额的部分结果不用于增长比较。
 
@@ -158,7 +158,7 @@ macOS 版已接入磁盘管理、旧任务检查、应用卸载和扫描后自�
 
 `App/tasks.py` 只从内建的 Codex 工作根查询带有效日期、有独立 `outputs`、且至少一个 `work` 或 `tmp` 含文件的任务。比较目录日期和整棵任务树的最近写入时间。扫描时同步标记仓库、嵌套交付目录、共享硬链接、自定义数据根重叠、其他用户数据和读取异常。待核对体积扣除这些目录，近期任务可在占用列表中查看和标记保留。展开时重新确认任务及 `outputs` 身份。只有直接子目录 `work` 和 `tmp` 可以进入选择，含 `.git`、`output`、`outputs` 或其他用户数据的目录受到保护。
 
-`App/applications.py` 按需从系统与个人应用目录枚举第三方应用包，最多进入一层厂商目录。只读取不超过 2 MB 的常规 `Info.plist`。系统图标缩略图的总传输量限制为 1 MiB。排除 Apple 应用和 AgentDisk。应用运行中、标识符冲突或检测到专用卸载程序时停止卸载。通用规则只允许处理当前用户 Library 中与应用标识符和已知后缀精确匹配的位置。同名目录和沙盒容器只做定位。
+`App/applications.py` 按需从系统与个人应用目录枚举第三方应用包，最多进入一层厂商目录。只读取不超过 2 MB 的常规 `Info.plist`。系统图标缩略图的总传输量限制为 1 MiB。排除 Apple 应用和 DiskMori。应用运行中、标识符冲突或检测到专用卸载程序时停止卸载。通用规则只允许处理当前用户 Library 中与应用标识符和已知后缀精确匹配的位置。同名目录和沙盒容器只做定位。
 
 Codex 以 `com.openai.codex` 识别，支持名称为 ChatGPT 的组合应用。运行中只返回已知位置和可用的扫描统计，不创建可选目标。退出应用和同一用户的 Codex CLI 后，通过系统 `codesign` 检查应用签名、标识符和开发团队，再开放固定的桌面数据、运行时、缓存、日志以及单独勾选的 `~/.codex`。独立 CLI、通知容器和 `~/Documents/Codex` 不参与卸载。与自定义 `CODEX_HOME` 重叠的专属数据路径受保护。只在已核对的个人目录和桌面数据目录内部允许随目录移走退出后遗留的 Unix 套接字。程序不打开或连接套接字。
 
@@ -193,7 +193,7 @@ Codex 以 `com.openai.codex` 识别，支持名称为 ChatGPT 的组合应用。
 - **Claude Code** 按项目与 ID 对应 `sessions-index.json`。每份至多 2 MiB，累计至多 32 MiB。预览主记录时也识别 [Claude Agent SDK 使用的两类标题](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/sessions.py)，自定义标题优先于自动标题。未读取的对话不参与正文搜索。
 - 会话创建与活动按来源读取，兼容 Unix 秒、毫秒和带时区的 ISO 日期。Codex 最近活动优先用 `recency_at_ms`，其次采用更新时间。缺少索引时间时，详情可以使用匹配 ID 的创建事件、完整记录的首末消息时间，或明确标注的文件修改时间。保留和清理复核始终使用实际文件状态。
 
-自动预览开启时，只有当前可见详情在选中稳定 120 毫秒后请求一条本机摘录。切换、隐藏、弹窗和重扫会取消等待或忽略迟到的结果。不提供整页读取接口。关闭开关会清空摘录，设置写入 AgentDisk 自身数据库。摘录缓存上限 1,000 条，不写入 SQLite、别名或分析请求。
+自动预览开启时，只有当前可见详情在选中稳定 120 毫秒后请求一条本机摘录。切换、隐藏、弹窗和重扫会取消等待或忽略迟到的结果。不提供整页读取接口。关闭开关会清空摘录，设置写入 DiskMori 自身数据库。摘录缓存上限 1,000 条，不写入 SQLite、别名或分析请求。
 
 `App/session_records.py` 只取最早和最近写入的主记录。读取前后逐级核对目录标识、文件描述符及名称对应的版本。普通记录先读首尾各 32 KiB，缺少有效消息才扩大到各 512 KiB。Zstandard 只读开头，压缩输入上限 2 MiB，解压输出最多 1 MiB 加 1 字节截断探针。每个采样区最多处理 5,000 条 JSON 事件，单行超过 256 KiB 跳过。
 
@@ -209,7 +209,7 @@ Codex 以 `com.openai.codex` 识别，支持名称为 ChatGPT 的组合应用。
 
 `App/planner.py` 只接受 Python 从快照计算的固定汇总。先探测 Codex，其次 Claude Code。首次扫描只展示可用入口。用户点击分析按钮后才询问授权，可选择仅本机、仅本次或自动分析。持久偏好只记录分析方式。仅本次授权用完后不会为新摘要自动发起请求。最近一次汇总的哈希和建议只保存在进程内。没有可选项目时不请求模型。
 
-`App/cli_profile.py` 为每次 CLI 调用创建临时 HOME 和独立工作目录。Codex 的 [全局指令](https://developers.openai.com/codex/guides/agents-md/) 和技能可以独立于项目指令加载，因此还会隔离 `CODEX_HOME`，禁用内置技能和技能说明。若存在用户所有的常规[登录文件](https://developers.openai.com/codex/auth/)，仅在私有临时目录创建符号链接供 CLI 使用。AgentDisk 不打开或复制凭据。调用结束时清除临时配置。
+`App/cli_profile.py` 为每次 CLI 调用创建临时 HOME 和独立工作目录。Codex 的 [全局指令](https://developers.openai.com/codex/guides/agents-md/) 和技能可以独立于项目指令加载，因此还会隔离 `CODEX_HOME`，禁用内置技能和技能说明。若存在用户所有的常规[登录文件](https://developers.openai.com/codex/auth/)，仅在私有临时目录创建符号链接供 CLI 使用。DiskMori 不打开或复制凭据。调用结束时清除临时配置。
 
 Codex 的本机配置只提取模型名称和使用 OpenAI 登录的连接选项，排除工具、钩子和自定义端点。可继承 macOS 上无用户名和密码的本机回环 HTTP 代理。不会转发宿主 API Key 或改写用户配置。CLI 仍可能自行加入临时工作目录和日期。`Tests/codex_loopback.py` 用模拟的 Responses 服务检查实际请求。
 

@@ -3,7 +3,7 @@ import { trackMove } from './goals'
 import type { Analysis, Changes, DiskReport, DiskTopic, Eligible, Inspection, MoveOutcome, Projects, QuickOffers, Report, Summary, Volume } from './model'
 
 type Sender = { postMessage: (body: string) => void }
-type Host = Window & { webkit?: { messageHandlers?: { agentDiskData?: Sender } } }
+type Host = Window & { webkit?: { messageHandlers?: { diskMoriData?: Sender } } }
 type Progress = {
   files: number, label: string, bytes: number, phase?: 'scan' | 'index',
   skipped?: number, speed?: number, elapsed?: number, categories?: DiskReport['categories'],
@@ -17,8 +17,8 @@ type Reply = {
 type DiskScan = { disk: DiskReport, volume: Volume }
 type Scan = { volume: Volume, report: Report, eligible: Eligible }
 type Params = Record<string, unknown>
-const channel = (window as Host).webkit?.messageHandlers?.agentDiskData
-const secret = document.getElementById('agentdisk-app')?.dataset.channel
+const channel = (window as Host).webkit?.messageHandlers?.diskMoriData
+const secret = document.getElementById('diskmori-app')?.dataset.channel
 export const connected = !!channel && !!secret
 const waiting = new Map<number, (data: Reply) => void>()
 let scanRevision = 0
@@ -54,7 +54,7 @@ export const projectDirectories = ref(0)
 export const findingProjects = computed(() => !!projectRequest.value)
 watch(projectSource, () => { projects.value = undefined }, { flush: 'sync' })
 
-window.addEventListener('agentdisk:data', event => {
+window.addEventListener('diskmori:data', event => {
   const data = (event as CustomEvent<Reply>).detail
   if (data.changes) {
     changes.value = data.changes

@@ -106,7 +106,7 @@ class DiskTests(unittest.TestCase):
     def test_generated_projects_and_registered_outputs_cannot_bypass_review_via_disk(self):
         for name in ("target", "node_modules", "build", ".venv", "venv", "outputs"):
             put(self.home, f"Projects/App/{name}/test.pkg", days=3)
-        put(self.home, "Library/Application Support/AgentDisk/Workspaces/task/outputs/test.pkg", days=5)
+        put(self.home, "Library/Application Support/DiskMori/Workspaces/task/outputs/test.pkg", days=5)
         put(self.home, "Downloads/visible.pkg", days=3)
         self.scan()
         self.assertEqual(set(self.rows(selectable=True)), {"visible.pkg"})

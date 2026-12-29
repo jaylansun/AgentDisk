@@ -34,10 +34,10 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const page = await browser.newPage()
   // The existing menu tile occupies x=78..1164, y=90..1176 in its master.
-  await renderSet(page, 'AgentDisk', 'AgentDisk.png', [16, 32, 128],
+  await renderSet(page, 'DiskMori', 'DiskMori.png', [16, 32, 128],
     '.tile { border-radius:26% } img { position:absolute; width:115.47%; left:-7.18%; top:-8.29% }')
   // Center the disk and give the eyes more pixels in Finder list views.
-  await renderSet(page, 'AppIcon', 'AgentDiskMark.png', [16, 32, 128, 256, 512],
+  await renderSet(page, 'AppIcon', 'DiskMoriMark.png', [16, 32, 128, 256, 512],
     '.tile { border-radius:24% } img { display:block; width:100%; transform:translate(1%,-1.35%) scale(var(--zoom, 1.04)) }' +
     'body[data-points="16"] { --zoom:1.16 } body[data-points="32"] { --zoom:1.10 }')
 } finally {

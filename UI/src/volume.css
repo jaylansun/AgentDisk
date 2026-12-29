@@ -118,7 +118,7 @@
 .desktop .volume-list { min-height: 94px; max-height: none; flex: 1 0 94px }
 .desktop .volume-actions { position: sticky; bottom: 0; z-index: 1 }
 .desktop .layout[inert] .content:has(.volume-view) { overflow: hidden }
-@container agentdisk (max-width: 710px) {
+@container diskmori (max-width: 710px) {
   .ad-stage .volume-row { gap: 10px }
   .ad-stage .volume-row:not(.volume-topic) { grid-template-columns: 35px minmax(85px,1fr) minmax(38px,.55fr) 113px 14px }
   .ad-stage .volume-tabs .tab-group button { padding-inline: 10px }
@@ -126,7 +126,7 @@
   .ad-stage .volume-invite { gap: 9px }
   .ad-stage .volume-shortcut { padding: 10px }
 }
-@container agentdisk (max-width: 490px) {
+@container diskmori (max-width: 490px) {
   .ad-stage .volume-head { gap: 3px 9px }
   .ad-stage .volume-row, .ad-stage .volume-row:not(.volume-topic) { grid-template-columns: 30px minmax(0,1fr) auto 12px; gap: 8px }
   .ad-stage .volume-row .volume-bar, .ad-stage .volume-static > span:nth-child(3) { display: none }

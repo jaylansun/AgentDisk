@@ -226,7 +226,7 @@ def bar_image(parts):
     return image
 
 
-class AgentDiskSummary(NS.NSView):
+class DiskMoriSummary(NS.NSView):
     """Non-interactive header. Leave the menu material and all actions to AppKit."""
 
     @objc.python_method
@@ -253,7 +253,7 @@ class AgentDiskSummary(NS.NSView):
         metric = _font(23, NS.NSFontWeightSemibold)
         blue, teal = COLOR.systemBlueColor(), COLOR.systemTealColor()
         app_icon(menu=True).drawInRect_(RECT(left - 3, 134, 30, 30))
-        _text("AgentDisk", left + 30, 149, _font(14, NS.NSFontWeightSemibold), ink)
+        _text("DiskMori", left + 30, 149, _font(14, NS.NSFontWeightSemibold), ink)
         _text(f"{self.timestamp} 更新", right, 149, small, secondary, right=True)
 
         _text("内存", left, 114, label, secondary)

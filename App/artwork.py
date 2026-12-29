@@ -42,7 +42,7 @@ def app_thumbnails(rows):
 @lru_cache(maxsize=2)
 def app_icon(*, menu=False):
     """Use the app mark in the Dock and sidebar, with separate artwork for the menu."""
-    name = "AgentDisk" if menu else "AppIcon"
+    name = "DiskMori" if menu else "AppIcon"
     if getattr(sys, "frozen", False):
         path = NS.NSBundle.mainBundle().pathForResource_ofType_(name, "icns")
     else:

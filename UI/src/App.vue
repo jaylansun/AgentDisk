@@ -191,13 +191,13 @@ onBeforeUnmount(() => {
   <div class="ad-stage" :class="[{ desktop, opaque }, theme]">
     <div class="ad-window" :class="{ compact }">
       <div class="layout" :inert="!!modal">
-        <aside v-if="!desktop" class="side" aria-label="AgentDisk 侧栏">
+        <aside v-if="!desktop" class="side" aria-label="DiskMori 侧栏">
           <div class="rail-top pywebview-drag-region">
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
             <button class="sidebar-toggle" :aria-label="compact ? '展开侧栏' : '收起侧栏'"
               :aria-expanded="!compact" @click="compact = !compact"><PanelLeft :size="18"/></button>
           </div>
-          <div class="brand"><Mark kind="app"/><strong>AgentDisk</strong></div>
+          <div class="brand"><Mark kind="app"/><strong>DiskMori</strong></div>
           <nav aria-label="主要功能" :style="{ '--tab': tabIndex }">
             <button v-for="p in pages" :key="p.key" class="rail-link" :aria-label="p.label" :title="p.label"
               :aria-current="active === p.key ? 'page' : undefined" @click="go(p.key)">
@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
             <div v-if="notice && page !== 'plan'" role="alert" class="notice">
               <span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''"><X :size="14"/></button>
             </div>
-            <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
+            <div v-if="!connected" class="empty"><Mark kind="app"/>请在 DiskMori Mac 应用中查看本机数据</div>
             <ActivityLog v-else-if="page === 'history'"/>
             <Review v-else-if="page === 'plan'" ref="review" :source="cleanupSource"
               @sessions="viewSessions" @volume="openVolume"

@@ -381,7 +381,9 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(eligible["tasks"], tasks["rows"][0]["amount"])
 
     def test_bundle_inventory_filters_untrusted_metadata_and_self(self):
-        app_bundle(self.home, "AgentDisk", "org.fake.renamed")
+        app_bundle(self.home, "DiskMori", "org.fake.renamed")
+        app_bundle(self.home, "AgentDisk", "org.fake.legacy")
+        app_bundle(self.home, "Renamed", "app.diskmori.preview")
         app_bundle(self.home, "Self", "app.agentdisk.preview")
         app_bundle(self.home, "System", "COM.APPLE.mail")
         app_bundle(self.home, "Invalid", "../Caches")

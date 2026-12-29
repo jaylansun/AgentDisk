@@ -56,7 +56,7 @@ def main(mode):
     turn = receive("session/prompt")
     assert turn["params"]["sessionId"] == "fixture"
     data, = turn["params"]["prompt"]
-    assert data["type"] == "text" and "AgentDisk" in data["text"]
+    assert data["type"] == "text" and "DiskMori" in data["text"]
     stats = json.loads(data["text"].splitlines()[-1])
     assert set(stats) == {"Codex", "Claude Code"} and "/" not in json.dumps(stats)
     if mode == "cancel":

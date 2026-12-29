@@ -45,8 +45,8 @@ def parts_of(relative):
 
 
 class Workspaces:
-    def __init__(self, home, db):
-        self.path = home / "Library/Application Support/AgentDisk/Workspaces"
+    def __init__(self, support, db):
+        self.path = support / "Workspaces"
         self.db = db
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS jobs(

@@ -25,7 +25,7 @@ else:
     from watch import Watcher
 
 
-CHANNEL = "agentDiskData"
+CHANNEL = "diskMoriData"
 AGENT_ACTIONS = ("agentCheck", "agentAnalyze", "agentConfigure", "agentInstall")
 
 
@@ -60,10 +60,10 @@ class DataBridge(NS.NSObject):
         self.secret = window.channel_secret
         self.home = window.data_home
         self.library = None
-        self.worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk")
-        self.disk_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-Volume")
+        self.worker = ThreadPoolExecutor(1, thread_name_prefix="DiskMori")
+        self.disk_worker = ThreadPoolExecutor(1, thread_name_prefix="DiskMori-Volume")
         self.planner = planner.Planner(self.home, window.preferences, self.authorize)
-        self.agent_worker = ThreadPoolExecutor(1, thread_name_prefix="AgentDisk-Analysis")
+        self.agent_worker = ThreadPoolExecutor(1, thread_name_prefix="DiskMori-Analysis")
         self.agent_job = None
         self.closed = False
         self.picker = None
@@ -121,7 +121,7 @@ class DataBridge(NS.NSObject):
             self.pending -= 1
         if str(self.web.URL()) != "about:blank":
             return
-        script = "window.dispatchEvent(new CustomEvent('agentdisk:data',{detail:" + json.dumps(data) + "}))"
+        script = "window.dispatchEvent(new CustomEvent('diskmori:data',{detail:" + json.dumps(data) + "}))"
         self.web.evaluateJavaScript_completionHandler_(script, None)
 
     @objc.python_method
@@ -168,7 +168,7 @@ class DataBridge(NS.NSObject):
     def authorize(self, mode, cancel, first):
         provider, _, acp = mode.partition("-")
         name = planner.PROVIDERS[provider] + (" · ACP" if acp else "")
-        details = ("AgentDisk 提供分类数量和占用，不发送扫描到的路径、文件名或会话内容。"
+        details = ("DiskMori 提供分类数量和占用，不发送扫描到的路径、文件名或会话内容。"
                    "分析可能联网并消耗额度。勾选和清理均由你确认。可在设置中改为仅本机。")
         if acp:
             details += "适配器可能附加本机上下文并保留记录。"
@@ -267,7 +267,7 @@ class DataBridge(NS.NSObject):
                 package = advisor.ADAPTERS[value][1]
                 if not self.ask("下载并安装 ACP 适配器？",
                                 f"将通过 npm 下载 {package} 和依赖，可能占用数百 MB。"
-                                "将检查本机 CLI 版本，兼容时复用。仅安装在 AgentDisk 的本机支持目录。",
+                                "将检查本机 CLI 版本，兼容时复用。仅安装在 DiskMori 的本机支持目录。",
                                 "安装", time.monotonic() + 120, cancel=event):
                     raise Cancelled()
                 advisor.install(home, value, event)

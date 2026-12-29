@@ -101,7 +101,7 @@ watch(() => disk.value?.when, () => {
             <p v-if="remaining > 0">还有 {{ size(remaining) }} 未单独归类，可能包括快照、其他卷的共享空间、文件系统开销或未获权限的目录。</p>
             <p v-else-if="remaining < 0">文件合计高于磁盘已用量。共享存储块或扫描后发生的写入会影响估算，容量条按系统已用量显示。</p>
             <p>按已分配的磁盘块统计，硬链接只计一次。仅读取本机启动磁盘，跳过外接卷、链接和云端占位。</p>
-            <p v-if="disk.skips['没有读取权限']">如需扩大范围，可在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」允许 AgentDisk，重新打开后再扫描。</p>
+            <p v-if="disk.skips['没有读取权限']">如需扩大范围，可在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」允许 DiskMori，重新打开后再扫描。</p>
             <span v-for="(n, name) in disk.skips" :key="name">{{ name }} {{ n.toLocaleString() }}</span>
             <p>本次扫描用时 {{ disk.seconds }} 秒。临时索引约 {{ size(disk.indexBytes) }}，关闭报告或退出后释放。
               <button class="link-button" :disabled="moving" @click="releaseDisk">关闭整盘报告</button>

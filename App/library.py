@@ -84,7 +84,7 @@ class Library:
         self.changes = Changes(self.journal.db, self.home)
         self.footprints = Footprints(self.applications, self.changes)
         self.projects = Projects(self.home, self.changes)
-        self.jobs = workspaces.Workspaces(self.home, self.journal.db)
+        self.jobs = workspaces.Workspaces(self.journal.directory, self.journal.db)
         self.auto_preview = self.journal.auto_preview()
         self.saved, self.aliases = self.journal.preferences()
 

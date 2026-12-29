@@ -20,7 +20,9 @@ async function expand(page: Page, ...levels: string[]) {
 
 browser('no injected bridge means no invented data or operations', async ({ page }) => {
   await page.goto(new URL('../dist/index.html', import.meta.url).href)
-  await expect(page.getByText('请在 AgentDisk Mac 应用中查看本机数据')).toBeVisible()
+  await expect(page).toHaveTitle('DiskMori')
+  await expect(page.getByLabel('DiskMori 侧栏').locator('.brand')).toHaveText('DiskMori')
+  await expect(page.getByText('请在 DiskMori Mac 应用中查看本机数据')).toBeVisible()
   await expect(button(page, '快速扫描')).toBeDisabled()
   await expect(page.locator('.ring, .pick, .plan-item')).toHaveCount(0)
 })
@@ -651,15 +653,15 @@ test('a stopped analysis cannot overwrite the current plan or disable manual cho
   await expect(page.locator('.analysis-line.done')).toBeVisible()
   await page.evaluate(() => {
     const host = window as Window & {
-      webkit: { messageHandlers: { agentDiskData: { postMessage(message: string): void } } },
+      webkit: { messageHandlers: { diskMoriData: { postMessage(message: string): void } } },
       testLateResult?: () => void,
     }
-    const handler = host.webkit.messageHandlers.agentDiskData
+    const handler = host.webkit.messageHandlers.diskMoriData
     const send = handler.postMessage.bind(handler)
     handler.postMessage = (message: string) => {
       const data = JSON.parse(message)
       if (data.op !== 'agentAnalyze') return send(message)
-      host.testLateResult = () => window.dispatchEvent(new CustomEvent('agentdisk:data', { detail: {
+      host.testLateResult = () => window.dispatchEvent(new CustomEvent('diskmori:data', { detail: {
         request: data.request, result: { status: 'done', provider: 'codex', focus: 'tasks', reason: '过期结果' },
       } }))
     }

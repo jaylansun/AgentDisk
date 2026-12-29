@@ -6,5 +6,5 @@ import './volume.css'
 import './workspace.css'
 import { desktop } from './native'
 
-const root = document.getElementById('agentdisk-app')!
+const root = document.getElementById('diskmori-app')!
 createApp(App, { desktop }).mount(root)

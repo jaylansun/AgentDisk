@@ -52,7 +52,7 @@ def measure(index_type, root, home):
 def benchmark(implementations):
     reference = None
     timings = {name: [] for name, _ in implementations}
-    with TemporaryDirectory(prefix="agentdisk-bench-") as directory:
+    with TemporaryDirectory(prefix="diskmori-bench-") as directory:
         root = Path(directory).resolve()
         home = root / "Users/guest"
         populate(root, home)

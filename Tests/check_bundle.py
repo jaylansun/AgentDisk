@@ -5,6 +5,7 @@ import ctypes
 import json
 from pathlib import Path
 import platform
+import plistlib
 import sqlite3
 import subprocess
 import sys
@@ -13,6 +14,10 @@ import time
 
 
 def check_architecture(contents, arch):
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    for key in ("CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"):
+        assert info[key] == "DiskMori", (key, info[key])
+    assert info["CFBundleIdentifier"] == "app.agentdisk.preview"
     # Match Mach-O and fat headers, including the extensionless Python framework.
     magic = {0xFEEDFACE, 0xFEEDFACF, 0xCAFEBABE, 0xCAFEBABF}
     native = set()
@@ -27,8 +32,8 @@ def check_architecture(contents, arch):
         if found != [arch]:
             raise ValueError(f"{path.relative_to(contents)} has {found}, expected {arch}")
         native.add(path)
-    exe = contents / "MacOS/AgentDisk"
-    core = contents / "Frameworks/libagentdisk.dylib"
+    exe = contents / "MacOS/DiskMori"
+    core = contents / "Frameworks/libdiskmori.dylib"
     has_python = any(p.name == "Python" or p.match("libpython3*.dylib") for p in native)
     if not {exe, core}.issubset(native) or not has_python:
         raise ValueError("Missing executable, scanner, or Python runtime")
@@ -57,13 +62,14 @@ def call(exe, home, *operations):
         input="".join(json.dumps(dict(jsonrpc="2.0", **msg)) + "\n" for msg in messages),
     )
     results = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
+    assert results[0]["serverInfo"]["name"] == "diskmori"
     assert len(results) == len(operations) + 2 and not any(r.get("isError") for r in results)
     assert [tool["name"] for tool in results[1]["tools"]] == ["begin_task", "register_artifacts", "finish_task"]
     return [json.loads(r["content"][0]["text"]) for r in results[2:]]
 
 
 def check_runtime(exe, core, home):
-    ctypes.CDLL(str(core)).agentdisk_measure
+    ctypes.CDLL(str(core)).diskmori_measure
     (home / "tmp").mkdir()
     (home / "Library/Application Support").mkdir(parents=True)
     task, = call(exe, home, ("begin_task", {"title": "Package verification"}))
@@ -84,15 +90,15 @@ def check_runtime(exe, core, home):
 
 def check_first_launch(app, home):
     """Start the copied GUI. A completed scan proves the frozen WebKit bridge responded."""
-    installed = home / "Applications/AgentDisk.app"
+    installed = home / "Applications/DiskMori.app"
     for path in ("Applications", "Library/Application Support", "Library/Preferences", "tmp"):
         (home / path).mkdir(parents=True)
     subprocess.run(["ditto", app, installed], check=True)
     sample = home / ".codex/log/codex-tui.log.2"
     sample.parent.mkdir(parents=True)
     sample.write_bytes(b"sample")
-    state = home / "Library/Application Support/AgentDisk/state.sqlite3"
-    with subprocess.Popen([installed / "Contents/MacOS/AgentDisk"], cwd=home, env=environment(home)) as proc:
+    state = home / "Library/Application Support/DiskMori/state.sqlite3"
+    with subprocess.Popen([installed / "Contents/MacOS/DiskMori"], cwd=home, env=environment(home)) as proc:
         try:
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline:

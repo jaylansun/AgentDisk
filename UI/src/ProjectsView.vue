@@ -237,7 +237,7 @@ useProjectInventory(() => tab.value === 'dev', true)
       <details v-if="jobs" class="project-extra">
         <summary>连接本机 Agent（MCP）</summary>
         <p>在支持 MCP 的客户端添加下方 stdio 配置。客户端可创建工作区、登记文件和结束任务，没有清理权限。未改动你的客户端设置。</p>
-        <pre class="selectable">{{ JSON.stringify({ mcpServers: { agentdisk: jobs.server } }, null, 2) }}</pre>
+        <pre class="selectable">{{ JSON.stringify({ mcpServers: { diskmori: jobs.server } }, null, 2) }}</pre>
         <p>让 Agent 先调用 begin_task，将中间文件写入 work、交付物写入 outputs，再调用 register_artifacts 和 finish_task。结束后刷新此页。</p>
       </details>
       <p v-if="asking" class="context-note" role="status">读取本机登记…</p>

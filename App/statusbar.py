@@ -1,4 +1,4 @@
-"""Native AgentDisk menu bar. All AppKit work stays on the main run loop."""
+"""Native DiskMori menu bar. All AppKit work stays on the main run loop."""
 
 from collections import deque
 from time import strftime
@@ -8,11 +8,11 @@ import objc
 
 if __package__:
     from .artwork import symbol
-    from .gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
+    from .gauges import DiskMoriSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
     from .metrics import SystemMonitor
 else:
     from artwork import symbol
-    from gauges import AgentDiskSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
+    from gauges import DiskMoriSummary, SAMPLES, SUMMARY_SIZE, bar_image, bar_parts, capacity, disk_detail, percent
     from metrics import SystemMonitor
 
 
@@ -46,7 +46,7 @@ def action(menu, name, target, selector, key=""):
     return item
 
 
-class AgentDiskStatusBar(NS.NSObject):
+class DiskMoriStatusBar(NS.NSObject):
     @objc.python_method
     def install(self, window, defaults):
         self.window = window
@@ -100,11 +100,11 @@ class AgentDiskStatusBar(NS.NSObject):
 
     @objc.python_method
     def build_menu(self):
-        menu = NS.NSMenu.alloc().initWithTitle_("AgentDisk")
+        menu = NS.NSMenu.alloc().initWithTitle_("DiskMori")
         menu.setAutoenablesItems_(False)
         menu.setDelegate_(self)
         header = menu.addItemWithTitle_action_keyEquivalent_("本机实时用量", None, "")
-        self.summary = AgentDiskSummary.alloc().initWithFrame_(((0, 0), SUMMARY_SIZE))
+        self.summary = DiskMoriSummary.alloc().initWithFrame_(((0, 0), SUMMARY_SIZE))
         self.summary.setAutoresizingMask_(NS.NSViewWidthSizable)
         header.setView_(self.summary)
         menu.addItem_(NS.NSMenuItem.separatorItem())
@@ -127,8 +127,8 @@ class AgentDiskStatusBar(NS.NSObject):
         self.compact_choice = action(menu, "仅显示图表", self, "toggleCompact:")
         self.compact_choice.setState_(self.compact)
         menu.addItem_(NS.NSMenuItem.separatorItem())
-        action(menu, "打开 AgentDisk", self, "openWindow:", "o")
-        action(menu, "退出 AgentDisk", NS.NSApplication.sharedApplication(), "terminate:", "q")
+        action(menu, "打开 DiskMori", self, "openWindow:", "o")
+        action(menu, "退出 DiskMori", NS.NSApplication.sharedApplication(), "terminate:", "q")
         self.item.setMenu_(menu)
 
         self.update_labels()
@@ -169,10 +169,10 @@ class AgentDiskStatusBar(NS.NSObject):
         if parts != self.parts:
             self.parts = parts
             button.setImage_(bar_image(parts))
-        label = "AgentDisk，" + titles[self.metric]
+        label = "DiskMori，" + titles[self.metric]
         if button.accessibilityLabel() != label:
             button.setAccessibilityLabel_(label)
-        tooltip = (f"AgentDisk　内存 {details['used']}（{details['memory']}）\n"
+        tooltip = (f"DiskMori　内存 {details['used']}（{details['memory']}）\n"
                    f"CPU {details['cpu']}　磁盘可用 {details['disk']}")
         if button.toolTip() != tooltip:
             button.setToolTip_(tooltip)
