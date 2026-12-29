@@ -25,7 +25,7 @@ const rows = computed(() => sourceKeys.map(key => {
   <section v-if="report" class="source-summary" aria-label="Agent 数据增长">
     <div class="section-heading">
       <h2>已扫描 <span>{{ size(total(report.sizes)) }}</span></h2>
-      <label v-if="report.complete && report.samples.length > 1" class="select-glass">
+      <label v-if="report.complete && report.samples.length > 1" class="select-field">
         <select v-model.number="period" aria-label="对比范围">
           <option :value="7">近 7 天</option>
           <option :value="3">近 3 天</option>

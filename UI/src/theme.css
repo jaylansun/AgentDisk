@@ -17,15 +17,10 @@
   --hint: light-dark(#687187,#a8b3c8);
   --accent: light-dark(#0063d6,#81bdff);
   --blue: light-dark(#1273f6,#499cff);
-  --blue-top: light-dark(#4fb4ff,#63c5ff);
   --mint: light-dark(#11b6ac,#2ec7be);
-  --mint-top: light-dark(#60dfbf,#7befcf);
   --purple: light-dark(#8854f5,#a478ff);
-  --purple-top: light-dark(#b18aff,#c499ff);
   --orange: light-dark(#f18130,#ff9659);
-  --orange-top: light-dark(#ffc054,#ffcd71);
   --neutral: light-dark(#dce3ed,#40495e);
-  --neutral-top: light-dark(#ecf0f7,#505a71);
   --bg: light-dark(#fff,#1e1e1e);
   --rail: light-dark(#f2f2f5,#2b2b2d);
   --line: light-dark(#172c5819,#e1ecff21);
@@ -33,7 +28,7 @@
   --selected: light-dark(#006af518,#348eff35);
   --control: light-dark(#fff,#39393b);
   --shade: light-dark(#0002,#0007);
-  --control-shadow: 0 1px 3px var(--line);
+  --control-shadow: 0 1px 2px light-dark(#14244714,#0003);
   --radius: 27px;
   --rail-width: clamp(194px, 21cqi, 229px);
   --gutter: clamp(24px, 3.1cqi, 42px);
@@ -111,15 +106,20 @@
   background: var(--bg);
   overflow: hidden;
 }
-.ad-stage .layout { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); min-height: 674px; background: var(--bg) }
+/* Keep positioned page content below the shared search and settings dialog. */
+.ad-stage .layout {
+  isolation: isolate;
+  display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); min-height: 674px; background: var(--bg);
+}
 .ad-stage .side {
   position: relative;
   padding: 0 12px 13px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--rail);
+  background: light-dark(#eff1f4db,#2b2b2de8);
 }
+.ad-stage.opaque .side { background: var(--rail) }
 .ad-stage .rail-top { height: 47px; padding: 0 2px 0 6px }
 .ad-stage .lights { display: flex; align-items: center; gap: 8px }
 .ad-stage .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5e57; box-shadow: inset 0 0 0 .6px #0002 }
@@ -140,12 +140,13 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: -1;
-  border-radius: 30px;
+  border-radius: 9px;
+  background: var(--selected);
   width: var(--selection-width, auto);
   margin-inline: auto;
   height: var(--row-height);
   transform: translateY(calc(var(--tab) * (100% + 4px)));
-  transition: transform .31s cubic-bezier(.23, .92, .36, 1.16);
+  transition: transform .18s ease-out;
 }
 .ad-stage .rail-link {
   position: relative;
@@ -153,7 +154,7 @@
   font-size: 14px;
   font-weight: 485;
   min-height: var(--row-height);
-  border-radius: 30px;
+  border-radius: 9px;
   padding: 7px 13px;
   width: 100%;
   white-space: nowrap;
@@ -166,14 +167,6 @@
   font-weight: 610;
   background: none;
 }
-.ad-stage nav::before {
-  background: var(--selected);
-}
-.ad-stage .glass-side nav::before {
-  background: light-dark(#ffffffba,#0004);
-  box-shadow: inset 0 1px 1px light-dark(#fffa,#fff5), var(--control-shadow);
-}
-.ad-stage .glass-side .rail-link[aria-current] { color: light-dark(#0057bb,#fff) }
 .ad-stage .rail-link[aria-current] svg { stroke-width: 2.05 }
 .ad-stage .rail-link small {
   margin-left: auto;
@@ -193,20 +186,21 @@
 .ad-stage .page-title .link-button { color: var(--sub); font-size: 12px; white-space: nowrap; gap: 5px }
 .ad-stage .page-title .link-button:hover { color: var(--accent) }
 .ad-stage .tools { display: flex; align-items: center; gap: 10px }
-.ad-stage .round, .ad-stage .pill, .ad-stage .select-glass {
+.ad-stage .tools :is(.round, .pill) { background: var(--rail); border: none }
+.ad-stage .tools :is(.round, .pill):hover:enabled { background: var(--selected) }
+.ad-stage .round, .ad-stage .pill, .ad-stage .select-field {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: var(--button-height);
-  border-radius: 100px;
+  border-radius: 10px;
   font-size: 13px;
   font-weight: 545;
   background: var(--control);
   white-space: nowrap;
   padding: 0 15px;
   border: .6px solid var(--line);
-  box-shadow: var(--control-shadow);
 }
 .ad-stage .round { width: var(--button-height); padding: 0 }
 .ad-stage .pill.primary {
@@ -218,12 +212,12 @@
   transform: scale(.95);
   box-shadow: none;
 }
-.ad-stage .pill.neutral:hover, .ad-stage .round:hover, .ad-stage .select-glass:hover { background-color: var(--rail) }
+.ad-stage .pill.neutral:hover, .ad-stage .round:hover, .ad-stage .select-field:hover { background-color: var(--rail) }
 .ad-stage .pill[aria-pressed=true] { color: var(--accent) }
 .ad-stage .pill.scanning { background: var(--rail); color: var(--accent); text-shadow: none }
-.ad-stage .select-glass { height: 29px; padding: 0; font-size: 12px; font-weight: 500 }
-.ad-stage .select-glass select { appearance: none; border-radius: inherit; padding: 2px 27px 2px 13px; height: 100%; width: 100% }
-.ad-stage .select-glass svg { position: absolute; right: 10px; pointer-events: none }
+.ad-stage .select-field { height: 29px; padding: 0; font-size: 12px; font-weight: 500 }
+.ad-stage .select-field select { appearance: none; border-radius: inherit; padding: 2px 27px 2px 13px; height: 100%; width: 100% }
+.ad-stage .select-field svg { position: absolute; right: 10px; pointer-events: none }
 .ad-stage .content { flex: 1; min-width: 0 }
 .ad-stage .status {
   min-height: 49px;
@@ -244,7 +238,7 @@
 .ad-stage .capacity:enabled:hover { color: var(--accent) }
 .ad-stage .capacity:disabled { opacity: 1 }
 .ad-stage .ring { box-shadow: none; display: grid; place-items: center; position: relative; width: 99px; flex: none; aspect-ratio: 1 }
-.ad-stage .ring svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 5px 6px #2e6eff0d) }
+.ad-stage .ring svg { width: 100%; height: 100%; overflow: visible }
 .ad-stage .ring path { transform-origin: center; transition: transform .24s, opacity .24s }
 .ad-stage .ring path.chosen { transform: scale(1.045) }
 .ad-stage .ring path.faded { opacity: .48 }
@@ -391,8 +385,6 @@
   justify-items: center;
   padding: clamp(22px, 10cqi, 98px) 16px 15px;
   background: light-dark(#24314a27,#06091360);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
 }
 .ad-stage .sheet {
   position: relative;
@@ -404,28 +396,15 @@
   max-height: 100%;
   min-height: 0;
   min-width: 0;
-  border-radius: 24px;
+  border-radius: 16px;
   padding: 21px;
-  background: var(--bg);
+  background: light-dark(#fafbfc,#262628);
   border: 1px solid var(--line);
   box-shadow: 0 18px 54px var(--shade);
 }
-.ad-stage .sheet-lens { position: absolute; pointer-events: none }
-/* WebKit can composite scrolling text above the document's SVG filter.
-   Freeze only the background scrollers. Hidden preserves their scroll offsets. */
+/* Keep the background scroll positions while the dialog is open. */
 .desktop .layout[inert] .workspace,
 .ad-stage .layout[inert] :is(.entry-list, .session-list, .member-list) { overflow: hidden }
-.ad-window:has(> .sheet-lens) > .layout { filter: var(--sheet-filter, none) }
-.ad-stage .sheet-lens + .shade {
-  background: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.ad-stage .sheet-lens + .shade .sheet {
-  border-color: light-dark(#fff9,#ffffff59);
-  box-shadow: inset 0 1px 1px #fff6, 0 12px 30px var(--shade), 0 0 0 200vmax #0002;
-}
-.ad-stage .sheet-lens.ready + .shade .sheet { background: transparent }
 .ad-stage .sheet > :not(.search-results) { flex-shrink: 0 }
 .ad-stage .sheet .close { background: var(--hover) }
 .ad-stage .sheet .close:hover { color: var(--ink) }
@@ -579,7 +558,7 @@
   .ad-stage .source-row .with-mark { gap: 6px }
   .ad-stage .source-line { grid-template-columns: minmax(115px,1fr) 62px 65px 12px; column-gap: 3px }
   .ad-stage .source-row .mark { width: 27px; height: 27px }
-  .ad-stage .select-glass { font-size: 11px }
+  .ad-stage .select-field { font-size: 11px }
   .ad-stage .status progress { width: 50px }
   .ad-stage .plan-item .mark { display: none }
   .ad-stage .sheet { padding: 16px }
@@ -608,7 +587,7 @@
 }
 @media (pointer: coarse) {
   #agentdisk-app .ad-stage { --row-height: 44px }
-  .ad-stage .side .rail-link, .ad-stage .pill, .ad-stage .select-glass, .ad-stage .round,
+  .ad-stage .side .rail-link, .ad-stage .pill, .ad-stage .select-field, .ad-stage .round,
   .ad-stage .link-button, .ad-stage .session-controls select, .ad-stage summary, .ad-stage .toggle-row { min-height: 44px }
   .ad-stage .round, .ad-stage .close, .ad-stage .tools .scan { min-width: 44px }
   .ad-stage .close { min-height: 44px }
@@ -617,10 +596,9 @@
   #agentdisk-app *, #agentdisk-app *::before { transition: none; animation: none }
   #agentdisk-app button:enabled:active, .ad-stage .ring path.chosen { transform: none }
 }
-.ad-stage.opaque .shade { -webkit-backdrop-filter: none; backdrop-filter: none }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .ad-stage { --sub: var(--ink); --line: var(--hint) }
-  .ad-stage .shade { -webkit-backdrop-filter: none; backdrop-filter: none }
+  .ad-stage .side { background: var(--rail) }
 }
 
 /* Real file names, progress and paged results. */
@@ -645,7 +623,7 @@
 .ad-stage .tab-group { padding: 3px; border-radius: 12px; background: var(--hover); gap: 3px }
 .ad-stage .tab-group button { padding: 4px 12px; border-radius: 10px; font-size: 13px }
 .ad-stage .tab-group [aria-pressed=true] { color: var(--ink); background: var(--control); box-shadow: var(--control-shadow) }
-.ad-stage .disk-tabs .select-glass { margin-right: auto }
+.ad-stage .disk-tabs .select-field { margin-right: auto }
 .ad-stage .crumbs { flex-wrap: wrap; gap: 5px; color: var(--sub); overflow-wrap: anywhere }
 .ad-stage .entry-list { overflow: auto; max-height: max(232px, 100svh - 344px) }
 .ad-stage .entry { border-bottom: .7px solid var(--line); gap: 4px }
@@ -900,7 +878,7 @@
 .ad-stage .app-row .app-size[data-ready=false] { font-size: 12px; color: var(--sub); font-weight: 450 }
 .ad-stage .app-row > svg:first-child { width: 27px }
 .ad-stage .sheet.settings-sheet { overflow-y: auto; overscroll-behavior: contain }
-.ad-stage .agent-settings .select-glass { max-width: 62% }
+.ad-stage .agent-settings .select-field { max-width: 62% }
 .ad-stage .agent-settings select { min-width: 0; text-overflow: ellipsis }
 .ad-stage .agent-settings details { margin-top: 7px; font-size: 13px }
 .ad-stage .agent-settings summary { color: var(--sub); padding: 3px 0; cursor: pointer }

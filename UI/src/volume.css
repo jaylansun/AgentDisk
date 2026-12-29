@@ -2,7 +2,7 @@
    live inside the same scrolling document, below that control. */
 .ad-stage .volume-shortcut {
   padding: 12px 15px; margin: 4px 0 8px; border: 1px solid var(--line); border-radius: 17px;
-  background: linear-gradient(110deg, light-dark(#2185ff0d,#2084fb1a), light-dark(#1aab9d08,#1eb8be0c));
+  background: light-dark(#f5f9ff,#222932);
 }
 .ad-stage :is(.volume-invite,.volume-head,.volume-stat,.volume-shortcuts,.volume-more,
               .volume-actions,.volume-controls,.volume-subhead,.volume-file,.volume-main) {
@@ -19,7 +19,7 @@
 .ad-stage .volume-invite div > span { display: block; font-size: 12px; margin-top: 3px; color: var(--sub) }
 .ad-stage .volume-invite .inspect-button {
   padding-inline: 14px; gap: 6px; white-space: nowrap; min-height: 34px;
-  background: var(--control); box-shadow: var(--control-shadow), inset 0 0 0 .7px var(--line);
+  background: var(--control); border: 1px solid var(--line);
 }
 .ad-stage .volume-invite .inspect-button:hover:enabled { background: var(--selected) }
 .ad-stage .volume-shortcuts { flex-wrap: wrap; gap: 6px 20px; margin: 10px 0 0 51px }
@@ -57,8 +57,7 @@
 }
 .ad-stage .live-row b { text-align: right }
 .ad-stage .volume-tabs { flex-wrap: wrap; gap: 5px; margin: 18px 0 9px }
-.ad-stage .volume-tabs .tab-group { border-radius: 16px }
-.ad-stage .volume-tabs .tab-group button { white-space: nowrap; border-radius: 13px; padding-block: 5px }
+.ad-stage .volume-tabs .tab-group button { white-space: nowrap; padding-block: 5px }
 .ad-stage .volume-row {
   display: grid; grid-template-columns: 35px minmax(144px,1fr) minmax(85px,1.2fr) 126px 16px;
   width: 100%; min-height: 61px; gap: 13px; align-items: center; padding-block: 9px; text-align: left;
@@ -82,7 +81,7 @@
 .ad-stage .volume-subhead b { color: var(--sub); font-size: 13px; font-weight: 500; margin-right: auto }
 .ad-stage .volume-context { color: var(--sub); font-size: 12px; margin: 3px 0 7px; line-height: 1.65 }
 .ad-stage .volume-controls { flex-wrap: wrap; margin: 7px 0 3px; color: var(--sub); font-size: 12px }
-.ad-stage .volume-controls .select-glass { color: var(--ink); max-width: 45% }
+.ad-stage .volume-controls .select-field { color: var(--ink); max-width: 45% }
 .ad-stage .volume-controls > span { flex: 1 }
 .ad-stage .volume-controls > .link-button { flex: none; margin-left: auto }
 .ad-stage .volume-controls label { display: inline-flex; align-items: center; gap: 7px }

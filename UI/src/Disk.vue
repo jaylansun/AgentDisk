@@ -98,7 +98,7 @@ function inspect(key: string) {
         <button :aria-pressed="largest" @click="show('', 'largest')">大文件</button>
         <button :aria-pressed="view === 'trends'" @click="show('', 'trends')">占用趋势</button>
       </div>
-      <label v-if="view === 'folders' && !parent" class="select-glass">
+      <label v-if="view === 'folders' && !parent" class="select-field">
         <select v-model="filter" aria-label="目录来源">
           <option value="all">全部来源</option><option value="codex">Codex</option>
           <option value="claude">Claude Code</option>

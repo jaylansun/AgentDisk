@@ -64,7 +64,7 @@
 }
 @container session (max-width: 580px) {
   .ad-stage .session-view .session-controls { gap: 6px }
-  .ad-stage .session-view .select-glass select { padding-inline: 9px 24px }
+  .ad-stage .session-view .select-field select { padding-inline: 9px 24px }
   .ad-stage .excerpt-toggle { margin: 0 0 0 auto }
   .ad-stage .session-dates { gap: 8px 16px }
   .ad-stage .session-dates dd { font-size: 12px }

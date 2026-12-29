@@ -58,7 +58,7 @@ onBeforeUnmount(cancel)
 <template>
   <section v-if="settings" class="menu-options agent-settings">
     <label class="toggle-row">清理计划分析
-      <span class="select-glass">
+      <span class="select-field">
         <select aria-label="清理计划分析" :value="settings.mode" :disabled="disabled" @change="configure">
           <option v-if="settings.mode === 'ask'" value="ask" disabled>{{ settings.once ? '仅本次授权' : '首次使用时询问' }}</option>
           <option value="local">仅本机规则</option>

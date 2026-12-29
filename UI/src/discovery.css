@@ -1,33 +1,14 @@
-/* Small glass surfaces keep the native toolbar and the trusted cleanup button independent. */
-.ad-stage .ring .capacity-glass {
-  --glass-card-shadow: 0 4px 10px #0a457018, inset 0 1px 2px #fff5;
-  position: absolute; inset: 12.8%; pointer-events: none; border-radius: 50%;
-  isolation: isolate; border-style: solid; border-color: light-dark(#ffffffa0,#ffffff40);
-}
-.ad-stage .capacity-glass:not([data-glass-ready]) {
-  background-color: light-dark(#ffffff25,#191c2325);
-  -webkit-backdrop-filter: blur(2px) saturate(1.5); backdrop-filter: blur(2px) saturate(1.5);
-}
 .ad-stage .cleanup-plan .review-heading { margin: 10px 0 8px; gap: 8px }
 .ad-stage .source-total { margin-left: auto; margin-right: 4px; color: var(--sub); font-size: 12px }
 .ad-stage .source-total b { font-weight: 540 }
 .ad-stage .cleanup-plan .analysis-line { margin: 7px 0 3px; padding-block: 10px }
 .ad-stage .view-switch { max-width: 100% }
 .ad-stage .view-switch[inert] { opacity: .65 }
-.ad-stage .plan-tabs {
-  display: inline-flex; position: relative; align-items: center; padding: 4px; gap: 2px;
-  border-radius: 24px; max-width: 100%; background: light-dark(#1828430e,#ffffff12);
+.ad-stage .plan-tabs { max-width: 100% }
+.ad-stage .plan-tabs button {
+  height: 31px; padding: 0 15px; color: var(--sub); font-weight: 520; white-space: nowrap;
 }
-.ad-stage .plan-tabs button, .ad-stage .plan-tabs [role=radio] {
-  position: relative; border-radius: 18px; height: 31px; padding: 0 15px; color: var(--sub);
-  font-weight: 520; font-size: 13px; display: inline-flex; align-items: center; justify-content: center;
-  -webkit-user-select: none; cursor: pointer; white-space: nowrap;
-}
-.ad-stage .plan-tabs :is([aria-checked=true],[aria-pressed=true],:hover) { color: var(--ink) }
-.ad-stage .plan-tabs .tab-highlight, .ad-stage .plain-tabs [aria-pressed=true] {
-  background-color: var(--control); box-shadow: 0 1px 4px light-dark(#16284e20,#0004), inset 0 1px 1px #ffffff12;
-}
-.ad-stage .plan-tabs .tab-highlight { border-radius: inherit }
+.ad-stage .plan-tabs button:is([aria-pressed=true],:hover) { color: var(--ink) }
 .ad-stage .suggestion {
   display: grid; grid-template-columns: 42px minmax(0, 1fr) 98px 92px; align-items: center;
   gap: 16px; min-height: 85px; padding: 15px 0;
@@ -56,14 +37,9 @@
 .ad-stage .insight-value small[class^=risk-] { color: var(--tone) }
 .ad-stage .inspect-button {
   display: inline-flex; color: var(--accent); font-size: 13px; font-weight: 550; gap: 3px;
-  border-radius: 20px; min-height: 32px; padding: 5px 10px; white-space: nowrap;
+  border-radius: 9px; min-height: 32px; padding: 5px 10px; white-space: nowrap;
   background: var(--selected);
 }
-.ad-stage .inspect-button[data-glass-host] {
-  box-shadow: 0 2px 5px light-dark(#13274318,#10101147), inset 0 0 0 1px light-dark(#1327430a,#ffffff14);
-  background-color: var(--control); position: relative; isolation: isolate;
-}
-.ad-stage .inspect-button[data-glass-host]:hover { color: var(--ink) }
 .ad-stage .inspect-button:hover { background: color-mix(in srgb, var(--accent) 17%, transparent) }
 .ad-stage .more-insights { display: flex; margin: 3px auto 8px }
 .ad-stage .more-insights[aria-expanded=true] svg { transform: rotate(180deg) }
@@ -127,14 +103,14 @@
   .ad-stage .insight-value strong { font-size: 14px }
   .ad-stage .insight-copy p { font-size: 12px }
   .ad-stage .insight-title h3 { font-size: 14px }
-  .ad-stage .plan-tabs button, .ad-stage .plan-tabs [role=radio] { padding: 0 12px }
+  .ad-stage .plan-tabs button { padding: 0 12px }
   .ad-stage .inspect-button { font-size: 12px; padding: 4px 8px; gap: 1px }
 }
 @container cleanup (max-width: 515px) {
   .ad-stage .source-total { display: none }
 }
 @container cleanup (max-width: 460px) {
-  .ad-stage .plan-tabs button, .ad-stage .plan-tabs [role=radio] { padding: 0 8px; font-size: 12px }
+  .ad-stage .plan-tabs button { padding: 0 8px; font-size: 12px }
   .ad-stage .suggestion { grid-template-columns: minmax(0, 1fr) 86px; align-items: start; gap: 4px 8px }
   .ad-stage .insight-icon { display: none }
   .ad-stage .insight-copy { grid-column: 1; grid-row: 1 / 3 }
@@ -201,7 +177,7 @@
 .ad-stage .picture-sample img { display: block; object-fit: contain; position: absolute; inset: 0; width: 100%; height: 100% }
 .ad-stage .picture-sample span, .ad-stage .picture-sample svg {
   position: absolute; left: 7px; bottom: 7px; font-size: 11px; padding: 3px 7px;
-  border-radius: 10px; background: #0e15279c; color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px)
+  border-radius: 10px; background: #0e1527ce; color: #fff
 }
 .ad-stage .picture-sample svg { inset: 7px 7px auto auto; width: 24px; height: 24px; padding: 4px; opacity: 0 }
 .ad-stage .picture-sample:is(:hover,:focus-visible) svg { opacity: 1 }
@@ -225,7 +201,7 @@
   width: min(780px, 88vw); max-height: 88vh; border: 1px solid var(--line); color: var(--ink);
   border-radius: 20px; padding: 0 16px; box-shadow: 0 18px 55px #0004; background: var(--bg); margin: auto;
 }
-.ad-stage .picture-viewer::backdrop { background: #0b112364; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px) }
+.ad-stage .picture-viewer::backdrop { background: #0b11239c }
 .ad-stage .picture-viewer header, .ad-stage .picture-viewer footer { display: flex; align-items: center; gap: 12px; min-height: 50px }
 .ad-stage .picture-viewer header b { margin-right: auto; font-size: 14px }
 .ad-stage .picture-viewer .enlarged { display: grid; place-items: center; height: min(60vh, 540px); background: var(--hover); border-radius: 10px }
@@ -250,9 +226,9 @@
   .ad-stage .frame-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .ad-stage .frame-pages { margin-left: auto }
 }
-.ad-stage.opaque .picture-viewer::backdrop { background: #0b1123b0; -webkit-backdrop-filter: none; backdrop-filter: none }
+.ad-stage.opaque .picture-viewer::backdrop { background: #0b1123b0 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .ad-stage .picture-viewer::backdrop, .ad-stage .picture-sample span, .ad-stage .picture-sample svg {
-    background: #0b1123db; -webkit-backdrop-filter: none; backdrop-filter: none
+    background: #0b1123db
   }
 }

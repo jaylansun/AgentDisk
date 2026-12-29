@@ -1,7 +1,6 @@
 import { createApp } from 'vue'
 import App from './App.vue'
-import '@thegw/liquidglass-vue/style.css'
-import './glass.css'
+import './theme.css'
 import './discovery.css'
 import './volume.css'
 import './workspace.css'

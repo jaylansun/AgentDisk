@@ -7,7 +7,7 @@ import { categories } from './volume'
 import { desktop } from './native'
 import StorageRing from './StorageRing.vue'
 
-defineProps<{ safe?: Amount, enabled: boolean, glass: boolean, common?: number }>()
+defineProps<{ safe?: Amount, enabled: boolean, common?: number }>()
 const emit = defineEmits<{ disk: [source: Scope], clean: [], safe: [] }>()
 const parts = computed<Slice[]>(() => {
   const disk = diskReport.value, drive = volume.value
@@ -28,7 +28,7 @@ function inspect(key: string) {
 
 <template>
   <section class="overview" aria-label="清理概览">
-    <StorageRing v-if="volume" :glass="glass" :distribution="parts" :capacity="volume.total"
+    <StorageRing v-if="volume" :distribution="parts" :capacity="volume.total"
       :used="volume.total - volume.free" @choose="inspect"/>
     <div class="overview-stats">
       <p v-if="cleaning" class="summary-title" role="status">清理中 {{ cleaning.done }} / {{ cleaning.count }}</p>

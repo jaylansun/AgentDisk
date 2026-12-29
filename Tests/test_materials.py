@@ -1,4 +1,4 @@
-"""API selection tests. Actual AppKit rendering is checked in desktop_smoke."""
+"""Sidebar and control construction. Rendering is exercised in desktop_smoke."""
 
 import unittest
 from unittest.mock import Mock, patch
@@ -12,66 +12,45 @@ class MaterialTests(unittest.TestCase):
         self.workspace.accessibilityDisplayShouldReduceTransparency.return_value = False
         self.workspace.accessibilityDisplayShouldIncreaseContrast.return_value = False
 
-    @patch.object(materials, "glass_class")
-    def test_accessibility_takes_priority(self, resolve):
+    def test_accessibility_takes_priority(self):
+        self.assertEqual(materials.material_mode(False, self.workspace), "vibrancy")
         self.assertEqual(materials.material_mode(True, self.workspace), "solid")
         self.workspace.accessibilityDisplayShouldReduceTransparency.return_value = True
         self.assertEqual(materials.material_mode(False, self.workspace), "solid")
         self.workspace.accessibilityDisplayShouldReduceTransparency.return_value = False
         self.workspace.accessibilityDisplayShouldIncreaseContrast.return_value = True
         self.assertEqual(materials.material_mode(False, self.workspace), "solid")
-        resolve.assert_not_called()
 
     @patch.object(materials, "NS")
-    def test_old_system_or_missing_api_uses_vibrancy(self, kit):
-        available = kit.NSProcessInfo.processInfo().isOperatingSystemAtLeastVersion_
-        available.return_value = False
-        self.assertEqual(materials.material_mode(False, self.workspace), "vibrancy")
-        available.assert_called_once_with((26, 0, 0))
-        kit.NSClassFromString.assert_not_called()
-        available.return_value = True
-        kit.NSClassFromString.return_value = None
-        self.assertEqual(materials.material_mode(False, self.workspace), "vibrancy")
-        kit.NSClassFromString.return_value = Mock()
-        kit.NSClassFromString.return_value.instancesRespondToSelector_.return_value = False
-        self.assertEqual(materials.material_mode(False, self.workspace), "vibrancy")
-
-    @patch.object(materials, "NS")
-    def test_glass_follows_the_selection_and_leaves_the_sidebar_flush(self, kit):
+    def test_only_the_sidebar_samples_the_window_background(self, kit):
         controls = Mock()
-        backdrop = materials.surface(controls, "liquid", sidebar=True)
+        backdrop = materials.sidebar(controls, materials.material_mode(False, self.workspace))
         self.assertIs(backdrop, kit.NSVisualEffectView.alloc().initWithFrame_.return_value)
+        backdrop.setMaterial_.assert_called_once_with(kit.NSVisualEffectMaterialSidebar)
         backdrop.setBlendingMode_.assert_called_once_with(kit.NSVisualEffectBlendingModeBehindWindow)
         backdrop.addSubview_.assert_called_once_with(controls)
         controls.setFrame_.assert_called_once_with(backdrop.bounds())
         kit.NSClassFromString.assert_not_called()
 
-        frame = Mock()
-        frame.size.height = 38
-        selection = materials.sidebar_selection(frame, "liquid")
-        kit.NSClassFromString.assert_called_once_with("NSGlassEffectView")
-        glass = kit.NSClassFromString.return_value.alloc()
-        glass.initWithFrame_.assert_called_once_with(frame)
-        self.assertIs(selection, glass.initWithFrame_.return_value)
-        selection.setCornerRadius_.assert_called_once_with(19)
-        selection.setTintColor_.assert_not_called()
+    @patch.object(materials, "NS")
+    def test_solid_sidebar_does_not_create_an_effect_view(self, kit):
+        controls = Mock()
+        rail = materials.sidebar(controls, "solid")
+        self.assertIs(rail, kit.NSBox.alloc().initWithFrame_.return_value)
+        rail.setFillColor_.assert_called_once_with(kit.NSColor.windowBackgroundColor())
+        rail.setCornerRadius_.assert_called_once_with(0)
+        rail.addSubview_.assert_called_once_with(controls)
+        kit.NSVisualEffectView.alloc.assert_not_called()
 
     @patch.object(materials, "NS")
-    def test_supported_api_receives_the_controls_as_content(self, kit):
-        glass, container = Mock(), Mock()
-        kit.NSClassFromString.side_effect = {
-            "NSGlassEffectView": glass, "NSGlassEffectContainerView": container,
-        }.__getitem__
-        mode = materials.material_mode(False, self.workspace)
-        self.assertEqual(mode, "liquid")
-        control, group = Mock(), Mock()
-        control.frame().size.height = 38
-        effect = materials.surface(control, mode)
-        self.assertIs(effect, glass.alloc().initWithFrame_.return_value)
-        effect.setCornerRadius_.assert_called_once_with(19)
-        effect.setContentView_.assert_called_once_with(control)
-        effect.setTintColor_.assert_not_called()
-        wrapper = materials.action_group(group, mode)
-        self.assertIs(wrapper, container.alloc().initWithFrame_.return_value)
-        wrapper.setContentView_.assert_called_once_with(group)
+    def test_selection_and_toolbar_are_flat_controls_on_all_systems(self, kit):
+        frame, button = Mock(), Mock()
+        selection = materials.sidebar_selection(frame)
+        selection.setCornerRadius_.assert_called_once_with(9)
+        selection.setBorderWidth_.assert_called_once_with(0)
+        control = materials.toolbar_control(button)
+        control.addSubview_.assert_called_once_with(button)
+        button.setFrame_.assert_called_once_with(control.bounds())
+        button.setAutoresizingMask_.assert_called_once_with(materials.STRETCH)
         kit.NSVisualEffectView.alloc.assert_not_called()
+        kit.NSClassFromString.assert_not_called()

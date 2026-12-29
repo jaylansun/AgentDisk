@@ -20,7 +20,6 @@ import Review from './Review.vue'
 import SearchField from './SearchField.vue'
 import Sessions from './Sessions.vue'
 import SessionTime from './SessionTime.vue'
-import SheetLens from './SheetLens.vue'
 import { listenToMac, reportState, type Material, type MenuOptions } from './native'
 
 const props = defineProps<{ desktop: boolean }>()
@@ -41,10 +40,6 @@ const themes = [
 ] as const
 const theme = ref<typeof themes[number]['key']>('auto')
 const opaque = ref(false)
-const solidPreference = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)')
-const solid = ref(solidPreference.matches)
-function updateMaterial() { solid.value = solidPreference.matches }
-const glass = computed(() => !solid.value && !opaque.value && material.value !== 'solid')
 const compact = ref(false)
 const page = ref<Page>('plan')
 const review = ref<InstanceType<typeof Review>>()
@@ -177,7 +172,6 @@ if (props.desktop) {
 }
 let timer: number | undefined
 onMounted(() => {
-  solidPreference.addEventListener('change', updateMaterial)
   window.addEventListener('keydown', handleKeys)
   if (!connected) return
   void start()
@@ -187,7 +181,6 @@ onMounted(() => {
   }, 15000)
 })
 onBeforeUnmount(() => {
-  solidPreference.removeEventListener('change', updateMaterial)
   window.clearInterval(timer)
   window.removeEventListener('focus', refreshVolume)
   window.removeEventListener('keydown', handleKeys)
@@ -198,7 +191,7 @@ onBeforeUnmount(() => {
   <div class="ad-stage" :class="[{ desktop, opaque }, theme]">
     <div class="ad-window" :class="{ compact }">
       <div class="layout" :inert="!!modal">
-        <aside v-if="!desktop" class="side" :class="{ 'glass-side': glass }" aria-label="AgentDisk 侧栏">
+        <aside v-if="!desktop" class="side" aria-label="AgentDisk 侧栏">
           <div class="rail-top pywebview-drag-region">
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
             <button class="sidebar-toggle" :aria-label="compact ? '展开侧栏' : '收起侧栏'"
@@ -245,7 +238,7 @@ onBeforeUnmount(() => {
             <div v-if="!connected" class="empty"><Mark kind="app"/>请在 AgentDisk Mac 应用中查看本机数据</div>
             <ActivityLog v-else-if="page === 'history'"/>
             <Review v-else-if="page === 'plan'" ref="review" :source="cleanupSource"
-              :glass="glass" @sessions="viewSessions" @volume="openVolume"
+              @sessions="viewSessions" @volume="openVolume"
               @projects="openProjects" @apps="openApplication"
               @reviewed="cleaned" @disk="(scope, view) => go('disk', scope, view)">
               <div v-if="notice" role="alert" class="notice">
@@ -291,7 +284,6 @@ onBeforeUnmount(() => {
           </footer>
         </main>
       </div>
-      <SheetLens v-if="modal && sheet && glass" :sheet="sheet"/>
       <div v-if="modal" class="shade" @click.self="closeModal">
         <section ref="sheet" class="sheet" :class="{ 'settings-sheet': modal === 'settings' }" role="dialog" aria-modal="true"
           :aria-label="modal === 'settings' ? '设置' : '搜索会话'">
@@ -307,10 +299,9 @@ onBeforeUnmount(() => {
             </div>
             <label class="toggle-row">降低透明度<input v-model="opaque" role="switch" type="checkbox"></label>
             <p class="secondary" role="status">
-              <template v-if="!desktop">浏览器只预览布局和弹层折射。系统窗口材质仅在 Mac 应用中可用。</template>
-              <template v-else-if="material === 'liquid'">侧栏选中项和工具按钮使用 macOS 原生 Liquid Glass。</template>
-              <template v-else-if="material === 'vibrancy'">侧栏实时模糊窗口背后的内容，选中项随页面切换。原生 Liquid Glass 需要 macOS 26 或更高版本。</template>
-              <template v-else-if="material === 'solid'">{{ opaque ? '已关闭窗口透光。' : '系统辅助功能已关闭窗口透光。' }}</template>
+              <template v-if="opaque">侧栏已使用不透明背景。</template>
+              <template v-else-if="material === 'solid'">系统辅助功能已关闭侧栏透明效果。</template>
+              <template v-else>仅侧栏使用半透明背景。</template>
             </p>
             <template v-if="connected">
               <label class="toggle-row">跟踪空间变化

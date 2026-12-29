@@ -25,7 +25,7 @@ from App.chrome import PAGES
 from sample_data import project_samples, registered_job
 from sample_data import (install_peers, age_tree, put, CACHE, ROTATION, app_bundle, app_data, old_task,
                          disk_samples, populate, native_sessions, picture_samples, sessions, title_index)
-from App.materials import SidebarSelection, material_mode
+from App.materials import material_mode
 from App.preview import WINDOW_BUTTONS, create_preview
 from App.statusbar import METRICS
 
@@ -77,58 +77,8 @@ def bitmap_patch(window, x, y, width, height):
     return result.result(timeout=6)
 
 
-def check_optics(window):
-    """Probe a small patch of this test's web document. No desktop access."""
-    js = lambda script: evaluate(window, script)
-    x, y = js("""(() => {
-      const sheet = document.querySelector('.sheet')
-      sheet.style.animation = 'none'
-      const x = sheet.offsetLeft, y = sheet.offsetTop + 60
-      const strip = document.createElement('div')
-      strip.id = 'optics-test'
-      strip.style.cssText = 'position:absolute;z-index:10;background:white;width:90px;height:70px'
-      strip.style.left = x - 30 + 'px'
-      strip.style.top = y - 30 + 'px'
-      const edge = document.createElement('div')
-      edge.style.cssText = 'position:absolute;inset:0 0 0 37px;background:black'
-      strip.append(edge)
-      document.querySelector('.layout').append(strip)
-      return [x, y]
-    })()""")
-
-    def sample():
-        bitmap = bitmap_patch(window, x - 12, y - 4, 40, 8)
-        scale = bitmap.pixelsWide() / 40
-        values = []
-        for offset in (-9, 2, 18):
-            pixel = bitmap.colorAtX_y_(int((offset + 12) * scale), bitmap.pixelsHigh() // 2)
-            values.append(round(255 * pixel.colorUsingColorSpace_(NS.NSColorSpace.sRGBColorSpace()).redComponent()))
-        return values
-
-    # Keep blur, controls, color scheme and content unchanged between samples.
-    # Only vary the refraction strength. At +2 px the bent ray reaches the black
-    # half of the strip. The white control point outside the lens must not move.
-    try:
-        # An feImage can still be decoding on WebKit's first paint. A softened
-        # black control patch signals filter readiness independently of bending.
-        deadline = time.monotonic() + 3
-        bent = sample()
-        while bent[2] == 0 and time.monotonic() < deadline:
-            time.sleep(.04)
-            bent = sample()
-        assert bent[2] > 0, "Sheet filter did not finish rendering"
-        js("document.querySelector('feDisplacementMap').setAttribute('scale', '0')")
-        flat = sample()
-        print("Sheet pixels (outside, just inside, center)", bent, flat)
-        assert abs(bent[0] - flat[0]) < 5 and flat[0] > 170, "Outside region changed"
-        assert flat[1] - bent[1] > 90, "No measurable edge refraction"
-        assert abs(bent[2] - flat[2]) < 6, "Flat center changed"
-    finally:
-        js("document.querySelector('#optics-test')?.remove()")
-
-
 def check_search_surface(window):
-    """Fine stripes simulate text strokes behind the rim and the search field."""
+    """Fine stripes simulate text strokes behind the sheet and the search field."""
     js = lambda script: evaluate(window, script)
     x, y, w, h = js("""(() => {
       const s = document.querySelector('.sheet')
@@ -154,12 +104,12 @@ def check_search_surface(window):
             return max(pixels) - min(pixels)
 
         assert contrast(-30, 78) > .55, "Missing control stripes outside search"
-        assert contrast(3, 78) < .20, "Sharp text exposed at the refracted edge"
+        assert contrast(3, 78) < .03, "Background visible at the sheet edge"
         assert contrast(w - 95, 76) < .06, "Search field is transparent"
         if expanded:
-            assert contrast(9, h - 55) < .20, "Results exposed background text"
+            assert contrast(9, h - 55) < .03, "Results exposed background text"
         else:
-            assert contrast(9, h - 55) > .55, "Old filter left a blurred rectangle"
+            assert contrast(9, h - 55) > .55, "Old results still cover the page"
 
     def verify(expanded):
         deadline = time.monotonic() + 3
@@ -170,12 +120,7 @@ def check_search_surface(window):
             if time.monotonic() >= deadline:
                 raise AssertionError("Search results did not change height")
             time.sleep(.04)
-        # Test both the first visible frame and the decoded, transparent lens.
-        surface(expanded)
-        while not js("!!document.querySelector('.sheet-lens.ready')"):
-            if time.monotonic() >= deadline:
-                raise AssertionError("Search filter did not become ready")
-            time.sleep(.04)
+        # Check each resize immediately, including the now uncovered area.
         surface(expanded)
 
     def search(value):
@@ -275,7 +220,8 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         })()""" % selector)
         click("search")
         expect(selector + " behind search", lambda: js("""
-          !!document.querySelector('.sheet-lens.ready') && !!document.querySelector('.search-results .file-row')
+          getComputedStyle(document.querySelector('.layout')).filter === 'none' &&
+          !!document.querySelector('.search-results .file-row')
         """))
         x, y, direction, bottom = js("""(() => {
           const sheet = document.querySelector('.sheet').getBoundingClientRect()
@@ -286,7 +232,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         })()""")
         assert y + 12 < bottom, selector + " probe must overlap the search sheet"
 
-        def glass(chrome):
+        def opaque_search(chrome):
             # WKWebView.takeSnapshot can omit independently composited layers.
             # Read only this test's own synthetic window, never the desktop.
             image = Quartz.CGWindowListCreateImage(
@@ -302,11 +248,11 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
             outside = [p.greenComponent() for p in colors(-28)]
             inside = colors(15)
             green = [p.greenComponent() for p in inside]
-            # Cyan must remain visible inside the sheet, with no sharp stripes.
-            return (max(outside) - min(outside) > .55 and max(green) - min(green) < .10
-                    and min(green) - max(p.redComponent() for p in inside) > .20)
+            # The cyan and black control stripes must stop at the sheet.
+            return (max(outside) - min(outside) > .55 and max(green) - min(green) < .03
+                    and all(abs(p.greenComponent() - p.redComponent()) < .03 for p in inside))
 
-        native(selector + " retains color without text strokes", glass)
+        native(selector + " hidden by the search panel", opaque_search)
         js("document.querySelector('.sheet .close').click()")
         native(selector + " unblocked", lambda c: not c.state["modal"])
         assert js("""(() => {
@@ -493,29 +439,28 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                 layer = effect.layer()
                 return (isinstance(effect, NS.NSVisualEffectView)
                         and effect.blendingMode() == NS.NSVisualEffectBlendingModeBehindWindow
-                        and effect.material() == NS.NSVisualEffectMaterialPopover
+                        and effect.material() == NS.NSVisualEffectMaterialSidebar
                         and effect.state() == NS.NSVisualEffectStateActive
                         and effect.alphaValue() == 1 and effect.maskImage() is None
                         and (layer is None or layer.borderWidth() == layer.cornerRadius() == 0)
                         and c.buttons["plan"].superview().superview() == effect)
             native("single edge-to-edge sidebar backdrop", check_material)
-        if baseline == "liquid":
-            native("actual glass content", lambda c:
-                   c.selection.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
-                   and c.selection.cornerRadius() == 19
-                   and c.actions.isKindOfClass_(NS.NSClassFromString("NSGlassEffectContainerView"))
-                   and all(any(view.isKindOfClass_(NS.NSClassFromString("NSGlassEffectView"))
-                               and view.contentView() == c.buttons[key]
-                               for view in c.actions.contentView().subviews())
-                           for key in ("search", "scan")))
-        elif baseline == "vibrancy":
-            native("highlight and toolbar blending", lambda c:
-                   isinstance(c.selection, SidebarSelection) and c.selection.hitTest_((12, 12)) is None
-                   and c.buttons["scan"].superview().blendingMode() == NS.NSVisualEffectBlendingModeWithinWindow)
+
+        def flat_controls(c):
+            boxes = list(c.actions.subviews())
+            return (isinstance(c.selection, NS.NSBox) and c.selection.cornerRadius() == 9
+                    and c.selection.borderWidth() == 0 and len(boxes) == 2
+                    and all(isinstance(box, NS.NSBox) and box.cornerRadius() == 10
+                            and box.borderWidth() == 0 and box.fillColor().alphaComponent() == 1
+                            for box in boxes)
+                    and all(any(c.buttons[key].isDescendantOf_(box) for box in boxes)
+                            for key in ("search", "scan")))
+
+        native("flat navigation and toolbar", flat_controls)
 
         expect("no backdrop or web chrome", lambda: js("""
           !!document.querySelector('.desktop .toolbar.pywebview-drag-region') &&
-          !document.querySelector('.tide, .lights, .side, .tools') &&
+          !document.querySelector('.lights, .side, .tools, canvas, feDisplacementMap') &&
           getComputedStyle(document.querySelector('.ad-window')).backgroundImage === 'none'
         """))
         expect("no horizontal overflow", lambda: js("document.documentElement.scrollWidth <= innerWidth"))
@@ -529,28 +474,29 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         click("settings")
         native("modal blocking", lambda c: c.state["modal"] and c.actions.isHidden()
                and not c.buttons["plan"].isEnabled())
-        if baseline != "solid":
-            expect("refraction active", lambda: js("!!document.querySelector('.sheet-lens.ready feImage')"))
-            check_optics(window)
-            checks.append("pixel displacement")
-            js("document.querySelectorAll('.theme-options button')[1].click()")
-            native("light appearance", lambda c: c.window.appearance().name() == NS.NSAppearanceNameAqua)
-            js("document.querySelector('.close').click()")
-            native("close settings", lambda c: not c.state["modal"])
-            click("search")
-            expect("light results loaded", lambda: js("!!document.querySelector('.search-results button')"))
-            check_search_surface(window)
-            checks.append("light search rim, field and resized sheet")
-            js("document.querySelector('.close').click()")
-            native("clear search filter", lambda c: not c.state["modal"])
-            click("settings")
-            expect("reopen settings", lambda: js("!!document.querySelector('.theme-options')"))
+        expect("opaque settings without document filters", lambda: js("""
+          !document.querySelector('feDisplacementMap') &&
+          getComputedStyle(document.querySelector('.layout')).filter === 'none' &&
+          getComputedStyle(document.querySelector('.sheet')).backgroundColor.startsWith('rgb(')
+        """))
+        js("document.querySelectorAll('.theme-options button')[1].click()")
+        native("light appearance", lambda c: c.window.appearance().name() == NS.NSAppearanceNameAqua)
+        js("document.querySelector('.close').click()")
+        native("close settings", lambda c: not c.state["modal"])
+        click("search")
+        expect("light results loaded", lambda: js("!!document.querySelector('.search-results button')"))
+        check_search_surface(window)
+        checks.append("light search field and resized sheet")
+        js("document.querySelector('.close').click()")
+        native("clear search filter", lambda c: not c.state["modal"])
+        click("settings")
+        expect("reopen settings", lambda: js("!!document.querySelector('.theme-options')"))
         js("document.querySelectorAll('.theme-options button')[2].click()")
         native("appearance sync", lambda c: c.window.appearance() and c.window.appearance().name() == NS.NSAppearanceNameDarkAqua)
         js("document.querySelector('[role=switch]').click()")
         native("opaque fallback", lambda c: c.mode == 'solid' and isinstance(c.sidebar, NS.NSBox)
                and isinstance(c.selection, NS.NSBox))
-        expect("optics disabled", lambda: js("!document.querySelector('.sheet-lens')"))
+        native("flat controls with transparency disabled", flat_controls)
         js("document.querySelector('[role=switch]').click()")
         native("restore material", lambda c: c.mode == baseline)
         expect("menu preferences", lambda: js("document.querySelectorAll('.menu-options input:checked').length") == 2)
@@ -570,7 +516,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         native("unblocked", lambda c: c.buttons["plan"].isEnabled() and not c.actions.isHidden())
         click("toggle")
         native("compact sidebar", lambda c: c.compact and c.web.frame().origin.x == c.sidebar.frame().size.width < 100)
-        native("flush sidebar with circular selection", lambda c: flush_sidebar(c) and c.selection.frame().size.height == 38)
+        native("flush sidebar with compact selection", lambda c: flush_sidebar(c) and c.selection.frame().size.height == 38)
         native("centered compact icons", lambda c: all(
             b.frame().origin.x + b.frame().size.width / 2 == c.sidebar.frame().size.width / 2
             and not b.title() for key, b in c.buttons.items() if key in (*PAGES, "settings")))
@@ -588,15 +534,13 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         js("document.querySelector('.inspector button.pill').click()")
         expect("persist mark", lambda: js("document.querySelector('.inspector button.pill').textContent.trim()") == "已保留")
         expect("real session file", lambda: js("document.querySelector('.member-list').textContent.includes('rollout-')"))
-        if baseline != "solid":
-            check_scrolling_search(".session-list")
-            check_scrolling_search(".member-list")
+        check_scrolling_search(".session-list")
+        check_scrolling_search(".member-list")
         click("search")
         expect("native search", lambda: js("document.activeElement?.type") == "search")
-        if baseline != "solid":
-            expect("search results loaded", lambda: js("!!document.querySelector('.search-results button')"))
-            check_search_surface(window)
-            checks.append("dark search rim, field and resized sheet")
+        expect("search results loaded", lambda: js("!!document.querySelector('.search-results button')"))
+        check_search_surface(window)
+        checks.append("dark search field and resized sheet")
         js("""(() => {
           const input = document.querySelector('.search-box input')
           input.value = '87654321'
@@ -610,7 +554,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect("preserved session", lambda: js("document.querySelector('.inspector button.pill').innerText.includes('已保留')"))
         native("badge counts only safe files", lambda c: c.badge.stringValue() == "1")
         click("plan")
-        js("document.querySelectorAll('.plan-tabs [role=radio], .plan-tabs button')[2].click()")
+        js("document.querySelectorAll('.plan-tabs button')[2].click()")
         expect("collapsed risk tiers", lambda: js("""
           document.querySelector('.risk-list').offsetHeight > 0 && document.querySelectorAll('.risk-header').length === 4
         """))
@@ -684,8 +628,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         click("apps")
         expect("only fixture application", lambda: js("document.querySelectorAll('.app-row').length") == 1)
         expect("workspace app icon", lambda: js("document.querySelector('.app-row img')?.naturalWidth") == 64)
-        if baseline != "solid":
-            check_scrolling_search(".apps-view")
+        check_scrolling_search(".apps-view")
         js("document.querySelector('.app-row').click()")
         expect("user app files, none checked", lambda: js("""
           document.querySelectorAll('.apps-view input').length === 4 &&
@@ -742,10 +685,9 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         expect("Codex uninstall rejected", lambda: js("document.body.innerText.includes('未移动任何文件')"))
         assert (chatgpt / "Contents/Info.plist").is_file() and (home / ".codex/config.toml").is_file()
         js("document.querySelector('.notice button').click()")
-        if baseline != "solid":
-            click("history")
-            expect("scan history", lambda: js("!!document.querySelector('.log .file-row')"))
-            check_scrolling_search(".log")
+        click("history")
+        expect("scan history", lambda: js("!!document.querySelector('.log .file-row')"))
+        check_scrolling_search(".log")
         click("disk")
         expect("root drilldown", lambda: js("!!document.querySelector('.entry button:enabled')"))
         js("document.querySelector('.entry .file-row:enabled').click()")
@@ -759,8 +701,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
               r.left === cells[0].left && r.right === cells[0].right)
           })
         """))
-        if baseline != "solid":
-            check_scrolling_search(".entry-list")
+        check_scrolling_search(".entry-list")
         original = DiskIndex.scan
 
         def pause(catalog):
@@ -796,18 +737,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                     const r = el.getBoundingClientRect()
                     if (!r.width) return true
                     if (r.left < 0 || r.right > innerWidth + .5) return false
-                    const shadow = el.querySelector(':scope > canvas[aria-hidden=true]')
-                    if (!shadow || !el.matches('button[data-glass-host]')) return el.scrollWidth <= el.clientWidth + 2
-                    // The glass canvas includes the shadow outside the button.
-                    // Check every visible label and icon against the hit area.
-                    if (getComputedStyle(shadow).pointerEvents !== 'none') return false
-                    const range = document.createRange()
-                    return [...el.childNodes].every(node => {
-                      if (node === shadow || node.nodeType === Node.COMMENT_NODE) return true
-                      range.selectNodeContents(node)
-                      const boxes = node instanceof Element ? [node.getBoundingClientRect()] : [...range.getClientRects()]
-                      return boxes.every(b => !b.width || (b.left >= r.left - .5 && b.right <= r.right + .5))
-                    })
+                    return el.scrollWidth <= el.clientWidth + 2
                   })
               })()
             """))
@@ -818,7 +748,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         click("plan")
         native("one click available again", lambda c: c.buttons["quick"].isEnabled())
         expect("minimum window alignment", quick_aligned)
-        js("document.querySelectorAll('.plan-tabs [role=radio], .plan-tabs button')[2].click()")
+        js("document.querySelectorAll('.plan-tabs button')[2].click()")
         expect("visible risk review", lambda: js("document.querySelector('.risk-list').offsetHeight > 0"))
         js("document.querySelector('.tier-protected .risk-header').click()")
         expect("read-only retained files", lambda: js("!!document.querySelector('.retained-row')"))
@@ -1255,7 +1185,7 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
         initial = js(positions)
         assert "-1" not in initial
         for index, selector in [(1, ".space-usage"), (2, ".risk-list"), (0, ".suggestions")]:
-            js(f"document.querySelectorAll('.plan-tabs [role=radio], .plan-tabs button')[{index}].click()")
+            js(f"document.querySelectorAll('.plan-tabs button')[{index}].click()")
             expect("home tab " + selector, lambda: js(f"!!document.querySelector('{selector}')?.offsetHeight"))
             assert js(positions) == initial
         bridge = window.data_bridge

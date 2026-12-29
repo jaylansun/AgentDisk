@@ -296,17 +296,6 @@ test('dark compact workspace layouts keep the interactive columns inside the vie
           const rect = n.getBoundingClientRect()
           if (!rect.width) return false
           if (rect.left < r.left - 1 || rect.right > r.right + 1) return true
-          const shadow = n.querySelector(':scope > canvas[aria-hidden=true]')
-          if (shadow && n.matches('button[data-glass-host]')) {
-            if (getComputedStyle(shadow).pointerEvents !== 'none') return true
-            const range = document.createRange()
-            return [...n.childNodes].some(child => {
-              if (child === shadow || child.nodeType === Node.COMMENT_NODE) return false
-              range.selectNodeContents(child)
-              const boxes = child instanceof Element ? [child.getBoundingClientRect()] : [...range.getClientRects()]
-              return boxes.some(b => b.width && (b.left < rect.left - 1 || b.right > rect.right + 1))
-            })
-          }
           return !n.matches('.truncate') && n.scrollWidth > n.clientWidth + 2
         }).map(n => n.className + ' ' + n.textContent?.slice(0, 20))
       })

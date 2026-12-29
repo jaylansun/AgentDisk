@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { GlassTabs } from '@thegw/liquidglass-vue'
 import type { Suggestion } from './insights'
 import Suggestions from './Suggestions.vue'
 import SpaceUsage from './SpaceUsage.vue'
@@ -28,7 +27,7 @@ import type { Growth } from './model'
 import DiskShortcut from './DiskShortcut.vue'
 import type { DiskLanding } from './volume'
 
-const props = defineProps<{ source: Scope, glass: boolean }>()
+const props = defineProps<{ source: Scope }>()
 const emit = defineEmits<{ reviewed: [result: MoveOutcome], sessions: [scope: Scope, subset: Subset],
   projects: [tab: 'dev' | 'tasks' | 'jobs', focus?: string], apps: [focus: string],
   disk: [scope: Scope, view?: DiskView], volume: [target: DiskLanding] }>()
@@ -100,8 +99,8 @@ function navigate(target: string, item?: Purpose, preserveScroll = false) {
   home.value?.closest('.workspace')?.scrollTo(0, 0)
   home.value?.closest('.content')?.scrollTo(0, 0)
 }
-function switchTab(value: string | null) {
-  if (value && value !== view.value && tabs.some(t => t.value === value)) navigate(value, undefined, primaryView.value)
+function switchTab(value: string) {
+  if (value !== view.value) navigate(value, undefined, primaryView.value)
 }
 function openRisk(level: RiskLevel, hasOutput?: boolean, onlyTemporary = false) {
   if (disabled.value || selection.value.length) return
@@ -196,7 +195,7 @@ async function submit() {
 
 <template>
   <section ref="home" class="review-view checklist cleanup-plan">
-    <Overview v-if="!pictureKind" :glass="glass" :safe="safe" :enabled="!!ticket"
+    <Overview v-if="!pictureKind" :safe="safe" :enabled="!!ticket"
       :common="source === 'all' || source === 'shared' ? quick?.shared?.amount : undefined"
       @disk="emit('disk', $event)" @clean="runSafe(ticket, '')" @safe="openRisk('safe')"/>
     <slot/>
@@ -217,9 +216,7 @@ async function submit() {
     <template v-if="report && levels">
       <div v-if="!pictureKind" class="section-heading review-heading">
         <div :inert="disabled || !!selection.length" class="view-switch">
-          <GlassTabs v-if="glass" class="plan-tabs" :model-value="tab" :options="tabs" label="清理视图"
-            highlight-class-name="tab-highlight" @update:model-value="switchTab"/>
-          <div v-else class="plan-tabs plain-tabs" role="group" aria-label="清理视图">
+          <div class="plan-tabs tab-group" role="group" aria-label="清理视图">
             <button v-for="t in tabs" :key="t.value" :aria-pressed="tab === t.value"
               @click="switchTab(t.value)">{{ t.label }}</button>
           </div>
@@ -227,7 +224,7 @@ async function submit() {
         <span class="source-total" v-if="primaryView">
           快速扫描 <b>{{ size(source === 'all' ? total(report.sizes) : report.sizes[source]) }}</b>
         </span>
-        <label class="select-glass">
+        <label class="select-field">
           <select v-model="source" aria-label="清理来源" :disabled="disabled">
             <option value="all">全部来源</option><option value="codex">Codex</option><option value="claude">Claude Code</option>
             <option v-if="report.sizes.shared || source === 'shared'" value="shared">其他来源</option>
@@ -245,7 +242,7 @@ async function submit() {
           @click="analyze(true)">用 {{ provider }} 分析…</button>
       </div>
       <template v-if="insights">
-        <Suggestions v-if="view === 'suggestions'" :glass="glass" :key="source" :data="insights" :source="source" :disabled="disabled"
+        <Suggestions v-if="view === 'suggestions'" :key="source" :data="insights" :source="source" :disabled="disabled"
           :logs="levels.caution" @open="openSuggestion"/>
         <SpaceUsage v-else-if="view === 'usage'" :key="source + (category?.family ?? '')" :source="source"
           :rows="insights.breakdown" :start="category" :pictures="insights.pictures" @pictures="navigate($event)" @tasks="navigate('timeline')"

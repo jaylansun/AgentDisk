@@ -176,7 +176,7 @@ async function edit(saved: boolean, name: string) {
   <section class="session-view" :class="{ 'detail-active': detailsOpen && active }">
     <slot/>
     <div class="session-controls" :inert="pending || moving">
-      <label class="select-glass">
+      <label class="select-field">
         <select v-model="scope" aria-label="会话来源">
           <option value="all">全部会话</option>
           <option value="codex">Codex</option>
@@ -186,7 +186,7 @@ async function edit(saved: boolean, name: string) {
         </select>
         <ChevronDown :size="13"/>
       </label>
-      <label class="select-glass">
+      <label class="select-field">
         <select v-model="order" aria-label="会话排序">
           <option value="size">占用最大</option>
           <option value="recent">最近活动</option>
@@ -194,7 +194,7 @@ async function edit(saved: boolean, name: string) {
         </select>
         <ChevronDown :size="13"/>
       </label>
-      <label class="select-glass">
+      <label class="select-field">
         <select v-model.number="minimum" aria-label="最小占用">
           <option :value="0">全部大小</option>
           <option v-for="n in [1,10,100,1024]" :key="n" :value="n">≥ {{ n }} MiB</option>

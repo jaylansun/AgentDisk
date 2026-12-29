@@ -9,10 +9,10 @@ import objc
 
 if __package__:
     from .artwork import app_icon, symbol
-    from .materials import STRETCH, action_group, material_mode, sidebar_ink, sidebar_selection, surface
+    from .materials import STRETCH, material_mode, sidebar, sidebar_ink, sidebar_selection, toolbar_control
 else:
     from artwork import app_icon, symbol
-    from materials import STRETCH, action_group, material_mode, sidebar_ink, sidebar_selection, surface
+    from materials import STRETCH, material_mode, sidebar, sidebar_ink, sidebar_selection, toolbar_control
 
 
 PAGES = {
@@ -112,7 +112,7 @@ class WindowChrome(NS.NSObject):
             rail.addSubview_(label("AgentDisk", 19, RECT(59, height - 90, 139, 26)))
 
         selection_width = 38 if compact else width - 24
-        self.selection = sidebar_selection(RECT((width - selection_width) / 2, 0, selection_width, 38), self.mode)
+        self.selection = sidebar_selection(RECT((width - selection_width) / 2, 0, selection_width, 38))
         self.selection.setAutoresizingMask_(TOP)
         rail.addSubview_(self.selection)
 
@@ -130,7 +130,7 @@ class WindowChrome(NS.NSObject):
         settings.setAutoresizingMask_(0)
         settings.setKeyEquivalent_(",")
         rail.addSubview_(settings)
-        self.sidebar = surface(rail, self.mode, sidebar=True)
+        self.sidebar = sidebar(rail, self.mode)
         self.sidebar.setAutoresizingMask_(NS.NSViewHeightSizable)
         self.root.addSubview_(self.sidebar)
 
@@ -143,8 +143,8 @@ class WindowChrome(NS.NSObject):
         scan = self.button("scan", "快速扫描", "viewfinder", RECT(48, 0, 108, 38), center=True)
         scan.setContentTintColor_(NS.NSColor.controlAccentColor())
         for button in (search, scan):
-            group.addSubview_(surface(button, self.mode))
-        self.actions = action_group(group, self.mode)
+            group.addSubview_(toolbar_control(button))
+        self.actions = group
         self.actions.setAutoresizingMask_(NS.NSViewMinXMargin | TOP)
         self.root.addSubview_(self.actions)
 
@@ -153,7 +153,7 @@ class WindowChrome(NS.NSObject):
         button = self.button("quick", "一键清理", "sparkles", RECT(width - 166, height - 151, 142, 42), center=True)
         button.setAutoresizingMask_(NS.NSViewMinXMargin | TOP)
         button.setWantsLayer_(True)
-        button.layer().setCornerRadius_(21)
+        button.layer().setCornerRadius_(10)
         button.layer().setBackgroundColor_(NS.NSColor.colorWithSRGBRed_green_blue_alpha_(0, .41, .86, 1).CGColor())
         button.setContentTintColor_(NS.NSColor.whiteColor())
         button.setAttributedTitle_(NS.NSAttributedString.alloc().initWithString_attributes_("一键清理", {

@@ -10,7 +10,7 @@ type WindowState = {
   theme: 'light' | 'dark' | 'auto'
   opaque: boolean
 }
-export type Material = 'liquid' | 'vibrancy' | 'solid'
+export type Material = 'vibrancy' | 'solid'
 export type MenuOptions = { showMenuBar: boolean, keepRunning: boolean }
 type Host = Window & {
   webkit?: { messageHandlers?: { agentDiskChrome?: { postMessage: (state: WindowState | MenuOptions) => void } } }
@@ -26,7 +26,7 @@ export function listenToMac(command: (key: string) => void, material: (name: Mat
   menu: (options: MenuOptions) => void, quick: (ticket: string, grant: string) => void) {
   function receive(event: Event) {
     const { detail } = event as CustomEvent<unknown>
-    if (detail === 'liquid' || detail === 'vibrancy' || detail === 'solid') material(detail)
+    if (detail === 'vibrancy' || detail === 'solid') material(detail)
     else if (typeof detail === 'string') command(detail)
     else if (detail && typeof detail === 'object' && 'quickGrant' in detail && typeof detail.quickGrant === 'string' &&
       'ticket' in detail && typeof detail.ticket === 'string') quick(detail.ticket, detail.quickGrant)

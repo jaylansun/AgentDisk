@@ -127,16 +127,19 @@ test.describe('discovery with disposable task media', () => {
   })
 })
 
-test('no WebGL2 still leaves working tabs, recommendations and native controls', async ({ page }) => {
+test('switching views and reviewing recommendations never starts WebGL', async ({ page }) => {
   await page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', { configurable: true, value(type: string, ...options: unknown[]) {
-      return type === 'webgl2' ? null : Reflect.apply(get, this, [type, ...options])
+      if (type.includes('webgl')) {
+        document.documentElement.dataset.requestedWebgl = type
+        return null
+      }
+      return Reflect.apply(get, this, [type, ...options])
     } })
   })
   await page.reload()
   await expect(action(page, 'tasks')).toBeVisible()
-  await expect(page.locator('[data-glass-ready]')).toHaveCount(0)
   await expect(page.locator('.quick-clean')).toBeEnabled()
   await view(page, '空间去向')
   await expect(page.locator('.allocation-strip')).toBeVisible()
@@ -144,22 +147,24 @@ test('no WebGL2 still leaves working tabs, recommendations and native controls',
   await action(page, 'tasks').click()
   await expect(page.locator('.old-tasks')).toBeVisible()
   await expect(page.locator('.cleanup-plan input[type=checkbox]:checked')).toHaveCount(0)
+  await expect(page.locator('html')).not.toHaveAttribute('data-requested-webgl')
 })
 
-test('glass uses bounded surfaces, preserves text and honors reduced transparency', async ({ page }) => {
-  const lens = page.locator('.capacity-glass')
-  await expect(lens).toHaveAttribute('data-glass-host', '')
-  await expect(page.locator('.plan-tabs')).toHaveAttribute('data-glass-host', '')
-  await expect(page.locator('.ring')).toHaveCSS('box-shadow', 'none')
-  await expect(page.locator('.ring-label')).toHaveAttribute('data-glass-skip', '')
-  const hasWebGL = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
-  if (hasWebGL) await expect(lens).toHaveAttribute('data-glass-ready', '', { timeout: 8000 })
+test('flat overview controls work with either sidebar background', async ({ page }) => {
+  await expect(page.locator('.cleanup-plan canvas, .cleanup-plan filter')).toHaveCount(0)
+  await expect(page.locator('.ring svg')).toHaveCSS('filter', 'none')
+  await expect(page.locator('.ring-label')).toContainText('%')
+  const tabs = page.getByRole('group', { name: '清理视图' })
+  await expect(tabs.getByRole('button')).toHaveCount(3)
+  await expect(tabs.getByRole('button', { pressed: true })).toHaveText('清理建议')
   const actionCount = await page.locator('.suggestion').count()
-  await expect(page.locator('.suggestion button[data-glass-host]')).toHaveCount(actionCount)
-  await expect(page.locator('.cleanup-plan canvas')).toHaveCount(2 + actionCount)
+  expect(actionCount).toBeGreaterThan(0)
+  await expect(page.locator('.suggestion button.inspect-button')).toHaveCount(actionCount)
+  await expect(page.locator('.side')).toHaveCSS('background-color', /^rgba/)
   await page.getByRole('button', { name: '设置' }).click()
   await page.getByRole('switch', { name: '降低透明度' }).check()
   await page.keyboard.press('Escape')
+  await expect(page.locator('.side')).toHaveCSS('background-color', 'rgb(242, 242, 245)')
   await expect(page.locator('.cleanup-plan canvas')).toHaveCount(0)
   await view(page, '空间去向')
   await expect(page.locator('.allocation-row').first()).toBeVisible()

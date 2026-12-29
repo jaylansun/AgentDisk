@@ -29,11 +29,12 @@ test('offline, system appearance and volume totals', async ({ page }) => {
   const mark = page.locator('.brand img.mark')
   await expect(mark).toHaveAttribute('src', /^data:image\/png/)
   await expect(mark).toHaveJSProperty('naturalWidth', 64)
-  const arc = page.locator('.ring stop').first()
-  await expect(arc).not.toHaveCSS('stop-color', 'rgb(0, 0, 0)')
-  const lightColor = await arc.evaluate(el => getComputedStyle(el).stopColor)
+  const arc = page.locator('.ring path').first()
+  await expect(arc).toHaveCSS('fill', /^rgb\(/)
+  await expect(arc).not.toHaveCSS('fill', 'rgb(0, 0, 0)')
+  const lightColor = await arc.evaluate(el => getComputedStyle(el).fill)
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(arc).not.toHaveCSS('stop-color', lightColor)
+  await expect(arc).not.toHaveCSS('fill', lightColor)
   await expect(page.locator('.ring-label')).toContainText('75%')
   await expect(page.locator('.capacity')).toContainText('128 GiB 可用，共 512 GiB')
   await page.locator('.capacity').click()
@@ -102,7 +103,7 @@ test('search, keyboard selection, sidebar and reduce transparency', async ({ pag
   await button(page, '深色').click()
   await expect(page.locator('.ad-stage')).toHaveClass(/dark/)
   await page.getByRole('switch').check()
-  await expect(page.locator('.sheet-lens')).toHaveCount(0)
+  await expect(page.locator('.layout')).toHaveCSS('filter', 'none')
   await expect(page.locator('.shade')).toHaveCSS('backdrop-filter', 'none')
   await page.keyboard.press('Escape')
   await expect(button(page, '设置')).toBeFocused()
@@ -166,19 +167,6 @@ test('all screens fit from the narrowest preview to desktop', async ({ page }) =
           const r = el.getBoundingClientRect()
           if (!r.width) return false
           if (r.right > frame.right + .5 || r.left < frame.left - .5) return true
-          // GlassButton draws its shadow on an oversized, non-interactive canvas.
-          // Check the actual text boxes and icon against the hit area at every width.
-          const shadow = el.querySelector(':scope > canvas[aria-hidden=true]')
-          if (shadow && el.matches('button[data-glass-host]')) {
-            if (getComputedStyle(shadow).pointerEvents !== 'none') return true
-            const text = document.createRange()
-            const content = Array.from(el.childNodes).filter(n => n !== shadow && n.nodeType !== Node.COMMENT_NODE)
-            return content.some(node => {
-              text.selectNodeContents(node)
-              const boxes = node instanceof Element ? [node.getBoundingClientRect()] : [...text.getClientRects()]
-              return boxes.some(b => b.width && (b.left < r.left - .5 || b.right > r.right + .5))
-            })
-          }
           return el.scrollWidth > el.clientWidth + 2
         }).map(el => el.className + ' ' + el.textContent?.trim().slice(0, 12))
       })
@@ -205,55 +193,64 @@ test('system accessibility preferences take priority over materials and animatio
   await expect(page.locator('.side')).toHaveCSS('backdrop-filter', 'none')
   await expect(page.locator('.ad-window')).toHaveCSS('backdrop-filter', 'none')
   await expect(page.locator('.ring path').first()).toHaveCSS('transition-duration', '0s')
-  await expect(page.locator('.cleanup-plan [data-glass-host]')).toHaveCount(0)
+  await expect(page.locator('.side')).toHaveCSS('background-color', 'rgb(242, 242, 245)')
   await button(page, '设置').click()
   await expect(page.getByRole('dialog')).toHaveCSS('animation-name', 'none')
-  await expect(page.locator('.sheet-lens')).toHaveCount(0)
+  await expect(page.locator('.layout')).toHaveCSS('filter', 'none')
   await expect(page.locator('.shade')).toHaveCSS('backdrop-filter', 'none')
 })
 
-test('a sheet refracts the document only while open and follows size changes', async ({ page }) => {
-  await expect(page.locator('.tide, .sheet-lens')).toHaveCount(0)
-  for (const selector of ['.ad-stage', '.ad-window', '.side']) {
-    await expect(page.locator(selector)).toHaveCSS('background-image', 'none')
+test('the shared dialogs cover even positioned content on every page', async ({ page }) => {
+  for (const name of ['首页', '会话中心', '项目管理', '应用管理', '磁盘探索']) {
+    await button(page, name).click()
+    await expect(page.locator('h1')).toHaveText(name)
+    for (const command of ['搜索会话', '设置']) {
+      await button(page, command).click()
+      const sheet = page.getByRole('dialog', { name: command })
+      await expect(sheet).toBeVisible()
+      await expect(sheet).toHaveCSS('background-color', 'rgb(250, 251, 252)')
+      await expect(page.locator('.layout')).toHaveCSS('isolation', 'isolate')
+      await expect(page.locator('.layout')).toHaveCSS('filter', 'none')
+      await expect(page.locator('.ad-window canvas, .ad-window feDisplacementMap')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(sheet).toHaveCount(0)
+    }
+  }
+})
+
+test('search stays opaque without distorting the document as its results and theme change', async ({ page }) => {
+  const layout = page.locator('.layout')
+  const sheet = page.getByRole('dialog', { name: '搜索会话' })
+  const field = page.getByRole('searchbox')
+  const rows = page.locator('.search-results button')
+  const height = () => sheet.evaluate(element => element.offsetHeight)
+  const check = async (dark: boolean) => {
+    await expect(sheet).toHaveCSS('background-color', dark ? 'rgb(38, 38, 40)' : 'rgb(250, 251, 252)')
+    await expect(page.locator('.search-box')).toHaveCSS('background-color', dark ? 'rgb(50, 50, 55)' : 'rgb(241, 243, 246)')
+    await expect(page.locator('feDisplacementMap, .ad-window canvas')).toHaveCount(0)
+    await expect(layout).toHaveCSS('filter', 'none')
+    await expect(layout).toHaveAttribute('inert')
+    await expect(page.locator('.shade')).toHaveCSS('backdrop-filter', 'none')
+    await expect(field).toBeFocused()
   }
   await button(page, '搜索会话').click()
-  const field = page.locator('.sheet-lens feImage')
-  const layout = page.locator('.layout')
-  await expect(layout).toHaveCSS('filter', /ad-sheet-lens/)
-  await expect(field).toHaveAttribute('href', /^data:image\/png/)
-  const fits = async () => expect.poll(() => page.evaluate(() => {
-    const element = document.querySelector<HTMLElement>('.sheet')!
-    const map = document.querySelector('.sheet-lens.ready feImage')
-    return !!map && ['x', 'y', 'width', 'height'].every((key, i) =>
-      Number(map.getAttribute(key)) === [element.offsetLeft, element.offsetTop, element.offsetWidth, element.offsetHeight][i])
-  })).toBe(true)
-  await expect(page.locator('.search-results button').nth(1)).toBeVisible()
-  await fits()
-  const initialFilter = await layout.evaluate(el => getComputedStyle(el).filter)
-  const initialHeight = Number(await field.getAttribute('height'))
-  const box = page.locator('.search-box')
-  await expect(box).toHaveCSS('background-color', 'rgb(241, 243, 246)')
+  await expect(rows.nth(1)).toBeVisible()
+  await check(false)
+  const initialHeight = await height()
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(box).toHaveCSS('background-color', 'rgb(50, 50, 55)')
-  await page.getByRole('searchbox').fill('99999999')
-  await expect(page.locator('.search-results button')).toHaveCount(1)
-  await fits()
-  expect(Number(await field.getAttribute('height'))).toBeLessThan(initialHeight)
-  await expect(layout).not.toHaveCSS('filter', initialFilter)
-  await page.getByRole('searchbox').fill('')
-  await expect(field).toHaveAttribute('height', String(initialHeight))
-  await fits()
+  await field.fill('99999999')
+  await expect(rows).toHaveCount(1)
+  await expect.poll(height).toBeLessThan(initialHeight)
+  await check(true)
+  await field.fill('')
+  await expect.poll(height).toBe(initialHeight)
   await page.setViewportSize({ width: 375, height: 740 })
-  await fits()
-  await page.emulateMedia({ contrast: 'more' })
-  await expect(layout).toHaveCSS('filter', 'none')
-  await page.emulateMedia({ contrast: 'no-preference' })
-  await fits()
+  await page.emulateMedia({ contrast: 'more', colorScheme: 'dark' })
+  await check(true)
   await page.keyboard.press('Escape')
-  await expect(field).toHaveCount(0)
+  await expect(sheet).toHaveCount(0)
+  await expect(layout).not.toHaveAttribute('inert')
   await expect(layout).toHaveCSS('filter', 'none')
-  await expect(page.locator('.ad-window')).not.toHaveAttribute('style', /--sheet-filter/)
 })
 
 test('cleanup follows the selected Agent and clears checks on source change without asking for an age', async ({ page }) => {
@@ -315,7 +312,7 @@ test('application lookup, global search and a narrowly scoped uninstall', async 
   await page.keyboard.press('Meta+f')
   await expect(page.getByRole('dialog', { name: '搜索会话' })).toHaveCount(1)
   await expect(page.getByLabel('查找名称或来源')).toBeFocused()
-  await expect(page.locator('.sheet-lens.ready')).toHaveCount(1)
+  await expect(page.locator('.layout')).toHaveCSS('filter', 'none')
   await page.keyboard.press('Escape')
   await expect(appFilter).toHaveValue('org.example')
   await page.locator('.app-row').filter({ hasText: 'Paper Garden' }).click()

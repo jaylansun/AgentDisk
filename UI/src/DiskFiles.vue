@@ -101,7 +101,7 @@ async function submit(batch = false) {
         </template>
       </div>
       <template v-else>
-        <label class="select-glass">
+        <label class="select-field">
           <select v-model.number="minimum" aria-label="磁盘文件大小" :disabled="moving">
             <option :value="0">全部大小</option>
             <option v-for="n in [1,10,100,500,1024]" :key="n" :value="n">至少 {{ size(n * 1024 * 1024) }}</option>
