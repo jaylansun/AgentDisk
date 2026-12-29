@@ -7,11 +7,11 @@
 <p align="center"><strong>面向开发者的 macOS 磁盘空间管理工具</strong></p>
 
 <p align="center">
-  <a href="https://github.com/jaylansun/AgentDisk/releases/download/v0.1.1/DiskMori-0.1.1-macOS-arm64.dmg"><strong>下载 Apple Silicon 版</strong></a>
+  <a href="https://github.com/jaylansun/DiskMori/releases/download/v0.1.1/DiskMori-0.1.1-macOS-arm64.dmg"><strong>下载 Apple Silicon 版</strong></a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/jaylansun/AgentDisk/releases/download/v0.1.1/DiskMori-0.1.1-macOS-x86_64.dmg"><strong>下载 Intel 版</strong></a>
+  <a href="https://github.com/jaylansun/DiskMori/releases/download/v0.1.1/DiskMori-0.1.1-macOS-x86_64.dmg"><strong>下载 Intel 版</strong></a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/jaylansun/AgentDisk/releases">所有版本</a>
+  <a href="https://github.com/jaylansun/DiskMori/releases">所有版本</a>
   &nbsp; · &nbsp;
   <a href="docs/guide.md">使用指南</a>
 </p>
@@ -26,15 +26,15 @@ DiskMori 帮你查清 Mac 的空间花在了哪里。按目录追踪增长，按
 
 | 这台 Mac 使用的芯片 | DiskMori 0.1.1 |
 | --- | --- |
-| Apple M 系列，包括 Pro、Max 和 Ultra | [Apple Silicon · arm64 · DMG](https://github.com/jaylansun/AgentDisk/releases/download/v0.1.1/DiskMori-0.1.1-macOS-arm64.dmg) |
-| Intel 处理器 | [Intel · x86_64 · DMG](https://github.com/jaylansun/AgentDisk/releases/download/v0.1.1/DiskMori-0.1.1-macOS-x86_64.dmg) |
+| Apple M 系列，包括 Pro、Max 和 Ultra | [Apple Silicon · arm64 · DMG](https://github.com/jaylansun/DiskMori/releases/download/v0.1.1/DiskMori-0.1.1-macOS-arm64.dmg) |
+| Intel 处理器 | [Intel · x86_64 · DMG](https://github.com/jaylansun/DiskMori/releases/download/v0.1.1/DiskMori-0.1.1-macOS-x86_64.dmg) |
 
 打开 DMG，将 **DiskMori** 拖入 **Applications（应用程序）**，随后从“应用程序”启动。构建与测试使用 macOS 26（Apple Silicon）和 macOS 15（Intel），其他系统版本尚未完整测试。
 
 **从 AgentDisk 0.1.0 升级**　先从菜单栏退出旧版，再打开 DiskMori。已有的扫描汇总、会话别名和任务会保留在原位置。使用 MCP 的用户请[更新客户端的启动路径](docs/guide.md#从旧版升级)。
 
 > [!IMPORTANT]
-> 此版本采用本地临时签名，未使用 Developer ID 证书，也未通过 Apple 公证。首次打开时，macOS 可能阻止运行。请先确认下载来源并核对 [SHA-256 校验值](https://github.com/jaylansun/AgentDisk/releases/download/v0.1.1/SHA256SUMS.txt)，再按 [Apple 的安全提示](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) 决定是否打开。
+> 此版本采用本地临时签名，未使用 Developer ID 证书，也未通过 Apple 公证。首次打开时，macOS 可能阻止运行。请先确认下载来源并核对 [SHA-256 校验值](https://github.com/jaylansun/DiskMori/releases/download/v0.1.1/SHA256SUMS.txt)，再按 [Apple 的安全提示](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) 决定是否打开。
 
 <details>
 <summary>如何核对下载的文件</summary>
@@ -65,6 +65,6 @@ DiskMori 帮你查清 Mac 的空间花在了哪里。按目录追踪增长，按
 
 DiskMori 使用 AppKit 和系统 WKWebView 承载 Vue 界面，Python 管理扫描与清理规则，Rust 加速目录计量，SQLite 保存本地索引。桌面包无需额外安装 Python 或 Node.js。
 
-[构建与测试](docs/build.md) · [技术架构](docs/architecture.md) · [MCP 任务登记](docs/refactor.md#用本机-agent-登记任务) · [产品设计](docs/product.md) · [验收计划](docs/plan.md) · [提交问题](https://github.com/jaylansun/AgentDisk/issues)
+[构建与测试](docs/build.md) · [技术架构](docs/architecture.md) · [MCP 任务登记](docs/refactor.md#用本机-agent-登记任务) · [产品设计](docs/product.md) · [验收计划](docs/plan.md) · [提交问题](https://github.com/jaylansun/DiskMori/issues)
 
 反馈问题时请注明版本、芯片和 macOS 版本，隐去用户名、路径、会话标题和个人文件内容。
