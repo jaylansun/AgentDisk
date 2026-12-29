@@ -23,12 +23,12 @@ concurrency:
 jobs:
   build:
     if: github.repository == 'jaylansun/AgentDisk' && github.ref == 'refs/heads/main'
-    name: macOS 15 · ${{ matrix.arch }}
+    name: ${{ matrix.runner }} · ${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             arch: arm64
           - runner: macos-15-intel
             arch: x86_64

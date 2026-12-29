@@ -1,12 +1,15 @@
 """Check the actual mounted DMG, including every native dependency and packaged MCP."""
 
+from contextlib import closing
 import ctypes
 import json
 from pathlib import Path
 import platform
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def check_architecture(contents, arch):
@@ -33,6 +36,12 @@ def check_architecture(contents, arch):
     return exe, core
 
 
+def environment(home):
+    # Do not inherit the developer's preferences, CLI credentials or scan overrides.
+    return {"HOME": str(home), "CFFIXED_USER_HOME": str(home), "TMPDIR": f"{home}/tmp/",
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8"}
+
+
 def call(exe, home, *operations):
     messages = [
         dict(id=1, method="initialize", params={"protocolVersion": "2025-11-25",
@@ -44,7 +53,7 @@ def call(exe, home, *operations):
         messages.append(dict(id=number, method="tools/call", params=dict(name=op, arguments=args)))
     proc = subprocess.run(
         [exe, "--mcp"], cwd=home, timeout=30, check=True, stdout=subprocess.PIPE, text=True,
-        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8", "TMPDIR": str(home)},
+        env=environment(home),
         input="".join(json.dumps(dict(jsonrpc="2.0", **msg)) + "\n" for msg in messages),
     )
     results = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
@@ -55,6 +64,7 @@ def call(exe, home, *operations):
 
 def check_runtime(exe, core, home):
     ctypes.CDLL(str(core)).agentdisk_measure
+    (home / "tmp").mkdir()
     (home / "Library/Application Support").mkdir(parents=True)
     task, = call(exe, home, ("begin_task", {"title": "Package verification"}))
     paths = []
@@ -72,11 +82,49 @@ def check_runtime(exe, core, home):
     print("Native scanner loaded and packaged MCP passed across two launches")
 
 
+def check_first_launch(app, home):
+    """Start the copied GUI. A completed scan proves the frozen WebKit bridge responded."""
+    installed = home / "Applications/AgentDisk.app"
+    for path in ("Applications", "Library/Application Support", "Library/Preferences", "tmp"):
+        (home / path).mkdir(parents=True)
+    subprocess.run(["ditto", app, installed], check=True)
+    sample = home / ".codex/log/codex-tui.log.2"
+    sample.parent.mkdir(parents=True)
+    sample.write_bytes(b"sample")
+    state = home / "Library/Application Support/AgentDisk/state.sqlite3"
+    with subprocess.Popen([installed / "Contents/MacOS/AgentDisk"], cwd=home, env=environment(home)) as proc:
+        try:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"GUI exited during startup ({proc.returncode})")
+                if state.is_file():
+                    with closing(sqlite3.connect(state.as_uri() + "?mode=ro", uri=True)) as db:
+                        if db.execute("SELECT 1 FROM sqlite_master WHERE name='scans'").fetchone():
+                            row = db.execute("SELECT summary FROM scans LIMIT 1").fetchone()
+                            if row:
+                                assert json.loads(row[0])["files"] == 1
+                                assert db.execute("SELECT count(*) FROM operations").fetchone() == (0,)
+                                assert sample.read_bytes() == b"sample"
+                                print("Installed GUI completed its first scan without moving files")
+                                return
+                time.sleep(.2)
+            raise TimeoutError("GUI did not finish the first scan")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
 if __name__ == "__main__":
     app, arch = sys.argv[1:]
     binary, scanner = check_architecture(Path(app).resolve() / "Contents", arch)
     if arch == platform.machine():
         with tempfile.TemporaryDirectory() as tmp:
             check_runtime(binary, scanner, Path(tmp).resolve())
+        with tempfile.TemporaryDirectory() as tmp:
+            check_first_launch(Path(app).resolve(), Path(tmp).resolve())
     else:
         print(f"Static checks only on {platform.machine()}. Test on a native {arch} host before publishing.")

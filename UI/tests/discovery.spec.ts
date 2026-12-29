@@ -160,11 +160,29 @@ test('flat overview controls work with either sidebar background', async ({ page
   const actionCount = await page.locator('.suggestion').count()
   expect(actionCount).toBeGreaterThan(0)
   await expect(page.locator('.suggestion button.inspect-button')).toHaveCount(actionCount)
-  await expect(page.locator('.side')).toHaveCSS('background-color', /^rgba/)
+  // Hosted Macs can start with reduced transparency. Exercise each preference
+  // explicitly without changing system settings or the in-app switch.
+  const media = await page.context().newCDPSession(page)
+  const sidebar = page.locator('.side')
+  const solid = 'rgb(242, 242, 245)'
+  const preferences = (transparency: 'no-preference' | 'reduce', contrast: 'no-preference' | 'more') =>
+    media.send('Emulation.setEmulatedMedia', { features: [
+      { name: 'prefers-color-scheme', value: 'light' },
+      { name: 'prefers-reduced-transparency', value: transparency },
+      { name: 'prefers-contrast', value: contrast },
+    ] })
+  await preferences('reduce', 'no-preference')
+  await expect(sidebar).toHaveCSS('background-color', solid)
+  await preferences('no-preference', 'more')
+  await expect(sidebar).toHaveCSS('background-color', solid)
+  await preferences('no-preference', 'no-preference')
+  await expect(sidebar).toHaveCSS('background-color', /^rgba/)
   await page.getByRole('button', { name: '设置' }).click()
+  await expect(page.getByRole('switch', { name: '降低透明度' })).not.toBeChecked()
   await page.getByRole('switch', { name: '降低透明度' }).check()
   await page.keyboard.press('Escape')
-  await expect(page.locator('.side')).toHaveCSS('background-color', 'rgb(242, 242, 245)')
+  await expect(sidebar).toHaveCSS('background-color', solid)
+  await media.detach()
   await expect(page.locator('.cleanup-plan canvas')).toHaveCount(0)
   await view(page, '空间去向')
   await expect(page.locator('.allocation-row').first()).toBeVisible()

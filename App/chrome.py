@@ -6,6 +6,7 @@ import time
 
 import AppKit as NS
 import objc
+from Quartz import CGColorCreateSRGB
 
 if __package__:
     from .artwork import app_icon, symbol
@@ -154,7 +155,7 @@ class WindowChrome(NS.NSObject):
         button.setAutoresizingMask_(NS.NSViewMinXMargin | TOP)
         button.setWantsLayer_(True)
         button.layer().setCornerRadius_(10)
-        button.layer().setBackgroundColor_(NS.NSColor.colorWithSRGBRed_green_blue_alpha_(0, .41, .86, 1).CGColor())
+        button.layer().setBackgroundColor_(CGColorCreateSRGB(0, .41, .86, 1))
         button.setContentTintColor_(NS.NSColor.whiteColor())
         button.setAttributedTitle_(NS.NSAttributedString.alloc().initWithString_attributes_("一键清理", {
             NS.NSForegroundColorAttributeName: NS.NSColor.whiteColor(),
