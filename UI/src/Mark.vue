@@ -7,7 +7,7 @@ const uid = 'ad-mark-' + useId()
 </script>
 
 <template>
-  <img v-if="kind === 'app'" class="mark" src="../.vite/AgentDisk.iconset/icon_32x32@2x.png" alt="" draggable="false">
+  <img v-if="kind === 'app'" class="mark" src="../.vite/AppIcon.iconset/icon_32x32@2x.png" alt="" draggable="false">
   <svg v-else class="mark" viewBox="0 0 48 48" aria-hidden="true">
     <defs>
       <linearGradient :id="uid + '-blue'" x1=".25" y1="0" x2=".7" y2="1">

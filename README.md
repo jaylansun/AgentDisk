@@ -1,4 +1,4 @@
-# AgentDisk
+# <img src="UI/artwork/AgentDiskMark.png" width="40" height="40" align="middle" alt=""> AgentDisk
 
 AgentDisk 帮你找出 Mac 上最近变大的目录，按想腾出的容量安排清理，并在项目告一段落时保留源码和交付物。无需安装 Agent 即可管理启动磁盘。
 

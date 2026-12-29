@@ -16,6 +16,7 @@ import WebKit
 from PyObjCTools import AppHelper
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from App.artwork import app_icon
 from App.catalog import Catalog
 from App.disk_index import DiskIndex
 from App.library import Library
@@ -405,6 +406,10 @@ def main(*, startup=False, media=False, records=False, pictures=False, disk=Fals
                c.web.frame().origin.x == c.sidebar.frame().size.width
                and c.buttons["plan"].isDescendantOf_(c.sidebar)
                and c.buttons["scan"].isDescendantOf_(c.actions))
+        native("sidebar uses the app mark and keeps the menu artwork separate", lambda c:
+               app_icon().isValid() and app_icon(menu=True).isValid() and app_icon() != app_icon(menu=True)
+               and any(isinstance(v, NS.NSImageView) and v.image() == app_icon()
+                       for v in c.buttons["plan"].superview().subviews()))
 
         def aligned(c):
             rows = [c.buttons[key] for key in (*PAGES, "settings")]

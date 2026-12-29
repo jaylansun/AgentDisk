@@ -30,7 +30,7 @@ macOS 版已接入磁盘管理、旧任务检查、应用卸载和扫描后自�
 
 `App/chrome.py` 把 WebView 限定在正文区域，使用 AppKit 按钮承载导航、搜索、扫描和一键清理。窗口侧栏独立于网页。原生控件向 Vue 发送固定动作，页面通过 WebKit 消息回传当前页、安全文件数、可用的清单凭据、扫描与弹层状态、外观和透明度偏好。消息不包含文件路径、会话文本或用户输入。
 
-`UI/scripts/icon.mjs` 从 `UI/artwork/AppIcon.png` 生成 Finder 和 Dock 使用的十种尺寸。侧栏、菜单面板和网页预览单独使用 `UI/artwork/AgentDisk.png`，网页只内嵌 64 像素的小图。`App/artwork.py` 分别缓存两套图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
+`UI/scripts/icon.mjs` 从 `UI/artwork/AgentDiskMark.png` 生成十种尺寸的应用图标。Finder、Dock 和原生侧栏共用 `AppIcon.icns`，网页预览只内嵌同一套图标中的 64 像素版本。菜单面板保留 `UI/artwork/AgentDisk.png` 生成的 `AgentDisk.icns`。顶部菜单栏的实时用量图形仍由 `App/gauges.py` 按读数绘制。`App/artwork.py` 分别缓存两套图标和系统符号，为不同宽度的符号分配固定的绘制区域，使同组标题左侧对齐。
 
 `App/materials.py` 只在侧栏使用一层 `NSVisualEffectView`。侧栏使用 `sidebar` 材质和 `behindWindow` 混合模式，轮廓由窗口统一裁剪。应用或系统开启降低透明度、系统开启增强对比度时，侧栏改用实色的 `NSBox`。
 

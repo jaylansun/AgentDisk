@@ -1,4 +1,5 @@
 import { expect, test as browser, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { test } from './host'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -27,7 +28,8 @@ browser('no injected bridge means no invented data or operations', async ({ page
 test('offline, system appearance and volume totals', async ({ page }) => {
   expect(await page.evaluate(() => performance.getEntriesByType('resource').length)).toBe(0)
   const mark = page.locator('.brand img.mark')
-  await expect(mark).toHaveAttribute('src', /^data:image\/png/)
+  const artwork = await readFile(new URL('../.vite/AppIcon.iconset/icon_32x32@2x.png', import.meta.url))
+  await expect(mark).toHaveAttribute('src', 'data:image/png;base64,' + artwork.toString('base64'))
   await expect(mark).toHaveJSProperty('naturalWidth', 64)
   const arc = page.locator('.ring path').first()
   await expect(arc).toHaveCSS('fill', /^rgb\(/)

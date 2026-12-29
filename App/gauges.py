@@ -252,7 +252,7 @@ class AgentDiskSummary(NS.NSView):
         small, label = _font(11, NS.NSFontWeightRegular), _font(12)
         metric = _font(23, NS.NSFontWeightSemibold)
         blue, teal = COLOR.systemBlueColor(), COLOR.systemTealColor()
-        app_icon().drawInRect_(RECT(left - 3, 134, 30, 30))
+        app_icon(menu=True).drawInRect_(RECT(left - 3, 134, 30, 30))
         _text("AgentDisk", left + 30, 149, _font(14, NS.NSFontWeightSemibold), ink)
         _text(f"{self.timestamp} 更新", right, 149, small, secondary, right=True)
 
