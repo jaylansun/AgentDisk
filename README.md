@@ -31,7 +31,7 @@ DiskMori 帮你查清 Mac 的空间花在了哪里。按目录追踪增长，按
 
 打开 DMG，将 **DiskMori** 拖入 **Applications（应用程序）**，随后从“应用程序”启动。构建与测试使用 macOS 26（Apple Silicon）和 macOS 15（Intel），其他系统版本尚未完整测试。
 
-**从 AgentDisk 0.1.0 升级**　先从菜单栏退出旧版，再打开 DiskMori。已有的扫描汇总、会话别名和任务会保留在原位置。使用 MCP 的用户请[更新客户端的启动路径](docs/guide.md#从旧版升级)。
+**从 0.1.0 升级**　先从菜单栏退出旧版，再打开 DiskMori。已有的扫描汇总、会话别名和任务会保留在原位置。使用 MCP 的用户请[更新客户端的启动路径](docs/guide.md#从旧版升级)。
 
 > [!IMPORTANT]
 > 此版本采用本地临时签名，未使用 Developer ID 证书，也未通过 Apple 公证。首次打开时，macOS 可能阻止运行。请先确认下载来源并核对 [SHA-256 校验值](https://github.com/jaylansun/DiskMori/releases/download/v0.1.1/SHA256SUMS.txt)，再按 [Apple 的安全提示](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac) 决定是否打开。
